@@ -91,3 +91,27 @@ describe("an open squad (2026-11-17): only the players short of the minimum", ()
     expect(await askPlacesOpen("m1")).toBe(1);
   });
 });
+
+describe("askRequestPlaces: an organiser's explicit request (Vets, 28 Nov 2026)", () => {
+  it("an open squad above its minimum: room without limit, a few asked for", async () => {
+    const { askRequestPlaces } = await import("../monthly-week-asks");
+    const { OPEN_SQUAD_EXTRA_ASK } = await import("../open-squad");
+    dbMock.match.findUnique.mockResolvedValue({ maxPlayers: 14, activity: { minPlayers: 12, sport: { playersPerTeam: 7 }, org: { squadMode: "weekly", openSquad: true } } });
+    dbMock.attendance.count.mockResolvedValue(13);
+    expect(await askRequestPlaces("m1")).toEqual({ room: Number.POSITIVE_INFINITY, ask: OPEN_SQUAD_EXTRA_ASK, openSquad: true });
+    // The automatic count is unchanged: nothing above the minimum.
+    expect(await askPlacesOpen("m1")).toBe(0);
+  });
+
+  it("a fixed squad: the plain places open", async () => {
+    const { askRequestPlaces } = await import("../monthly-week-asks");
+    dbMock.match.findUnique.mockResolvedValue({ maxPlayers: 14, activity: { org: { squadMode: "weekly" } } });
+    expect(await askRequestPlaces("m1")).toEqual({ room: 4, ask: 4, openSquad: false });
+  });
+
+  it("no such match: nothing", async () => {
+    const { askRequestPlaces } = await import("../monthly-week-asks");
+    dbMock.match.findUnique.mockResolvedValue(null);
+    expect(await askRequestPlaces("gone")).toEqual({ room: 0, ask: 0, openSquad: false });
+  });
+});

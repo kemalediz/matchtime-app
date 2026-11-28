@@ -13,7 +13,12 @@ const log = vi.hoisted(() => ({ hqQuestionsSince: vi.fn() }));
 vi.mock("../admin-group-log", () => log);
 const squad = vi.hoisted(() => ({ loadSquadState: vi.fn() }));
 vi.mock("../pipeline/load-state", () => squad);
-const round = vi.hoisted(() => ({ requestPoolAsk: vi.fn(), placesOpenOf: vi.fn(), openPartnerRoundOf: vi.fn() }));
+const round = vi.hoisted(() => {
+  const r = { requestPoolAsk: vi.fn(), placesOpenOf: vi.fn(), openPartnerRoundOf: vi.fn(), requestPlacesOf: vi.fn() };
+  // A fixed squad: the request's room and number are the places open.
+  r.requestPlacesOf.mockImplementation(async (id: string) => { const n = await r.placesOpenOf(id); return { room: n, ask: n, openSquad: false }; });
+  return r;
+});
 vi.mock("../pool/round", () => round);
 const panel = vi.hoisted(() => ({ poolNoticeBand: vi.fn() }));
 vi.mock("../pool/panel", () => panel);
@@ -44,6 +49,15 @@ describe("asking the pool from HQ", () => {
     const r = await askPoolFromWords({ orgId: "o1", userId: "u-owner", via: "words", lang: "en", now: NOW, env: ENV });
     expect(round.requestPoolAsk).toHaveBeenCalledWith({ orgId: "o1", matchId: "m1", places: 2, roundId: null, approvedByUserId: "u-owner", via: "words", now: NOW, env: ENV });
     expect(r).toEqual({ outcome: "hq-pool-asked", replyText: expect.stringMatching(/^🔎 Asking nearby players from the MatchTime player pool for 2 places on Tue 27 Oct, 20:00\./) });
+  });
+
+  it("an open squad at or above its minimum (Vets, 28 Nov 2026): the pool is asked for the request's own number", async () => {
+    round.placesOpenOf.mockResolvedValue(0); // the automatic rule: nothing above the minimum
+    round.requestPlacesOf.mockResolvedValueOnce({ room: Number.POSITIVE_INFINITY, ask: 2, openSquad: true });
+    const r = await askPoolFromWords({ orgId: "o1", userId: "u-owner", via: "words", lang: "en", now: NOW, env: ENV });
+    expect(round.requestPoolAsk).toHaveBeenCalledWith(expect.objectContaining({ places: 2, roundId: null }));
+    expect(r.outcome).toBe("hq-pool-asked");
+    expect(r.replyText).not.toMatch(/every place in this game is taken/);
   });
 
   it("a YES to the notice: that notice's match, via notice", async () => {
@@ -142,6 +156,14 @@ describe("which pool notices still wait for a YES", () => {
     log.hqQuestionsSince.mockResolvedValue([{ askRef: poolAskRef("m1"), createdAt: NOW }]);
     expect(await poolNoticesAwaiting("o1", NOW, "en", ENV)).toEqual([{ ref: poolAskRef("m1"), kind: "pool-ask", day: "Tue 27 Oct, 20:00", askedAt: NOW }]);
     expect(panel.poolNoticeBand).toHaveBeenCalledWith("o1", { id: "m1", date: KICKOFF }, NOW, ENV);
+  });
+
+  it("the automatic notice keeps the minimum (Vets, 28 Nov 2026): an open squad at it is not offered, whatever a request's room", async () => {
+    log.hqQuestionsSince.mockResolvedValue([{ askRef: poolAskRef("m1"), createdAt: NOW }]);
+    round.placesOpenOf.mockResolvedValue(0);
+    round.requestPlacesOf.mockResolvedValueOnce({ room: Number.POSITIVE_INFINITY, ask: 2, openSquad: true });
+    expect(await poolNoticesAwaiting("o1", NOW, "en", ENV)).toEqual([]);
+    expect(round.requestPlacesOf).not.toHaveBeenCalled();
   });
 
   it("no longer waits once the pool was asked, it is too late, nobody is near (no band) or the squad is full", async () => {

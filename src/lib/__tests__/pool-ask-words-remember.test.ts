@@ -11,7 +11,12 @@ vi.mock("../db", () => ({ db: dbMock }));
 vi.mock("../admin-group-log", () => ({ hqQuestionsSince: vi.fn() }));
 const squad = vi.hoisted(() => ({ loadSquadState: vi.fn() }));
 vi.mock("../pipeline/load-state", () => squad);
-const round = vi.hoisted(() => ({ requestPoolAsk: vi.fn(), placesOpenOf: vi.fn(), openPartnerRoundOf: vi.fn().mockResolvedValue(null) }));
+const round = vi.hoisted(() => {
+  const r = { requestPoolAsk: vi.fn(), placesOpenOf: vi.fn(), openPartnerRoundOf: vi.fn().mockResolvedValue(null), requestPlacesOf: vi.fn() };
+  // A fixed squad: the request's room and number are the places open.
+  r.requestPlacesOf.mockImplementation(async (id: string) => { const n = await r.placesOpenOf(id); return { room: n, ask: n, openSquad: false }; });
+  return r;
+});
 vi.mock("../pool/round", () => round);
 vi.mock("../pool/panel", () => ({ poolNoticeBand: vi.fn() }));
 vi.mock("../pool/club-invitation", () => ({ invitationsAwaitingClub: vi.fn(), answerAsClub: vi.fn() }));

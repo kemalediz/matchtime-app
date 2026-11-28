@@ -27,7 +27,7 @@ describe("help availability, no squad limit", () => {
   it("weekly: everyone who says In plays, no bench, and the chase is below the minimum only", () => {
     const text = buildHelpReply("availability", OPEN, "en");
     expect(text).toContain("There's no squad limit and no bench: everyone who says *In* plays.");
-    expect(text).toContain("I only ask for more players while there are fewer than the minimum to play.");
+    expect(text).toContain("I only ask for more players by myself while there are fewer than the minimum to play. An organiser can ask me to find more at any time.");
     expect(text).not.toContain("extra players go on the *bench*");
     expect(text).not.toMatch(DASH);
   });
@@ -42,6 +42,7 @@ describe("help availability, no squad limit", () => {
   it("Turkish", () => {
     const text = buildHelpReply("availability", OPEN, "tr");
     expect(text).toContain("Kadro sınırı ve yedek yok: *varım* yazan herkes oynar.");
+    expect(text).toContain("Kendiliğimden yalnızca oynamak için gereken en az sayının altındayken oyuncu ararım. Bir organizatör ne zaman isterse daha fazla oyuncu bulmamı isteyebilir.");
     expect(text).not.toMatch(DASH);
   });
 
@@ -69,9 +70,10 @@ describe("the organisers' \"help players\" for a monthly open squad (review of #
     const en = t("en").hq_help_players_monthly({ attendance: true, pool: true, openSquad: true });
     expect(en).toContain("🙋 Pay as you go: a player says *In* in the players' group to play, and pays for that game only.");
     expect(en).toContain("which puts them in the game.");
-    expect(en).toContain("🌍 Short of the minimum? Ask nearby players from the MatchTime player pool from the match page.");
+    expect(en).toContain("🌍 Want more players, even above the minimum? Ask nearby players from the MatchTime player pool from the match page.");
     expect(en).not.toMatch(/open place|bench|still open/);
     const tr = t("tr").hq_help_players_monthly({ attendance: true, pool: true, openSquad: true });
+    expect(tr).toContain("🌍 En az sayının üstünde bile daha fazla oyuncu mu istiyorsunuz? Maç sayfasından yakındaki MatchTime oyuncu havuzu oyuncularına sorun.");
     expect(tr).not.toMatch(/boş|yedeğe/);
   });
 });

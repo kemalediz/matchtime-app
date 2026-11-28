@@ -41,7 +41,7 @@ import { appUrl } from "../app-url";
 import { loadPartnerAskSettings } from "../club-partnership";
 import { OPEN_ASK_STATUSES, askWindows } from "../partner-ask-rules";
 import { loadRoundFill } from "../partner-ask-round";
-import { askPlacesOpen } from "../monthly-week-asks";
+import { askPlacesOpen, askRequestPlaces } from "../monthly-week-asks";
 import { queuePlatformDm } from "../platform-jobs";
 import { pausesForIgnored } from "./caps";
 import { ledgerEntryOf } from "./candidate-rows";
@@ -105,6 +105,14 @@ export async function placesOpenOf(matchId: string): Promise<number> {
   return askPlacesOpen(matchId);
 }
 
+/** What an organiser's own pool ask may fill (`askRequestPlaces`): `room`
+ *  has no limit for an open squad, `ask` is the number asked when none is
+ *  named. Every pool ask is an organiser's (nothing asks by itself,
+ *  2026-11-08); the automatic notice keeps `placesOpenOf`. */
+export async function requestPlacesOf(matchId: string): Promise<{ room: number; ask: number; openSquad: boolean }> {
+  return askRequestPlaces(matchId);
+}
+
 async function isOrganiser(userId: string | null, orgId: string): Promise<boolean> {
   if (!userId) return false;
   const m = await db.membership.findUnique({ where: { userId_orgId: { userId, orgId } }, select: { role: true, leftAt: true, guestMatchId: true } });
@@ -149,7 +157,7 @@ export async function requestPoolAsk(args: {
     findPoolCandidates(args.matchId, { now, env: args.env }),
     isOrganiser(args.approvedByUserId, args.orgId),
     poolAskCutoffOf(args.orgId, match.date),
-    placesOpenOf(args.matchId),
+    requestPlacesOf(args.matchId).then((r) => r.room),
     db.poolAsk.findMany({ where: { orgId: args.orgId, OR: [{ status: "open" }, { createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] }, select: { matchId: true, status: true, createdAt: true } }),
   ]);
   const refusal = poolAskRefusal({

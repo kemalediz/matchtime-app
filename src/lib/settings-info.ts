@@ -910,7 +910,7 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
       what: [
         "Everyone who says IN plays, however many there are. There is no bench and nobody is ever told the squad is full.",
         "There is no number a side either: posts name the game without one, and the teams are whoever is in, split into two even sides (15 players is 8 against 7).",
-        "The only number is the game's minimum players (on the Activities page). Below it MatchTime asks for players, in the 17:00 post and by asking partner clubs, and warns you the day before. At or above it, it asks for nobody.",
+        "The only number is the game's minimum players (on the Activities page). Below it MatchTime asks for players by itself in the 17:00 post, and warns you the day before. At or above it, it asks for nobody by itself. An organiser can still ask it to find more players from partner clubs and the player pool at any time, however many are in.",
       ],
       example: "📋 *Football, Mon 23 Nov at 20:15*\n\n*November squad:*\n1. Ali\n2. Ben\n...\n\n*Pay as you go:*\n13. Zeeshan\nAnyone else, say *IN* to play, £8.",
       choices: [
@@ -929,7 +929,7 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
       what: [
         "VARIM yazan herkes oynar, kaç kişi olursa olsun. Yedek yoktur ve kimseye kadronun dolu olduğu söylenmez.",
         "Takım başına bir sayı da yoktur: mesajlar maçı sayısız anar, takımlar gelenler arasında iki eşit tarafa bölünür (15 oyuncu 8'e 7).",
-        "Tek sayı maçın en az oyuncu sayısıdır (Aktiviteler sayfasında). Bunun altında MatchTime 17:00 mesajında ve partner kulüplere sorarak oyuncu arar, bir gün önceden sizi uyarır. Bu sayıda ya da üstünde kimseye sormaz.",
+        "Tek sayı maçın en az oyuncu sayısıdır (Aktiviteler sayfasında). Bunun altında MatchTime kendiliğinden 17:00 mesajında oyuncu arar, bir gün önceden sizi uyarır. Bu sayıda ya da üstünde kendiliğinden kimseye sormaz. Bir organizatör ne zaman isterse, kaç kişi olursa olsun, partner kulüplerden ve oyuncu havuzundan daha fazla oyuncu bulmasını isteyebilir.",
       ],
       example: "📋 *Futbol, 23 Kasım Pazartesi 20:15*\n\n*Kasım kadrosu:*\n1. Ali\n2. Ben\n...\n\n*Maç başı ödeyenler:*\n13. Zeeshan\nBaşka gelmek isteyen *VARIM* yazsın, £8.",
       choices: [

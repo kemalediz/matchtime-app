@@ -56,7 +56,7 @@ import { settingsAnchorPath } from "./help-links";
 import { PARTNER_ASK_CUTOFF_DEFAULT_HOURS } from "./club-partnership-rules";
 import { loadPartnerAskSettings } from "./club-partnership";
 import { poolNoticeBand } from "./pool/panel";
-import { openPartnerRoundOf, placesOpenOf, requestPoolAsk } from "./pool/round";
+import { openPartnerRoundOf, placesOpenOf, requestPlacesOf, requestPoolAsk } from "./pool/round";
 
 type Env = Record<string, string | undefined>;
 const DAY_MS = 24 * 3600_000;
@@ -85,8 +85,11 @@ export async function askPoolFromWords(args: {
     ? await db.match.findUnique({ where: { id: matchId }, select: { id: true, date: true, activity: { select: { venueRef: { select: { name: true } } } } } })
     : null;
   if (!match) return { outcome: "hq-pool-no-match", replyText: t(lang).recruit_no_match };
-  const placesOpen = await placesOpenOf(match.id);
-  const round = poolRoundToJoin({ openRound: await openPartnerRoundOf(orgId, match.id), placesOpen });
+  // An organiser's own request: an open squad has no limit and asks a
+  // couple more at or above its minimum (`requestedAskPlaces`, Vets 28 Nov).
+  const req = await requestPlacesOf(match.id);
+  const placesOpen = req.ask;
+  const round = poolRoundToJoin({ openRound: await openPartnerRoundOf(orgId, match.id), placesOpen: req.room, ask: req.ask });
   const r = await requestPoolAsk({
     orgId,
     matchId: match.id,

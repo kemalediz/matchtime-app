@@ -28,7 +28,12 @@ vi.mock("../admin-group-log", () => ({ recordMatchTimeQuestion: vi.fn() }));
 vi.mock("../group-postability-store", () => ({ isGroupPostable: vi.fn().mockResolvedValue(true) }));
 const settingsMock = vi.hoisted(() => ({ loadPartnerAskSettings: vi.fn() }));
 vi.mock("../club-partnership", () => settingsMock);
-const weekMock = vi.hoisted(() => ({ askPlacesOpen: vi.fn(), guestPaygPence: vi.fn() }));
+const weekMock = vi.hoisted(() => {
+  const w = { askPlacesOpen: vi.fn(), guestPaygPence: vi.fn(), askRequestPlaces: vi.fn() };
+  // A fixed squad: the request's room and number are the places open.
+  w.askRequestPlaces.mockImplementation(async (id: string) => { const n = await w.askPlacesOpen(id); return { room: n, ask: n, openSquad: false }; });
+  return w;
+});
 vi.mock("../monthly-week-asks", () => weekMock);
 
 import { requestPartnerAsk } from "../partner-ask";
@@ -88,6 +93,21 @@ describe("the fee a partner club is shown", () => {
     weekMock.askPlacesOpen.mockResolvedValue(2);
     await ask();
     expect(dbMock.partnerAsk.create.mock.calls[0][0].data).toMatchObject({ places: 2 });
+  });
+
+  it("an open squad above its minimum (Vets, 28 Nov 2026): asked, for the request's own number, never 'enough players'", async () => {
+    weekMock.askPlacesOpen.mockResolvedValue(0); // the automatic rule: nothing above the minimum
+    weekMock.askRequestPlaces.mockResolvedValueOnce({ room: Number.POSITIVE_INFINITY, ask: 2, openSquad: true });
+    const r = await ask();
+    expect(r).toMatchObject({ ok: true, places: 2 });
+    expect(dbMock.partnerAsk.create.mock.calls[0][0].data).toMatchObject({ places: 2 });
+  });
+
+  it("a full fixed squad: still not asked (no-places), as today", async () => {
+    weekMock.askPlacesOpen.mockResolvedValue(0);
+    const r = await ask();
+    expect(r).toEqual({ ok: false, refusal: "no-places", partnerName: expect.anything() });
+    expect(dbMock.partnerAsk.create).not.toHaveBeenCalled();
   });
 
   it("a monthly week: the club's PAYG price, what a guest is charged there", async () => {
