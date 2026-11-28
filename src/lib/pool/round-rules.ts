@@ -38,10 +38,12 @@ import type { GuestResult, PoolAskStatus, PoolOfferOutcome } from "./vocab";
 
 /** The round a pool ask joins: the newest partner round still open on the
  *  match, for its number (never more than the places open now), or a round
- *  of its own for every open place. Its offers go at once either way. */
-export function poolRoundToJoin(i: { openRound: { roundId: string; places: number } | null; placesOpen: number }): { roundId: string | null; places: number } {
+ *  of its own for every open place. Its offers go at once either way.
+ *  `ask`: the request's own number when it differs from the room (an open
+ *  squad, `requestedAskPlaces`, whose room has no limit). */
+export function poolRoundToJoin(i: { openRound: { roundId: string; places: number } | null; placesOpen: number; ask?: number }): { roundId: string | null; places: number } {
   if (i.openRound) return { roundId: i.openRound.roundId, places: Math.min(i.openRound.places, i.placesOpen) };
-  return { roundId: null, places: i.placesOpen };
+  return { roundId: null, places: i.ask ?? i.placesOpen };
 }
 
 export type PoolAskRefusal =

@@ -44,7 +44,7 @@ import { retirePastGuests, standDownVolunteers, tellGuestsMoved } from "./partne
 import { matchtimeWaNumber } from "./club-connect";
 import { askDmLink, askDmPrefill, askRefCode } from "./partner-ask-ref";
 import { loadRoundFill, type RoundFill } from "./partner-ask-round";
-import { askPlacesOpen, guestPaygPence } from "./monthly-week-asks";
+import { askPlacesOpen, askRequestPlaces, guestPaygPence } from "./monthly-week-asks";
 import { guestFeePounds } from "./monthly-week-asks-rules";
 import { dayCommaTimeLabel, dayLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
@@ -190,6 +190,14 @@ export async function placesOpen(matchId: string): Promise<number> {
   return askPlacesOpen(matchId);
 }
 
+/** What an organiser's own ask may fill (`askRequestPlaces`): an open
+ *  squad's request is never refused for "enough players" (Vets, 28 Nov
+ *  2026). Every partner ask is an organiser's (nothing asks by itself,
+ *  2026-11-08). */
+async function requestPlaces(matchId: string): Promise<{ room: number; ask: number; openSquad: boolean }> {
+  return askRequestPlaces(matchId);
+}
+
 async function isNextMatch(orgId: string, match: AskMatch, now: Date): Promise<boolean> {
   const candidates = await db.match.findMany({
     where: { activity: { orgId }, isHistorical: false, date: { gte: new Date(now.getTime() - 2 * 24 * 3600_000) } },
@@ -281,14 +289,17 @@ export async function requestPartnerAsk(args: {
   const gate = await partnerGate(partnership.partnerOrgId);
   const partnerName = gate.org?.name ?? null;
   const { postBy, closesAt } = askWindows(match.date, settings.cutoffHours);
-  const [places, next, open, today, role] = await Promise.all([
-    placesOpen(match.id),
+  const [req, next, open, today, role] = await Promise.all([
+    requestPlaces(match.id),
     isNextMatch(args.askerOrgId, match, now),
     db.partnerAsk.count({ where: { matchId: match.id, partnerOrgId: partnership.partnerOrgId, status: { in: [...OPEN_ASK_STATUSES] } } }),
     partnerAsksToday(partnership.partnerOrgId, now),
     roleIn(args.requestedByUserId, args.askerOrgId),
   ]);
-  const wanted = args.places ?? places;
+  // An open squad (open-squad.ts): no limit, and a couple more asked for
+  // when it already has its minimum (`requestedAskPlaces`).
+  const places = req.room;
+  const wanted = args.places ?? req.ask;
   const verdict0 = canAsk({
     partnershipStatus: partnership.status,
     via: args.via,
@@ -437,7 +448,9 @@ export async function requestPartnerRound(args: {
     results,
     skippedPaused: skippedPaused.map((p) => p.name),
     asked,
-    placesOpen: match ? await placesOpen(match.id) : 0,
+    // Said in a refusal of the number, so always a real number: a fixed
+    // squad's places open, an open squad's ask (`requestedAskPlaces`).
+    placesOpen: match ? (await requestPlaces(match.id)).ask : 0,
   };
 }
 
@@ -510,7 +523,7 @@ async function askPostText(ask: { id: string; askerOrgId: string; partnerOrgId: 
     db.match.findUnique({ where: { id: ask.matchId }, select: MATCH_SELECT }) as Promise<AskMatch | null>,
   ]);
   if (!asker || !partner || !match) return null;
-  const open = await placesOpen(match.id);
+  const open = (await requestPlaces(match.id)).room;
   // P4: the post asks for the organiser's number (the round's), never more
   // than the places still open. The ask's own `places` is never rewritten.
   const places = Math.max(1, Math.min(ask.places, open));
@@ -598,10 +611,13 @@ export async function approvePartnerAsk(args: { askId: string; userId: string; n
   if (now.getTime() >= a.ask.postBy.getTime()) return { ok: false, outcome: "too-late" };
   const partnership = await db.clubPartnership.findUnique({ where: { id: a.ask.partnershipId }, select: { status: true } });
   if (partnership?.status !== "active") return { ok: false, outcome: "closed" };
-  if ((await placesOpen(a.match.id)) <= 0) return { ok: false, outcome: "no-places" };
+  // An open squad (open-squad.ts): no squad limit, and every yes takes a
+  // place, so its ask is never "filled" (as `closeReason`).
+  const req = await requestPlaces(a.match.id);
+  if (req.room <= 0) return { ok: false, outcome: "no-places" };
   // P4: the round already has its number (from another of its asks).
   const fill = await loadRoundFill(a.ask);
-  if (fill.placed >= fill.wanted) return { ok: false, outcome: "no-places" };
+  if (!req.openSquad && fill.placed >= fill.wanted) return { ok: false, outcome: "no-places" };
   if ((await partnerGate(a.ask.partnerOrgId)).refusal) return { ok: false, outcome: "unreachable" };
   const posted = await postAsk(a.ask.id, args.userId, now);
   if (!posted) return { ok: false, outcome: "closed" };
@@ -765,7 +781,9 @@ export async function loadPartnerAskPanel(
   if (pool?.ask?.status === "open" && !rounds.some((r) => r.roundKey === pool.ask!.roundKey)) {
     rounds.push({ roundKey: pool.ask.roundKey, wanted: pool.ask.wanted, placed: pool.ask.placed, partners: [], pool: true });
   }
-  return { placesOpen: await placesOpen(matchId), rows, rounds, pool };
+  // The picker's top number: a fixed squad's places open; an open squad's
+  // ask (`requestedAskPlaces`), so its organiser can still ask above the minimum.
+  return { placesOpen: (await requestPlaces(matchId)).ask, rows, rounds, pool };
 }
 
 const isOpenAsk = (status: string): boolean => (OPEN_ASK_STATUSES as readonly string[]).includes(status);

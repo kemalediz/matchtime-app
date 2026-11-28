@@ -20,7 +20,7 @@ import { ASK_RETRY_MAX_AGE_MS, isRetryableRefusal, type AskRetryFacts, type AskR
 import { findPoolCandidates } from "./candidates";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
 import { poolOffersOpenForClub, poolSwitchUnread } from "./flags";
-import { placesOpenOf } from "./round";
+import { requestPlacesOf } from "./round";
 
 type Env = Record<string, string | undefined>;
 
@@ -109,7 +109,8 @@ export async function loadAskRetryFacts(row: StoredAskRetry, now: Date, env: Env
   if (!match || match.activity.orgId !== row.orgId) return null;
   const [settings, placesOpen, askedSince, found] = await Promise.all([
     loadPartnerAskSettings(row.orgId),
-    placesOpenOf(row.matchId),
+    // The retry of an organiser's own request: its room (no limit for an open squad).
+    requestPlacesOf(row.matchId).then((r) => r.room),
     db.poolAsk.count({ where: { matchId: row.matchId, orgId: row.orgId, createdAt: { gt: row.createdAt } } }),
     findPoolCandidates(row.matchId, { now, env }),
   ]);

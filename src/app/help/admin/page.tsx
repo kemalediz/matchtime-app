@@ -230,8 +230,11 @@ export default async function AdminGuidePage() {
         <li>
           The only number is the minimum (above, or{" "}
           <code>@Match Time we can play with 12</code>). Below it MatchTime asks
-          for players in the 17:00 post, the chases and any partner club ask,
-          and warns you the day before. At or above it, it asks for nobody.
+          for players by itself in the 17:00 post and the chases, and warns you
+          the day before. At or above it, it asks for nobody by itself. You can
+          still ask it to find more players at any time (for example{" "}
+          <code>@Match Time find us more players</code>): it asks your partner
+          clubs and the player pool, however many are already in.
         </li>
         <li>
           The week&apos;s list keeps the squad and pay as you go sections and

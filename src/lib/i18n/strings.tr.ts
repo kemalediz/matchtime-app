@@ -1219,7 +1219,7 @@ export const tr: Strings = {
     (p.monthly
       ? `Bu grup aylık kadroyla oynuyor. Ayın ücretini ödediyseniz ayın listesindesiniz ve tüm maçlardasınız, bir şey yazmanıza gerek yok. Maç başı mı ödüyorsunuz? O maçta oynamak için *varım* yazın, sadece o maçın ücretini ödersiniz.\n`
       : `Bir sonraki maç için grupta *varım* veya *yokum* yazmanız yeter. Bir takım arkadaşınız gelemiyorsa onu da yazabilirsiniz (örneğin *Sami gelemiyor*). Beni etiketlemenize gerek yok, otomatik okurum.\n`) +
-    `Kadro sınırı ve yedek yok: *varım* yazan herkes oynar. Gelemiyor musunuz? *yokum* yazın. Yalnızca oynamak için gereken en az sayının altındayken oyuncu ararım.`,
+    `Kadro sınırı ve yedek yok: *varım* yazan herkes oynar. Gelemiyor musunuz? *yokum* yazın. Kendiliğimden yalnızca oynamak için gereken en az sayının altındayken oyuncu ararım. Bir organizatör ne zaman isterse daha fazla oyuncu bulmamı isteyebilir.`,
   onbHelpTeamsOpenSquad: "Burada kadro sınırı yok, takım başına sayı da yok: takımlar gelenler arasında iki eşit tarafa bölünür (15 oyuncu 8'e 7).",
   onbHelpOpenSquadOrganiser: (p) =>
     p.on
@@ -1328,7 +1328,7 @@ export const tr: Strings = {
       ...(p.pool
         ? [
             p.openSquad
-              ? `🌍 En az oyuncu sayısının altında mısınız? Maç sayfasından yakındaki MatchTime oyuncu havuzu oyuncularına sorun.`
+              ? `🌍 En az sayının üstünde bile daha fazla oyuncu mu istiyorsunuz? Maç sayfasından yakındaki MatchTime oyuncu havuzu oyuncularına sorun.`
               : `🌍 Hâlâ boş yer mi var? Maç sayfasından yakındaki MatchTime oyuncu havuzu oyuncularına sorun.`,
           ]
         : []),
@@ -3416,7 +3416,7 @@ export const tr: Strings = {
   os_join_note: "(yeni)",
   os_max_disabled: "Kadro sınırı yokken üst sınır da yok (Ayarlar, Yedekler kartı).",
   os_setting_label: "Kadro sınırı yok",
-  os_setting_blurb: "VARIM yazan herkes oynar: yedek yok, takım başına sayı yok. MatchTime yalnızca maçın en az oyuncu sayısının altında oyuncu arar.",
+  os_setting_blurb: "VARIM yazan herkes oynar: yedek yok, takım başına sayı yok. MatchTime kendiliğinden yalnızca maçın en az oyuncu sayısının altında oyuncu arar; bir organizatör ne zaman isterse daha fazla oyuncu bulmasını isteyebilir.",
   os_no_format:
     "Bu kulüpte takım başına bir sayı yok: *VARIM* yazan herkes oynar, takımlar gelenler arasında eşit bölünür. Sınırı geri getirmek için beni etiketleyip söyleyin, örneğin *@Match Time kadro sınırını ve yedekleri geri getir*.",
   os_min_set: (p) => `✅ Tamam: *${p.activityName}* için en az ${p.min} oyuncu gerekiyor. Bunun altında oyuncu arar ve sizi uyarırım; üst sınır yine yok.`,

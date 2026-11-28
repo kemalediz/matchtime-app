@@ -19,7 +19,7 @@ import { db } from "./db";
 import { loadMonthlyWeek, type MonthlyWeek } from "./monthly-week";
 import { monthlyPlacesOpen } from "./monthly-week-asks-rules";
 import { normaliseSquadMode } from "./squad-month-rules";
-import { openSquadMinimum, placesToFill } from "./open-squad";
+import { openSquadMinimum, placesToFill, requestedAskPlaces } from "./open-squad";
 
 /** The monthly week of this match, or null without reading the match's
  *  rows when its club is on "weekly". */
@@ -41,14 +41,28 @@ async function monthlyWeekOf(matchId: string): Promise<{ maxPlayers: number; ope
 
 /** The match's places an ask may fill. A weekly club (or a match with no
  *  running month): its size less its CONFIRMED rows, as always. An OPEN
- *  SQUAD (2026-11-17, open-squad.ts) has no places: an ask fills only the
- *  players short of the game's minimum, so nothing is asked at or above it. */
+ *  SQUAD (2026-11-17, open-squad.ts) has no places: this count is only the
+ *  players short of the game's minimum, so nothing automatic asks at or
+ *  above it. An organiser's own request reads `askRequestPlaces`. */
 export async function askPlacesOpen(matchId: string): Promise<number> {
   const found = await monthlyWeekOf(matchId);
   if (!found) return 0;
   if (found.week) return monthlyPlacesOpen({ ...found.week, openSquad: found.openSquad, minimum: found.minimum });
   const confirmed = await db.attendance.count({ where: { matchId, status: "CONFIRMED" } });
   return placesToFill({ openSquad: found.openSquad, confirmed, maxPlayers: found.maxPlayers, minimum: found.minimum });
+}
+
+/** An ORGANISER'S OWN REQUEST to find players (`requestedAskPlaces`,
+ *  open-squad.ts): the most it may ask for (`room`, no limit for an open
+ *  squad) and the number asked when none is named (`ask`). A fixed squad:
+ *  both are `askPlacesOpen`, exactly as before. */
+export async function askRequestPlaces(matchId: string): Promise<{ room: number; ask: number; openSquad: boolean }> {
+  const found = await monthlyWeekOf(matchId);
+  if (!found) return { room: 0, ask: 0, openSquad: false };
+  const toFill = found.week
+    ? monthlyPlacesOpen({ ...found.week, openSquad: found.openSquad, minimum: found.minimum })
+    : placesToFill({ openSquad: found.openSquad, confirmed: await db.attendance.count({ where: { matchId, status: "CONFIRMED" } }), maxPlayers: found.maxPlayers, minimum: found.minimum });
+  return { ...requestedAskPlaces({ openSquad: found.openSquad, toFill }), openSquad: found.openSquad };
 }
 
 /** The club's PAYG price (pence) when this match is a week of a running

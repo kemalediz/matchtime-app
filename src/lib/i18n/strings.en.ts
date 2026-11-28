@@ -1476,7 +1476,7 @@ export const en = {
     (p.monthly
       ? `This group plays as a monthly squad. Paid for the month? You're on the month's list and in every game, no need to say anything. Pay as you go? Say *In* to play that game, and you pay for that game only.\n`
       : `Just say *In* or *Out* in the group to mark yourself for the next game, or say a teammate can't make it (for example *Sam is out*). No need to tag me, I read it automatically.\n`) +
-    `There's no squad limit and no bench: everyone who says *In* plays. Can't make it? Say *Out*. I only ask for more players while there are fewer than the minimum to play.`,
+    `There's no squad limit and no bench: everyone who says *In* plays. Can't make it? Say *Out*. I only ask for more players by myself while there are fewer than the minimum to play. An organiser can ask me to find more at any time.`,
   /** Under "help teams" for a club with no squad limit. */
   onbHelpTeamsOpenSquad: "No squad limit here, so no number a side: the teams are whoever is in, split into two even sides (15 players is 8 against 7).",
   /** Under an organiser's "help availability": the squad limit by WhatsApp. */
@@ -1626,7 +1626,7 @@ export const en = {
       ...(p.pool
         ? [
             p.openSquad
-              ? `🌍 Short of the minimum? Ask nearby players from the MatchTime player pool from the match page.`
+              ? `🌍 Want more players, even above the minimum? Ask nearby players from the MatchTime player pool from the match page.`
               : `🌍 A place still open? Ask nearby players from the MatchTime player pool from the match page.`,
           ]
         : []),
@@ -4809,7 +4809,7 @@ export const en = {
   os_max_disabled: "No most while the squad has no limit (Settings, Bench card).",
   /** /admin/settings, the Bench card. */
   os_setting_label: "No squad limit",
-  os_setting_blurb: "Everyone who says IN plays: no bench, no number a side. MatchTime only asks for players below the game's minimum.",
+  os_setting_blurb: "Everyone who says IN plays: no bench, no number a side. MatchTime only asks for players by itself below the game's minimum; an organiser can ask it to find more at any time.",
   /** A size asked for while the squad has no limit: nothing changes. */
   os_no_format:
     "This club has no number a side: everyone who says *IN* plays, and the teams are split evenly between whoever is in. To bring a limit back, tag me and say so, for example *@Match Time put the limit and the bench back*.",

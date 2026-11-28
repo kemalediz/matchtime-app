@@ -16,9 +16,11 @@
  *     switches a size, and the teams are whoever is in, split into two
  *     even sides (`openSquadPerTeam`);
  *   - the only number is the game's minimum (`openSquadMinimum`), and
- *     everything that asks for players (the 17:00 post, the chases, the
- *     partner and pool asks, the recruit blast) asks only for the players
- *     short of it (`placesToFill`).
+ *     everything that asks for players BY ITSELF (the 17:00 post, the
+ *     chases, the pool notice, the recruit blast) asks only for the players
+ *     short of it (`placesToFill`). An organiser's own request to ask
+ *     partner clubs or the pool is always asked, with no limit
+ *     (`requestedAskPlaces`; Vets, 28 Nov 2026).
  *
  * The places (`Match.maxPlayers`, `Activity.maxPlayers`) are never written
  * by this setting. They are simply not read as a cap while it is on, so
@@ -53,6 +55,36 @@ export function shortOfMinimum(confirmed: number, minimum: number): number {
  */
 export function placesToFill(p: { openSquad: boolean; confirmed: number; maxPlayers: number; minimum: number }): number {
   return p.openSquad ? shortOfMinimum(p.confirmed, p.minimum) : Math.max(0, p.maxPlayers - p.confirmed);
+}
+
+/**
+ * How many an organiser's request asks for when the squad is already at or
+ * above its minimum and nobody named a number: a couple more, so the post
+ * and the pool's first wave have a real number. Every yes still takes a
+ * place (an open squad's asks never close as "filled").
+ */
+export const OPEN_SQUAD_EXTRA_ASK = 2;
+
+/**
+ * AN ORGANISER'S OWN REQUEST to find players (asking partner clubs or the
+ * player pool, in words or on the match page; Vets, 28 Nov 2026: "Vets
+ * group can scale up as the pitch is quite big"). `toFill` is
+ * `placesToFill`, the automatic rule.
+ *
+ *   room  how many the request may ask for at most: an open squad has no
+ *         squad limit, so none (neither the match's nor the activity's
+ *         maxPlayers is read as a cap); otherwise the places still open.
+ *   ask   the number asked for when none is named: an open squad, the
+ *         shortfall below the minimum, or `OPEN_SQUAD_EXTRA_ASK` at or
+ *         above it; otherwise the places still open.
+ *
+ * Only the explicit request reads this. The automatic asks and notices
+ * (the 17:00 post, the chases, the pool notice, the recruit blast) keep
+ * `placesToFill`, so nothing starts asking by itself above the minimum.
+ */
+export function requestedAskPlaces(p: { openSquad: boolean; toFill: number }): { room: number; ask: number } {
+  if (!p.openSquad) return { room: p.toFill, ask: p.toFill };
+  return { room: Number.POSITIVE_INFINITY, ask: Math.max(p.toFill, OPEN_SQUAD_EXTRA_ASK) };
 }
 
 /**
