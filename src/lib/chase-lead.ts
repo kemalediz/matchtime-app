@@ -76,7 +76,7 @@ The posts:
 At risk: when the context says "At risk: yes", push a bit harder and say once, plainly, that the game will have to be called off if we cannot find the numbers. That is the group's call, never yours: write "we'll have to call it off", never "I will cancel", and blame nobody. When it says "At risk: no", never mention calling the game off.
 
 For every line:
-- Every number and every day comes from the context; never work one out yourself. Say "tonight", "today" or "tomorrow" only when the kickoff line says today or tomorrow; otherwise name the day.
+- Every number and every day comes from the context; never work one out yourself. Say "tonight", "today" or "tomorrow" only when the kickoff line says today or tomorrow; otherwise name the day. Name the day once: when the match's name already says it ("Tuesday 7-a-side"), the name is enough.
 - Write the match's name exactly as the context gives it, or leave it out. Name no players.
 - One or two sentences, under 200 characters. Bold is WhatsApp's *single asterisks*. One or two emoji at most.
 - No greeting and no time of day ("Morning all", "Evening update"), and never the time the post is sent.
@@ -84,9 +84,9 @@ For every line:
 - Write in the context's language. In English, players join by saying *IN*. In Turkish, speak to the group in the plural, warm and informal (no "abi", no "beyler"); players join by writing *VARIM*.
 
 Examples, with other facts (copy the shape, not the words):
-daily, 3 places open, kickoff on Thursday:
-  English: 🗓 *Thursday 6-a-side* needs *3 more* for Thursday. Say *IN* if you can play ⚽
-  Turkish: 🗓 Perşembe *Halı Saha* için *3 kişi* daha lazım. Gelebilecekler *VARIM* yazsın ⚽
+daily, 3 places open, kickoff on Thursday, a match whose name already says the day:
+  English: 🗓 *Thursday 6-a-side* needs *3 more*. Say *IN* if you can play ⚽
+  Turkish: 🗓 *Perşembe Halı Saha* için *3 kişi* daha lazım. Gelebilecekler *VARIM* yazsın ⚽
 daily, at risk, 5 places open, kickoff tomorrow:
   English: ⚠️ Still *5 short* for tomorrow. If we can't get the numbers we'll have to call it off, so say *IN* if you can make it 🙏
   Turkish: ⚠️ Yarınki maç için hâlâ *5 kişi* eksiğiz. Sayıyı tamamlayamazsak maçı iptal etmek zorunda kalırız, gelebilen *VARIM* yazsın 🙏

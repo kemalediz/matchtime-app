@@ -337,6 +337,10 @@ export interface SelectDispatchableResult<T extends Claimable> {
   repetitionBlocked: string[];
   /** True once the hourly sanity ceiling refused a group post. */
   breakerTripped: boolean;
+  /** Keys that passed both guards but were held by `hold` (not claimed):
+   *  the players' group still has messages the Pi has not had analysed
+   *  (analysis-hold.ts). Empty without a `hold`. */
+  held: string[];
 }
 
 /**
@@ -378,12 +382,17 @@ export async function selectDispatchable<T extends Claimable>(
      *  it. Failures here are swallowed: a broken ledger must degrade the
      *  guard, never the bot. */
     recordText?: (info: { hash: string; key: string; instr: T }) => Promise<void>;
+    /** Hold (do not claim) an instruction that passed both guards
+     *  (`analysisHold`, analysis-hold.ts). Checked after the guards so only
+     *  a post that would really go out is held. */
+    hold?: (instr: T) => boolean;
   },
 ): Promise<SelectDispatchableResult<T>> {
   const dispatch: T[] = [];
   const alreadyClaimed: string[] = [];
   const errored: string[] = [];
   const repetitionBlocked: string[] = [];
+  const held: string[] = [];
   let groupSends = opts.recentGroupSends;
   let breakerTripped = false;
 
@@ -424,6 +433,12 @@ export async function selectDispatchable<T extends Claimable>(
       }
     }
 
+    // After both guards, before the claim: a held post keeps its key free.
+    if (opts.hold?.(instr)) {
+      held.push(instr.key);
+      continue;
+    }
+
     try {
       await opts.claim(instr);
       if (groupDirected) {
@@ -447,7 +462,7 @@ export async function selectDispatchable<T extends Claimable>(
     }
   }
 
-  return { dispatch, alreadyClaimed, errored, repetitionBlocked, breakerTripped };
+  return { dispatch, alreadyClaimed, errored, repetitionBlocked, breakerTripped, held };
 }
 
 // ──────────────────────── ACK side-effect plan ────────────────────────

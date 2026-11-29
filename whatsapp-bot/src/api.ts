@@ -160,14 +160,28 @@ export const PI_CAPS_HEADER = "x-mt-pi-caps";
  *  message id; the server posts a partner club's ask only when it sees it. */
 export const PI_CAPS = "admin-group,quoted-id";
 
-export async function getDuePosts(groupId: string): Promise<{
+/** This group's messages not yet analysed, on every poll (Sutton FC,
+ *  2026-11-29). The server's twin is src/lib/analysis-hold.ts. */
+export const ANALYSIS_PENDING_HEADER = "x-mt-analysis-pending";
+
+export async function getDuePosts(groupId: string, analysisPending?: number): Promise<{
   instructions: DueInstruction[];
   waGroupId: string;
   orgId: string;
+  /** The server held this group's posts because messages are waiting:
+   *  flush the group, wait for the analysis, poll again. */
+  analysisFirst?: boolean;
 } | null> {
   const res = await apiFetch(
     `${config.apiUrl}/api/whatsapp/due-posts?groupId=${encodeURIComponent(groupId)}`,
-    { headers: { ...headers, [PLATFORM_JOBS_CAPABLE_HEADER]: "1", [PI_CAPS_HEADER]: PI_CAPS } },
+    {
+      headers: {
+        ...headers,
+        [PLATFORM_JOBS_CAPABLE_HEADER]: "1",
+        [PI_CAPS_HEADER]: PI_CAPS,
+        ...(analysisPending !== undefined ? { [ANALYSIS_PENDING_HEADER]: String(analysisPending) } : {}),
+      },
+    },
   );
   if (!res.ok) {
     const body = await res.text();

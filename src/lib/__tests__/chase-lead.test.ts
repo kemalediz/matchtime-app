@@ -69,6 +69,19 @@ describe("the system prompt", () => {
     expect(CHASE_LEAD_SYSTEM).toMatch(/never "I will cancel"/);
   });
 
+  it("says the day once (Sutton FC, 2026-11-29): no example names the day twice, and the rule says so", () => {
+    // The live 17:00 post read "🗓 *Tuesday 7-a-side* needs *2 more* for
+    // Tuesday": the model had copied the shape of this prompt's own example,
+    // "*Thursday 6-a-side* needs *3 more* for Thursday".
+    for (const line of CHASE_LEAD_SYSTEM.split("\n")) {
+      for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Perşembe"]) {
+        const n = line.split(day).length - 1;
+        expect(n, `"${day}" twice in: ${line}`).toBeLessThan(2);
+      }
+    }
+    expect(CHASE_LEAD_SYSTEM).toMatch(/name the day once/i);
+  });
+
   it("is long enough for Haiku 5.5 to cache (512 tokens, about 2.6 characters each)", () => {
     expect(CHASE_LEAD_SYSTEM.length).toBeGreaterThan(512 * 2.6);
   });

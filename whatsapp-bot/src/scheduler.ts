@@ -43,6 +43,7 @@ import { createTickGate, getDmPacer } from "./dm-pacer.js";
 import { reactAndReport } from "./react-with-id.js";
 import { isAdminGroup } from "./handlers.js";
 import { fetchGraphic } from "./graphic-fetch.js";
+import { flushGroupAndWait, pendingAnalysisCount, pendingAnalysisIds } from "./smart-analysis.js";
 import {
   waMessageIdFrom,
   isMissingSendResult,
@@ -114,6 +115,27 @@ function sleep(ms: number): Promise<void> {
 // advance past a stuck send instead of deadlocking forever.
 const SEND_TIMEOUT_MS = 30_000;
 
+/**
+ * The longest a tick waits for a group's analysis before polling again
+ * (Sutton FC, 2026-11-29). One analysis normally takes seconds. Ticks are
+ * serialised, so this bounds how long one group can delay the others'
+ * posts (review of #643, M3); a stop ends the wait at once (L6).
+ */
+export const ANALYSIS_FIRST_WAIT_MS = 45_000;
+
+/**
+ * The hard ceiling on holding (review of #643, M1). A group whose posts have
+ * been held on this many ticks, or for this long, polls with a zero count:
+ * the post goes out regardless. The episode ends on the first poll that is
+ * not held.
+ */
+export const MAX_HELD_TICKS = 2;
+export const MAX_HELD_MS = 120_000;
+const heldEpisodes = new Map<string, { since: number; ticks: number }>();
+
+/** Aborted by `stopScheduler`, so a tick waiting on an analysis stops. */
+let stopController = new AbortController();
+
 // Re-entrancy guard. setInterval() fires tick() on a fixed cadence and
 // does NOT wait for the previous (async) tick to finish. With the poll
 // interval (30s) shorter than the DM gap (60s then), ticks overlapped: while
@@ -160,6 +182,9 @@ export function stopScheduler() {
   // A tick waiting for the DM slot stops waiting and releases what it held.
   stopGeneration++;
   for (const wake of [...sleepers]) wake();
+  stopController.abort();
+  stopController = new AbortController();
+  heldEpisodes.clear();
   if (intervalId) {
     clearInterval(intervalId);
     intervalId = null;
@@ -178,6 +203,7 @@ async function tick(): Promise<void> {
   if (tickRunning) return;
   tickRunning = true;
   const tickGeneration = stopGeneration;
+  const stopSignal = stopController.signal;
   // One gate per tick, shared by the platform channel and every club: one
   // DM slot, one in-tick waiting budget, and once a DM is held every later
   // DM in this tick is held too (so none overtakes the server's order).
@@ -223,25 +249,55 @@ async function tick(): Promise<void> {
 
     for (const org of orgs) {
       try {
-        const result = await getDuePosts(org.groupId);
-        if (!result || result.instructions.length === 0) continue;
-        console.log(`[${org.orgName}] ${result.instructions.length} due instruction(s)`);
-        for (const instr of result.instructions) {
-          if (instr.kind === "dm") {
-            if (!(await dmGate.acquire(`DM ${instr.key}`))) {
-              // Since claim-on-dispatch (2026-07-19) the server has
-              // ALREADY written this key's dedupe row, so simply skipping
-              // would drop the DM permanently. Release the claim so the
-              // server re-emits it on a later tick — restoring the
-              // original "not acked → comes back" behaviour.
-              await releaseInstruction(instr.key).catch((e) =>
-                console.error(`[rate-limit] failed to release ${instr.key}:`, e),
-              );
-              continue;
+        const runAll = async (instructions: DueInstruction[]) => {
+          if (instructions.length === 0) return;
+          console.log(`[${org.orgName}] ${instructions.length} due instruction(s)`);
+          for (const instr of instructions) {
+            if (instr.kind === "dm") {
+              if (!(await dmGate.acquire(`DM ${instr.key}`))) {
+                // Since claim-on-dispatch (2026-07-19) the server has
+                // ALREADY written this key's dedupe row, so simply skipping
+                // would drop the DM permanently. Release the claim so the
+                // server re-emits it on a later tick — restoring the
+                // original "not acked → comes back" behaviour.
+                await releaseInstruction(instr.key).catch((e) =>
+                  console.error(`[rate-limit] failed to release ${instr.key}:`, e),
+                );
+                continue;
+              }
             }
+            await executeInstruction(instr, org.groupId);
           }
-          await executeInstruction(instr, org.groupId);
+        };
+
+        // ANALYSIS BEFORE A GROUP POST (Sutton FC, 2026-11-29). The poll
+        // says how many of this group's messages are not analysed yet; the
+        // server holds the players' group posts while there are any and
+        // answers `analysisFirst`. Then flush the group, wait for THOSE
+        // messages to be analysed (bounded, stoppable), and poll again
+        // counting only them (review of #643, M1), so the post is composed
+        // with them. Once per tick. After MAX_HELD_TICKS held ticks or
+        // MAX_HELD_MS, the count is zero and the post goes out regardless.
+        const g = org.groupId;
+        const episode = heldEpisodes.get(g);
+        const forced = episode != null && (episode.ticks >= MAX_HELD_TICKS || Date.now() - episode.since >= MAX_HELD_MS);
+        const snapshot = new Set(forced ? [] : pendingAnalysisIds(g));
+        const result = await getDuePosts(g, snapshot.size);
+        if (!result) continue;
+        await runAll(result.instructions);
+        if (!result.analysisFirst || snapshot.size === 0) {
+          heldEpisodes.delete(g);
+          continue;
         }
+        heldEpisodes.set(g, { since: episode?.since ?? Date.now(), ticks: (episode?.ticks ?? 0) + 1 });
+        if (!driver) continue;
+        console.log(`[${org.orgName}] group post(s) held: flushing ${g} for analysis first (${snapshot.size} message(s))`);
+        await flushGroupAndWait(driver, g, { budgetMs: ANALYSIS_FIRST_WAIT_MS, signal: stopSignal, only: snapshot });
+        if (stopSignal.aborted) break;
+        const again = await getDuePosts(g, pendingAnalysisCount(g, snapshot));
+        if (!again) continue;
+        await runAll(again.instructions);
+        if (!again.analysisFirst) heldEpisodes.delete(g);
       } catch (err) {
         console.error(`[${org.orgName}] scheduler tick failed:`, err);
       }

@@ -665,3 +665,52 @@ describe("botJobIdOfKey", () => {
     expect(planAckSideEffects("botjob-ck123")).toContainEqual({ type: "botjob-sent", botJobId: "ck123" });
   });
 });
+
+describe("selectDispatchable — held for analysis (Sutton FC 2026-11-29, review of #643 M2)", () => {
+  const hold = (i: Claimable) => i.kind === "group-message";
+
+  it("a group post that would go out is held: not claimed, listed in `held`", async () => {
+    const store = makeClaimStore();
+    const r = await selectDispatchable([groupMsg("m1:evening-update:d"), { kind: "dm", key: "botjob-1", text: "hi" }], {
+      claim: store.claim,
+      recentGroupSends: 0,
+      hold,
+    });
+    expect(r.held).toEqual(["m1:evening-update:d"]);
+    expect(r.dispatch.map((i) => i.key)).toEqual(["botjob-1"]);
+    expect(store.claimed.has("m1:evening-update:d")).toBe(false);
+  });
+
+  it("a post the repetition guard blocks is NOT held (it would not go out anyway, so no flush is asked for)", async () => {
+    const store = makeClaimStore();
+    const DUP = "same words";
+    const recent = [0, 1, 2].map(() => ({ hash: hashOutboundText(DUP), at: T0 }));
+    const r = await selectDispatchable([groupMsg("m1:k", DUP)], {
+      claim: store.claim,
+      recentGroupSends: 0,
+      recentTexts: recent,
+      now: at(MIN),
+      hold,
+    });
+    expect(r.repetitionBlocked).toEqual(["m1:k"]);
+    expect(r.held).toEqual([]);
+  });
+
+  it("a post the hourly ceiling stops is NOT held", async () => {
+    const store = makeClaimStore();
+    const r = await selectDispatchable([groupMsg("m1:k")], {
+      claim: store.claim,
+      recentGroupSends: MAX_GROUP_MESSAGES_PER_HOUR,
+      hold,
+    });
+    expect(r.breakerTripped).toBe(true);
+    expect(r.held).toEqual([]);
+  });
+
+  it("no hold given: nothing held, exactly as before", async () => {
+    const store = makeClaimStore();
+    const r = await selectDispatchable([groupMsg("m1:k")], { claim: store.claim, recentGroupSends: 0 });
+    expect(r.held).toEqual([]);
+    expect(r.dispatch.map((i) => i.key)).toEqual(["m1:k"]);
+  });
+});
