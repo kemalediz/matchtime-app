@@ -12,16 +12,15 @@
  *
  * The fix: the Pi tells the poll how many of the group's messages it holds
  * unanalysed (`x-mt-analysis-pending`). While that is above zero the route
- * hands out no GROUP post and says `analysisFirst`; the Pi flushes the group,
+ * hands out no post to the players' group and says `analysisFirst`; the Pi flushes the group,
  * waits for the analysis to land, and polls again, so the post is composed
- * from rows that include those messages. DMs are not held.
+ * from rows that include those messages. DMs and HQ posts are not held. The
+ * hold is applied inside `selectDispatchable`, after the outbound guards
+ * (dispatch-claim.test.ts), so only a post that would really go out asks
+ * for a flush.
  */
 import { describe, it, expect } from "vitest";
-import {
-  ANALYSIS_PENDING_HEADER,
-  holdGroupPostsForAnalysis,
-  parseAnalysisPending,
-} from "@/lib/analysis-hold";
+import { ANALYSIS_PENDING_HEADER, analysisHold, parseAnalysisPending } from "@/lib/analysis-hold";
 
 const evening = {
   kind: "group-message" as const,
@@ -55,32 +54,19 @@ describe("parseAnalysisPending", () => {
   });
 });
 
-describe("holdGroupPostsForAnalysis", () => {
+describe("analysisHold", () => {
   it("THE INCIDENT: Recai's In still in the Pi's buffer at 17:00, the 17:00 post is held", () => {
-    const r = holdGroupPostsForAnalysis([evening], 1);
-    expect(r.send).toEqual([]);
-    expect(r.held).toEqual([evening.key]);
-    expect(r.analysisFirst).toBe(true);
+    expect(analysisHold(1)?.(evening)).toBe(true);
   });
 
-  it("holds every group post (players' group and admin group), never a DM or a reaction", () => {
-    const r = holdGroupPostsForAnalysis([dm, evening, poll, bench, admin, react], 3);
-    expect(r.send).toEqual([dm, react]);
-    expect(r.held).toEqual([evening.key, poll.key, bench.key, admin.key]);
-    expect(r.analysisFirst).toBe(true);
+  it("holds posts to the players' group only: not HQ, not a DM, not a reaction (review of #643, L1)", () => {
+    const hold = analysisHold(3)!;
+    expect([evening, poll, bench].every(hold)).toBe(true);
+    expect([admin, dm, react].some(hold)).toBe(false);
   });
 
-  it("nothing waiting for analysis: everything goes, as before", () => {
-    const all = [dm, evening, poll];
-    expect(holdGroupPostsForAnalysis(all, 0)).toEqual({ send: all, held: [], analysisFirst: false });
-  });
-
-  it("an older Pi (no header): everything goes, as before", () => {
-    const all = [dm, evening];
-    expect(holdGroupPostsForAnalysis(all, null)).toEqual({ send: all, held: [], analysisFirst: false });
-  });
-
-  it("messages waiting but no group post due: nothing held, no flush asked for (the 10-minute batch is kept)", () => {
-    expect(holdGroupPostsForAnalysis([dm], 4)).toEqual({ send: [dm], held: [], analysisFirst: false });
+  it("nothing waiting, or an older Pi with no header: no hold at all", () => {
+    expect(analysisHold(0)).toBeUndefined();
+    expect(analysisHold(null)).toBeUndefined();
   });
 });

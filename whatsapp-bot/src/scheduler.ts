@@ -43,7 +43,7 @@ import { createTickGate, getDmPacer } from "./dm-pacer.js";
 import { reactAndReport } from "./react-with-id.js";
 import { isAdminGroup } from "./handlers.js";
 import { fetchGraphic } from "./graphic-fetch.js";
-import { flushGroupAndWait, pendingAnalysisCount } from "./smart-analysis.js";
+import { flushGroupAndWait, pendingAnalysisCount, pendingAnalysisIds } from "./smart-analysis.js";
 import {
   waMessageIdFrom,
   isMissingSendResult,
@@ -117,12 +117,24 @@ const SEND_TIMEOUT_MS = 30_000;
 
 /**
  * The longest a tick waits for a group's analysis before polling again
- * (Sutton FC, 2026-11-29). One analysis normally takes seconds; past this,
- * the re-poll still reports the running flush, the post stays held, and the
- * next tick tries again. Ticks are serialised, so this also bounds how long
- * one group can delay the others' posts.
+ * (Sutton FC, 2026-11-29). One analysis normally takes seconds. Ticks are
+ * serialised, so this bounds how long one group can delay the others'
+ * posts (review of #643, M3); a stop ends the wait at once (L6).
  */
-const ANALYSIS_FIRST_WAIT_MS = 90_000;
+export const ANALYSIS_FIRST_WAIT_MS = 45_000;
+
+/**
+ * The hard ceiling on holding (review of #643, M1). A group whose posts have
+ * been held on this many ticks, or for this long, polls with a zero count:
+ * the post goes out regardless. The episode ends on the first poll that is
+ * not held.
+ */
+export const MAX_HELD_TICKS = 2;
+export const MAX_HELD_MS = 120_000;
+const heldEpisodes = new Map<string, { since: number; ticks: number }>();
+
+/** Aborted by `stopScheduler`, so a tick waiting on an analysis stops. */
+let stopController = new AbortController();
 
 // Re-entrancy guard. setInterval() fires tick() on a fixed cadence and
 // does NOT wait for the previous (async) tick to finish. With the poll
@@ -170,6 +182,9 @@ export function stopScheduler() {
   // A tick waiting for the DM slot stops waiting and releases what it held.
   stopGeneration++;
   for (const wake of [...sleepers]) wake();
+  stopController.abort();
+  stopController = new AbortController();
+  heldEpisodes.clear();
   if (intervalId) {
     clearInterval(intervalId);
     intervalId = null;
@@ -188,6 +203,7 @@ async function tick(): Promise<void> {
   if (tickRunning) return;
   tickRunning = true;
   const tickGeneration = stopGeneration;
+  const stopSignal = stopController.signal;
   // One gate per tick, shared by the platform channel and every club: one
   // DM slot, one in-tick waiting budget, and once a DM is held every later
   // DM in this tick is held too (so none overtakes the server's order).
@@ -256,21 +272,32 @@ async function tick(): Promise<void> {
 
         // ANALYSIS BEFORE A GROUP POST (Sutton FC, 2026-11-29). The poll
         // says how many of this group's messages are not analysed yet; the
-        // server holds the group's posts while there are any and answers
-        // `analysisFirst`. Then flush the group, wait for the analysis to
-        // land, and poll again, so the post is composed with them. Once per
-        // tick: anything still held waits for the next tick.
-        const result = await getDuePosts(org.groupId, pendingAnalysisCount(org.groupId));
+        // server holds the players' group posts while there are any and
+        // answers `analysisFirst`. Then flush the group, wait for THOSE
+        // messages to be analysed (bounded, stoppable), and poll again
+        // counting only them (review of #643, M1), so the post is composed
+        // with them. Once per tick. After MAX_HELD_TICKS held ticks or
+        // MAX_HELD_MS, the count is zero and the post goes out regardless.
+        const g = org.groupId;
+        const episode = heldEpisodes.get(g);
+        const forced = episode != null && (episode.ticks >= MAX_HELD_TICKS || Date.now() - episode.since >= MAX_HELD_MS);
+        const snapshot = new Set(forced ? [] : pendingAnalysisIds(g));
+        const result = await getDuePosts(g, snapshot.size);
         if (!result) continue;
         await runAll(result.instructions);
-        if (result.analysisFirst && driver) {
-          console.log(`[${org.orgName}] group post(s) held: flushing ${org.groupId} for analysis first`);
-          await withTimeout(flushGroupAndWait(driver, org.groupId), ANALYSIS_FIRST_WAIT_MS, `analysis of ${org.groupId}`).catch(
-            (err) => console.error(`[${org.orgName}] flush before the post did not finish:`, err instanceof Error ? err.message : err),
-          );
-          const again = await getDuePosts(org.groupId, pendingAnalysisCount(org.groupId));
-          if (again) await runAll(again.instructions);
+        if (!result.analysisFirst || snapshot.size === 0) {
+          heldEpisodes.delete(g);
+          continue;
         }
+        heldEpisodes.set(g, { since: episode?.since ?? Date.now(), ticks: (episode?.ticks ?? 0) + 1 });
+        if (!driver) continue;
+        console.log(`[${org.orgName}] group post(s) held: flushing ${g} for analysis first (${snapshot.size} message(s))`);
+        await flushGroupAndWait(driver, g, { budgetMs: ANALYSIS_FIRST_WAIT_MS, signal: stopSignal, only: snapshot });
+        if (stopSignal.aborted) break;
+        const again = await getDuePosts(g, pendingAnalysisCount(g, snapshot));
+        if (!again) continue;
+        await runAll(again.instructions);
+        if (!again.analysisFirst) heldEpisodes.delete(g);
       } catch (err) {
         console.error(`[${org.orgName}] scheduler tick failed:`, err);
       }

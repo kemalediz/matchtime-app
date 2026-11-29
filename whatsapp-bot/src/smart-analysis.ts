@@ -333,7 +333,15 @@ const reflushAfterInFlight = new Set<string>();
  * unanalysed until its flush has returned.
  */
 const inFlightPromise = new Map<string, Promise<void>>();
-const inFlightCount = new Map<string, number>();
+/** The ids a running flush carries (never-failed ones) and when it began. */
+const inFlightIds = new Map<string, { ids: string[]; startedAt: number }>();
+/**
+ * A flush running longer than this is treated as stuck (review of #643, M3):
+ * its messages no longer count as pending and nobody waits for it any more.
+ * `postAnalyzeFull` has no client timeout, so a hung one would otherwise
+ * hold the group's posts, and make every tick wait, for good.
+ */
+export const IN_FLIGHT_STALE_MS = 60_000;
 let flushTimer: NodeJS.Timeout | null = null;
 let sharedDriver: WaDriver | null = null;
 
@@ -1166,7 +1174,7 @@ async function runFlush(driver: WaDriver, groupId: string): Promise<void> {
     bufferByGroup.set(groupId, []); // clear optimistically; errors will log, but we don't want to loop
     // Still unanalysed until the analyze POST below returns. Only messages
     // that have not failed before, as `pendingAnalysisCount` counts them.
-    inFlightCount.set(groupId, pending.filter((p) => !p.attempts).length);
+    inFlightIds.set(groupId, { ids: pending.filter((p) => !p.attempts).map((p) => p.waMessageId), startedAt: Date.now() });
 
     const msgsForAnalyze: AnalyzeInboundMessage[] = pending.map((p) => ({
       waMessageId: p.waMessageId,
@@ -1363,7 +1371,7 @@ async function runFlush(driver: WaDriver, groupId: string): Promise<void> {
     reportFailedReacts(groupId, failedReacts, reactAttempts, failureReasons);
   } finally {
     inFlightFlush.delete(groupId);
-    inFlightCount.delete(groupId);
+    inFlightIds.delete(groupId);
     if (reflushAfterInFlight.delete(groupId) && (bufferByGroup.get(groupId)?.length ?? 0) > 0) {
       console.log(`[smart] flushing ${groupId} again now: a tagged message came in during the last flush`);
       void flushGroup(driver, groupId).catch((err) => console.error("[smart] re-flush failed:", err));
@@ -1436,46 +1444,88 @@ function reportFailedReacts(
 
 // ─── Analysis before a scheduled post (Sutton FC, 2026-11-29) ───────
 /**
- * How many of this group's messages the analyzer has not seen yet: the ones
- * in the buffer and the ones a running flush is carrying. Sent on every
- * due-posts poll (`x-mt-analysis-pending`); while it is above zero the server
- * holds the group's posts and asks for `flushGroupAndWait` first
- * (src/lib/analysis-hold.ts).
+ * The ids of this group's messages the analyzer has not seen yet: the ones
+ * in the buffer and the ones a running flush is carrying. The scheduler
+ * takes them at its first poll of a tick, and counts only those afterwards,
+ * so a message that arrives during the flush cannot hold the post again
+ * (review of #643, M1).
  *
- * A message whose analysis has already failed once is NOT counted: it stays
- * in the buffer for the timer's retry, but it can never hold a group's posts
- * while the analyzer is down. The post then goes out as it did before this
- * rule, which is the most an outage can cost.
+ * Not counted: a message whose analysis has already failed once (it stays
+ * in the buffer for the timer's retry, but can never hold a group's posts
+ * while the analyzer is down), and the messages of a flush running longer
+ * than `IN_FLIGHT_STALE_MS` (stuck). The post then goes out as it did
+ * before this rule, which is the most an outage can cost.
  *
  * Why it matters: Recai's "In" at 16:54 sat in this buffer until the 17:02
  * timer flush, and the 17:00 post was composed without it (12 listed, "2
  * more", when it was 13 and 1).
  */
-export function pendingAnalysisCount(groupId: string): number {
-  const waiting = (bufferByGroup.get(groupId) ?? []).filter((p) => !p.attempts).length;
-  return waiting + (inFlightCount.get(groupId) ?? 0);
+export function pendingAnalysisIds(groupId: string): string[] {
+  const waiting = (bufferByGroup.get(groupId) ?? []).filter((p) => !p.attempts).map((p) => p.waMessageId);
+  const flight = inFlightIds.get(groupId);
+  const flying = flight && Date.now() - flight.startedAt < IN_FLIGHT_STALE_MS ? flight.ids : [];
+  return [...waiting, ...flying];
+}
+
+/** How many of `pendingAnalysisIds` there are; with `only`, just those
+ *  still pending out of that snapshot. Sent on every due-posts poll as
+ *  `x-mt-analysis-pending` (src/lib/analysis-hold.ts). */
+export function pendingAnalysisCount(groupId: string, only?: ReadonlySet<string>): number {
+  const ids = pendingAnalysisIds(groupId);
+  return only ? ids.filter((id) => only.has(id)).length : ids.length;
+}
+
+/** True when `p` settles within `ms`; false on the timeout or a stop. */
+function settlesWithin(p: Promise<unknown>, ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const finish = (v: boolean) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(v);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(false), Number.isFinite(ms) ? ms : 2 ** 31 - 1);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      () => finish(true),
+      () => finish(true),
+    );
+  });
 }
 
 /**
- * Flush this group now and resolve once its analysis has landed: first the
- * flush already running (if any), then whatever is still in the buffer.
- * Never throws: a failed flush puts its messages back (`runFlush`), and they
- * no longer count as pending.
+ * Flush this group now and resolve once the analysis of `only` (default:
+ * everything pending now) has landed: first the flush already running, if
+ * any, then what is still in the buffer. Messages that arrive meanwhile are
+ * not waited for (M1); they go with the next batch as usual.
+ *
+ * Bounded (review of #643): never longer than `budgetMs`; a flush already
+ * running is not waited for past the moment it counts as stuck (M3); a
+ * stop (`signal`, the scheduler's stop or a redeploy) ends the wait at once
+ * (L6). Never throws: a failed flush puts its messages back (`runFlush`),
+ * and they no longer count as pending.
  */
-export async function flushGroupAndWait(driver: WaDriver, groupId: string): Promise<void> {
+export async function flushGroupAndWait(
+  driver: WaDriver,
+  groupId: string,
+  opts: { budgetMs?: number; signal?: AbortSignal; only?: ReadonlySet<string> } = {},
+): Promise<void> {
+  const only = opts.only ?? new Set(pendingAnalysisIds(groupId));
+  const deadline = Date.now() + (opts.budgetMs ?? Infinity);
   // Three rounds at most: a running flush, the buffer it left behind, and a
   // re-flush that flush may have started on its way out.
   for (let round = 0; round < 3; round++) {
+    if (opts.signal?.aborted || pendingAnalysisCount(groupId, only) === 0) return;
     const running = inFlightPromise.get(groupId);
     if (running) {
-      await running.catch(() => undefined);
+      const startedAt = inFlightIds.get(groupId)?.startedAt ?? Date.now();
+      const until = Math.min(deadline, startedAt + IN_FLIGHT_STALE_MS);
+      if (!(await settlesWithin(running, until - Date.now(), opts.signal))) return;
       continue;
     }
-    if ((bufferByGroup.get(groupId) ?? []).some((p) => !p.attempts)) {
-      await flushGroup(driver, groupId).catch((err) => console.error("[smart] flush before a post failed:", err));
-      continue;
-    }
-    return;
+    const flush = flushGroup(driver, groupId).catch((err) => console.error("[smart] flush before a post failed:", err));
+    if (!(await settlesWithin(flush, deadline - Date.now(), opts.signal))) return;
   }
 }
 
@@ -1765,7 +1815,7 @@ export function _test_reset(): void {
   inFlightFlush.clear();
   reflushAfterInFlight.clear();
   inFlightPromise.clear();
-  inFlightCount.clear();
+  inFlightIds.clear();
   sharedDriver = null;
   degradedCapabilities.clear();
   // Reset EVERY counter by rebuilding from the canonical shape, so a

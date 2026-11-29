@@ -39,14 +39,15 @@ let serverHolds = true;
 const polls: Array<number | undefined> = [];
 const order: string[] = [];
 
-const postAnalyzeFull = vi.fn(async (p: { messages: Array<{ body: string; authorName: string | null }> }) => {
+const defaultAnalyze = async (p: { messages: Array<{ body: string; authorName: string | null }> }) => {
   for (const m of p.messages) {
     // The analyzer's verdict, faked: this test is about timing, not reading.
     if (m.body === "In" && m.authorName && !confirmed.includes(m.authorName)) confirmed.push(m.authorName);
   }
   order.push(`analyzed ${p.messages.map((m) => m.body).join(",")}`);
   return { results: [], nextKickoffMs: null };
-});
+};
+const postAnalyzeFull = vi.fn(defaultAnalyze);
 
 const getDuePosts = vi.fn(async (_groupId: string, pending?: number) => {
   polls.push(pending);
@@ -79,7 +80,7 @@ vi.mock("./api.js", () => ({
 }));
 
 const { enqueueForAnalysis, _test_reset } = await import("./smart-analysis.js");
-const { initScheduler, stopScheduler } = await import("./scheduler.js");
+const { initScheduler, stopScheduler, ANALYSIS_FIRST_WAIT_MS } = await import("./scheduler.js");
 
 const sent: string[] = [];
 function client() {
@@ -117,13 +118,21 @@ beforeEach(() => {
   claimed = false;
   serverHolds = true;
   polls.length = 0;
+  postAnalyzeFull.mockReset();
+  postAnalyzeFull.mockImplementation(defaultAnalyze);
   order.length = 0;
   sent.length = 0;
-  postAnalyzeFull.mockClear();
   getDuePosts.mockClear();
 });
 
-afterEach(() => stopScheduler());
+afterEach(async () => {
+  stopScheduler();
+  // Let a tick that was waiting see the stop and finish, so the next test's
+  // tick is not turned away as overlapping.
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1);
+  else await new Promise((r) => setTimeout(r, 5));
+  vi.useRealTimers();
+});
 
 describe("the 17:00 post with Recai's In still in the buffer", () => {
   it("lists 13 and asks for 1 more: the Pi flushes the group before the post is composed", async () => {
@@ -170,3 +179,84 @@ describe("the 17:00 post with Recai's In still in the buffer", () => {
     expect(polls).toEqual([1, 0]);
   });
 });
+
+describe("review of #643: holding is bounded (M1, M3, L6)", () => {
+  const SUTTON = { groupId: GROUP, orgName: "Sutton Football Club" };
+
+  it("M1: a message that arrives during the flush does not hold the post again", async () => {
+    const driver = asDriver(client());
+    // Any flush after the first hangs: only the snapshot may be waited for.
+    postAnalyzeFull.mockImplementation(() => new Promise(() => undefined));
+    postAnalyzeFull.mockImplementationOnce(async (p) => {
+      // Somebody writes while the analysis is running.
+      await enqueueForAnalysis(driver, recaisIn2("haha"));
+      for (const m of p.messages) if (m.body === "In" && m.authorName) confirmed.push(m.authorName);
+      order.push("analyzed In");
+      return { results: [], nextKickoffMs: null };
+    });
+    await enqueueForAnalysis(driver, recaisIn());
+    initScheduler(driver, [SUTTON]);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toContain("needs *1 more*");
+    expect(polls, "the second poll counts only what was waiting at the first").toEqual([1, 0]);
+  });
+
+  it("M1 ceiling and M3: a slow analyzer and a chatty group still get the post out within about two minutes", async () => {
+    vi.useFakeTimers();
+    const driver = asDriver(client());
+    // Every analysis takes 50 s: longer than the tick's wait, shorter than stale.
+    postAnalyzeFull.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ results: [], nextKickoffMs: null }), 50_000)),
+    );
+    await enqueueForAnalysis(driver, recaisIn());
+    const start = Date.now();
+    initScheduler(driver, [SUTTON]);
+    // A new message every 20 s, so something is always waiting.
+    for (let t = 0; t < 180 && sent.length === 0; t += 5) {
+      if (t % 20 === 0 && t > 0) await enqueueForAnalysis(driver, recaisIn2(`chat ${t}`));
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(sent, "the post went out").toHaveLength(1);
+    expect(Date.now() - start, "out within about two minutes").toBeLessThanOrEqual(130_000);
+    expect(order.filter((o) => o === "held"), "held on two ticks, two polls each, then no more").toHaveLength(4);
+    expect(polls, "the third tick polls with a forced zero").toHaveLength(5);
+    expect(polls.at(-1)).toBe(0);
+  });
+
+  it("M3: one hung flush delays the tick by at most the wait, and the next club is still served", async () => {
+    vi.useFakeTimers();
+    const driver = asDriver(client());
+    postAnalyzeFull.mockImplementation(() => new Promise(() => undefined));
+    await enqueueForAnalysis(driver, recaisIn());
+    const OTHER = "120363000000000001@g.us";
+    initScheduler(driver, [SUTTON, { groupId: OTHER, orgName: "Other club" }]);
+    await vi.advanceTimersByTimeAsync(ANALYSIS_FIRST_WAIT_MS - 1);
+    expect(getDuePosts.mock.calls.some((c) => c[0] === OTHER)).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(getDuePosts.mock.calls.some((c) => c[0] === OTHER)).toBe(true);
+  });
+
+  it("L6: a stop during the wait ends the tick at once, with no second poll", async () => {
+    vi.useFakeTimers();
+    const driver = asDriver(client());
+    postAnalyzeFull.mockImplementation(() => new Promise(() => undefined));
+    await enqueueForAnalysis(driver, recaisIn());
+    initScheduler(driver, [SUTTON]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(order).toEqual(["held"]);
+    stopScheduler();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(polls, "no re-poll after the stop").toEqual([1]);
+  });
+});
+
+let extra = 0;
+function recaisIn2(body: string): InboundMessage {
+  extra += 1;
+  return {
+    ...(recaisIn() as unknown as Record<string, unknown>),
+    body,
+    id: { _serialized: `false_${GROUP}_EXTRA${extra}_28647566127204@lid` },
+    _data: { body, notifyName: "Reci" },
+  } as unknown as InboundMessage;
+}

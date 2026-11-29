@@ -4,7 +4,7 @@
  * analysis before a held group post. A message the running 10-minute flush
  * has taken out of the buffer is still unanalysed until that flush returns.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { InboundMessage } from "./driver.js";
 import { makeWwebjsDriver, type WwebjsClientLike } from "./drivers/wwebjs.js";
 
@@ -13,9 +13,15 @@ vi.mock("./api.js", () => ({
   postAnalyzeFull: (...args: unknown[]) => postAnalyzeFull(...args),
 }));
 
-const { enqueueForAnalysis, pendingAnalysisCount, flushGroupAndWait, _test_flushNow, _test_reset } = await import(
-  "./smart-analysis.js"
-);
+const {
+  enqueueForAnalysis,
+  pendingAnalysisCount,
+  pendingAnalysisIds,
+  flushGroupAndWait,
+  IN_FLIGHT_STALE_MS,
+  _test_flushNow,
+  _test_reset,
+} = await import("./smart-analysis.js");
 
 const GROUP = "447525334985-1607872139@g.us";
 const BOT_WID = "447700900999@c.us";
@@ -112,5 +118,64 @@ describe("flushGroupAndWait", () => {
   it("nothing buffered: returns at once without calling the analyzer", async () => {
     await flushGroupAndWait(driver, GROUP);
     expect(postAnalyzeFull).not.toHaveBeenCalled();
+  });
+});
+
+describe("review of #643: bounds on the wait (M1, M3, L6)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** The analyzer hangs: the flush never returns. */
+  const hang = () => postAnalyzeFull.mockImplementation(() => new Promise(() => undefined));
+
+  it("M1: ids, so the scheduler can count only what was waiting at its first poll", async () => {
+    await enqueueForAnalysis(driver, message("In"));
+    const ids = pendingAnalysisIds(GROUP);
+    expect(ids).toHaveLength(1);
+    await enqueueForAnalysis(driver, message("later"));
+    expect(pendingAnalysisCount(GROUP)).toBe(2);
+    expect(pendingAnalysisCount(GROUP, new Set(ids)), "a later arrival is not in the snapshot").toBe(1);
+  });
+
+  it("M3: a flush running longer than IN_FLIGHT_STALE_MS no longer counts", async () => {
+    vi.useFakeTimers();
+    hang();
+    await enqueueForAnalysis(driver, message("In"));
+    void _test_flushNow(GROUP);
+    expect(pendingAnalysisCount(GROUP)).toBe(1);
+    await vi.advanceTimersByTimeAsync(IN_FLIGHT_STALE_MS);
+    expect(pendingAnalysisCount(GROUP)).toBe(0);
+  });
+
+  it("M3: a hung flush is waited for at most the budget", async () => {
+    vi.useFakeTimers();
+    hang();
+    await enqueueForAnalysis(driver, message("In"));
+    let done = false;
+    void flushGroupAndWait(driver, GROUP, { budgetMs: 5_000 }).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+  });
+
+  it("M3: a flush already running is not waited for past the point it stops counting", async () => {
+    vi.useFakeTimers();
+    hang();
+    await enqueueForAnalysis(driver, message("In"));
+    void _test_flushNow(GROUP);
+    await vi.advanceTimersByTimeAsync(IN_FLIGHT_STALE_MS - 1_000);
+    let done = false;
+    void flushGroupAndWait(driver, GROUP, { budgetMs: 45_000 }).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(done).toBe(true);
+  });
+
+  it("L6: a stop ends the wait at once", async () => {
+    hang();
+    await enqueueForAnalysis(driver, message("In"));
+    const stop = new AbortController();
+    const waiting = flushGroupAndWait(driver, GROUP, { budgetMs: 90_000, signal: stop.signal });
+    stop.abort();
+    await expect(waiting).resolves.toBeUndefined();
   });
 });

@@ -9,11 +9,13 @@
  * is the wiring the unit tests cannot: a held post is NOT claimed (no
  * SentNotification row, its key stays free), the response says
  * `analysisFirst`, and the poll after the flush hands the same post out.
- * An older Pi that sends no header gets the post at once, as before.
+ * An older Pi that sends no header gets the post at once, as before. A post
+ * the outbound guards stop asks for no flush (review of #643, M2).
  * No model call.
  */
 import { test, expect, resetDb } from "../fixtures";
 import { ORG_ID, londonAt } from "../helpers/constants";
+import { hashOutboundText, outboundTextOf, OUTBOUND_TEXT_LOG_KIND, type Claimable } from "@/lib/dispatch-claim";
 import { E2E } from "../helpers/env";
 import type { APIRequestContext } from "@playwright/test";
 
@@ -65,4 +67,39 @@ test("an older Pi (no header) gets the post at once, as before", async ({ reques
   const body = await poll(request, londonAt(0, 17, 0));
   expect(body.analysisFirst).toBeUndefined();
   expect((body.instructions ?? []).map((i) => i.key)).toContain(KEY);
+});
+
+test("a post the repetition guard blocks asks for no flush (review of #643, M2)", async ({ request, db }) => {
+  const now = londonAt(0, 17, 0);
+  const res = await request.get(`/api/whatsapp/due-posts?groupId=${encodeURIComponent(E2E.GROUP_ID)}`, {
+    // Previewed as the held poll composes it (no composer on a held poll).
+    headers: {
+      "x-api-key": E2E.WHATSAPP_API_KEY,
+      "x-test-now": now.toISOString(),
+      "x-no-claim": "1",
+      "x-mt-analysis-pending": "2",
+    },
+  });
+  // Every players' group post this poll would send (the BotJob, and the
+  // fixture world's own 17:00 post) has already gone out three times.
+  const planned = ((await res.json()).instructions as Claimable[]).filter(
+    (i) => ["group-message", "group-poll", "bench-prompt"].includes(i.kind),
+  );
+  expect(planned.map((i) => i.key)).toContain(KEY);
+  for (const [n, p] of planned.entries()) {
+    const words = outboundTextOf(p);
+    expect(words, p.key).toBeTruthy();
+    const hash = hashOutboundText(words!);
+    for (let i = 0; i < 3; i++) {
+      await db.run(`INSERT INTO "SentNotification" (id, key, kind, "createdAt") VALUES ($1, $2, $3, $4)`, [
+        `hold-rep-${n}-${i}`,
+        `txtlog:${ORG_ID}:${hash}:seeded-${n}-${i}`,
+        OUTBOUND_TEXT_LOG_KIND,
+        new Date(now.getTime() - 60_000).toISOString(),
+      ]);
+    }
+  }
+  const body = await poll(request, now, 2);
+  expect(body.analysisFirst, "the guard stops it anyway, so no flush is asked for").toBeUndefined();
+  expect((body.instructions ?? []).map((i) => i.key)).not.toContain(KEY);
 });
