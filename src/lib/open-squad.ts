@@ -19,8 +19,9 @@
  *     everything that asks for players BY ITSELF (the 17:00 post, the
  *     chases, the pool notice, the recruit blast) asks only for the players
  *     short of it (`placesToFill`). An organiser's own request to ask
- *     partner clubs or the pool is always asked, with no limit
- *     (`requestedAskPlaces`; Vets, 28 Nov 2026).
+ *     partner clubs or the pool is always asked, whatever the count
+ *     (`requestedAskPlaces`; Vets, 28 Nov 2026), and holds the number it
+ *     asked for, as a fixed squad's does (review of #639).
  *
  * The places (`Match.maxPlayers`, `Activity.maxPlayers`) are never written
  * by this setting. They are simply not read as a cap while it is on, so
@@ -58,12 +59,35 @@ export function placesToFill(p: { openSquad: boolean; confirmed: number; maxPlay
 }
 
 /**
- * How many an organiser's request asks for when the squad is already at or
- * above its minimum and nobody named a number: a couple more, so the post
- * and the pool's first wave have a real number. Every yes still takes a
- * place (an open squad's asks never close as "filled").
+ * The fewest an organiser's request asks for when nobody named a number:
+ * the request asks for max(shortfall below the minimum, this), so at or
+ * above the minimum it is a couple more, and the post and the pool's first
+ * wave have a real number (`requestedAskPlaces`).
+ *
+ * The ask is bounded by its number, like a fixed squad's (review of #639,
+ * 2026-11-29): once the round has that many placed it closes as filled,
+ * and a later volunteer hears the place has gone. Before, every yes took
+ * a place, so "2 places" could confirm 6 paying guests.
  */
 export const OPEN_SQUAD_EXTRA_ASK = 2;
+
+/**
+ * The top of the match page's "how many players?" picker for an open
+ * squad, which has no places to bound it (review of #639, item 4). A
+ * shortfall bigger than this is still offered whole.
+ */
+export const OPEN_SQUAD_PICKER_MAX = 10;
+
+/**
+ * The match page's picker for an organiser's request (`requestedAskPlaces`'
+ * room and ask). A fixed squad: 1 up to the places open, starting at 1, as
+ * always. An open squad: up to `OPEN_SQUAD_PICKER_MAX` (or the shortfall,
+ * if bigger), starting at the request's own number.
+ */
+export function requestPicker(p: { openSquad: boolean; room: number; ask: number }): { max: number; start: number } {
+  if (!p.openSquad) return { max: Math.max(0, p.room), start: 1 };
+  return { max: Math.max(OPEN_SQUAD_PICKER_MAX, p.ask), start: Math.max(1, p.ask) };
+}
 
 /**
  * AN ORGANISER'S OWN REQUEST to find players (asking partner clubs or the
@@ -74,9 +98,12 @@ export const OPEN_SQUAD_EXTRA_ASK = 2;
  *   room  how many the request may ask for at most: an open squad has no
  *         squad limit, so none (neither the match's nor the activity's
  *         maxPlayers is read as a cap); otherwise the places still open.
- *   ask   the number asked for when none is named: an open squad, the
- *         shortfall below the minimum, or `OPEN_SQUAD_EXTRA_ASK` at or
- *         above it; otherwise the places still open.
+ *   ask   the number asked for when none is named: an open squad,
+ *         max(shortfall below the minimum, `OPEN_SQUAD_EXTRA_ASK`);
+ *         otherwise the places still open.
+ *
+ * Whatever the number, the ask it makes is bounded by it: it closes as
+ * filled once that many are placed (`closeReason`, `poolAskCloseReason`).
  *
  * Only the explicit request reads this. The automatic asks and notices
  * (the 17:00 post, the chases, the pool notice, the recruit blast) keep

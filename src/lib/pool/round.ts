@@ -59,6 +59,7 @@ import {
   offerOutcomeOnClose,
   poolAskCloseReason,
   poolAskRefusal,
+  poolSweepPlacesOpen,
   type PoolAskCloseReason,
   type PoolAskRefusal,
 } from "./round-rules";
@@ -426,7 +427,11 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
           continue;
         }
         const cutoff = await poolAskCutoffOf(ask.orgId, ask.match.date);
-        const [fill, placesOpen] = await Promise.all([poolAskFill(ask), placesOpenOf(ask.matchId)]);
+        const [fill, automatic] = await Promise.all([poolAskFill(ask), placesOpenOf(ask.matchId)]);
+        // An organiser's open-squad round: its own number less those
+        // placed, not the automatic count (0 at or above the minimum).
+        const openSquad = ask.org.openSquad === true;
+        const placesOpen = poolSweepPlacesOpen({ openSquad, via: ask.via, automatic, roundWanted: fill.wanted, roundPlaced: fill.placed });
         // Open until kickoff (Kemal, 2026-11-09): the cut-off ends nothing.
         // A round that filled, a game called off or the switch going off
         // win over kickoff, so nobody is counted as ignoring an offer the
@@ -439,8 +444,8 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
           roundPlaced: fill.placed,
           roundWanted: fill.wanted,
           placesOpen,
-          // An open squad (open-squad.ts): every yes takes a place.
-          openSquad: ask.org.openSquad === true,
+          // An open squad (open-squad.ts): filled at the round's number only.
+          openSquad,
         });
         if (reason) {
           if (await closePoolAsk(ask.id, reason, now, env)) closed++;

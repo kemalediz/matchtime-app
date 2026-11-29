@@ -13,7 +13,7 @@
  *     partner group that saw it, volunteers stood down;
  *   - the automatic ask still asks for every open place.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => {
   const m = {
@@ -42,6 +42,7 @@ const attMock = vi.hoisted(() => ({ registerAttendance: vi.fn(), cancelAttendanc
 vi.mock("../attendance", () => attMock);
 
 import { cancelPartnerRound, approvePartnerAsk, loadPartnerAskPanel, requestPartnerAsk, requestPartnerRound, sweepPartnerAsks } from "../partner-ask";
+import { OPEN_SQUAD_EXTRA_ASK, OPEN_SQUAD_PICKER_MAX } from "../open-squad";
 
 const H = 3600_000;
 const KICKOFF = new Date("2026-10-16T19:30:00Z");
@@ -330,9 +331,91 @@ describe("loadPartnerAskPanel", () => {
         ],
         rounds: [{ roundKey: "r1", wanted: 2, placed: 1, partners: ["Sutton FC"], pool: false }],
         pool: null,
+        // A fixed squad's picker starts at 1, as always (D-5).
+        defaultPlaces: 1,
       });
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+/**
+ * AN OPEN SQUAD (Monday night vets: minimum 12, no squad limit; review of
+ * #639). Its organiser's ask holds the number it asked for, like a fixed
+ * squad's: the sweep closes the round once it has its number, and an
+ * approval after that posts nothing. The match page's picker goes up to a
+ * real ceiling, starting at the request's own number.
+ */
+describe("an open squad's round (review of #639)", () => {
+  const VETS = { ...MATCH, maxPlayers: 14, activity: { ...MATCH.activity, minPlayers: 12, org: { squadMode: "weekly", openSquad: true } } };
+  beforeEach(() => {
+    confirmedHome = 13; // above the minimum of 12: the automatic count is 0
+    dbMock.match.findUnique.mockResolvedValue(VETS);
+    dbMock.match.findMany.mockResolvedValue([VETS]);
+    ORGS.fnf = { ...FNF, openSquad: true };
+  });
+  afterEach(() => {
+    ORGS.fnf = FNF;
+  });
+  const ask = (id: string, partnerOrgId: string, over: Record<string, unknown> = {}) => ({
+    id,
+    roundId: "r1",
+    places: 2,
+    status: "posted",
+    askerOrgId: "fnf",
+    partnerOrgId,
+    partnershipId: "p1",
+    matchId: "m1",
+    postBy: new Date(KICKOFF.getTime() - 4 * H),
+    closesAt: KICKOFF,
+    postedAt: new Date(NOW.getTime() - 60_000),
+    postWaMessageId: "wamid",
+    postJobId: "job",
+    volunteerUserIds: [] as string[],
+    pickedUserIds: [] as string[],
+    partnership: { status: "active" },
+    match: VETS,
+    ...over,
+  });
+  const useAsks = (asks: Array<ReturnType<typeof ask>>) => {
+    dbMock.partnerAsk.findMany.mockImplementation(({ where }: { where: { roundId?: string } }) =>
+      Promise.resolve(where.roundId ? asks.filter((a) => a.roundId === where.roundId) : asks.filter((a) => a.status === "posted" || a.status === "awaiting-approval")),
+    );
+    dbMock.partnerAsk.findUnique.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(asks.find((a) => a.id === where.id) ?? null));
+  };
+
+  it("two wanted, one placed: open, though the automatic count is 0", async () => {
+    confirmedVolunteers = new Set(["v1"]);
+    useAsks([ask("a1", "sutton", { volunteerUserIds: ["v1"] })]);
+    expect(await sweepPartnerAsks("fnf", NOW)).toEqual({ closed: 0 });
+  });
+
+  it("two wanted, two placed: the round closes as filled, the group hears its one line", async () => {
+    confirmedVolunteers = new Set(["v1", "v2"]);
+    useAsks([ask("a1", "sutton", { volunteerUserIds: ["v1", "v2"] })]);
+    expect(await sweepPartnerAsks("fnf", NOW)).toEqual({ closed: 1 });
+    expect(dbMock.partnerAsk.updateMany).toHaveBeenCalledWith({ where: { id: "a1", status: "posted" }, data: { status: "filled", reason: "filled", closedAt: NOW } });
+    expect(groupLines()).toEqual([{ orgId: "sutton", kind: "group", text: "✅ *FNF*'s place is filled, thanks all 🙌" }]);
+  });
+
+  it("an approval in a round already filled posts nothing", async () => {
+    confirmedVolunteers = new Set(["v1", "v2"]);
+    useAsks([ask("a1", "sutton", { volunteerUserIds: ["v1", "v2"] }), ask("a2", "cheam", { status: "awaiting-approval", partnershipId: "p2" })]);
+    expect(await approvePartnerAsk({ askId: "a2", userId: "cheamAdmin", now: NOW })).toEqual({ ok: false, outcome: "no-places" });
+    expect(groupLines()).toEqual([]);
+  });
+
+  it("the panel: the picker goes up to the open-squad ceiling and starts at the request's number", async () => {
+    dbMock.partnerAsk.findMany.mockResolvedValue([]);
+    const panel = await loadPartnerAskPanel("m1", "fnf");
+    expect(panel).toMatchObject({ placesOpen: OPEN_SQUAD_PICKER_MAX, defaultPlaces: OPEN_SQUAD_EXTRA_ASK });
+  });
+
+  it("the panel below the minimum: the default is the whole shortfall", async () => {
+    confirmedHome = 6;
+    dbMock.partnerAsk.findMany.mockResolvedValue([]);
+    const panel = await loadPartnerAskPanel("m1", "fnf");
+    expect(panel).toMatchObject({ placesOpen: OPEN_SQUAD_PICKER_MAX, defaultPlaces: 6 });
   });
 });
