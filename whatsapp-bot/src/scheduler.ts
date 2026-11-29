@@ -43,6 +43,7 @@ import { createTickGate, getDmPacer } from "./dm-pacer.js";
 import { reactAndReport } from "./react-with-id.js";
 import { isAdminGroup } from "./handlers.js";
 import { fetchGraphic } from "./graphic-fetch.js";
+import { flushGroupAndWait, pendingAnalysisCount } from "./smart-analysis.js";
 import {
   waMessageIdFrom,
   isMissingSendResult,
@@ -113,6 +114,15 @@ function sleep(ms: number): Promise<void> {
 // throttle, one hung send wedges ALL groups. A timeout lets the queue
 // advance past a stuck send instead of deadlocking forever.
 const SEND_TIMEOUT_MS = 30_000;
+
+/**
+ * The longest a tick waits for a group's analysis before polling again
+ * (Sutton FC, 2026-11-29). One analysis normally takes seconds; past this,
+ * the re-poll still reports the running flush, the post stays held, and the
+ * next tick tries again. Ticks are serialised, so this also bounds how long
+ * one group can delay the others' posts.
+ */
+const ANALYSIS_FIRST_WAIT_MS = 90_000;
 
 // Re-entrancy guard. setInterval() fires tick() on a fixed cadence and
 // does NOT wait for the previous (async) tick to finish. With the poll
@@ -223,24 +233,43 @@ async function tick(): Promise<void> {
 
     for (const org of orgs) {
       try {
-        const result = await getDuePosts(org.groupId);
-        if (!result || result.instructions.length === 0) continue;
-        console.log(`[${org.orgName}] ${result.instructions.length} due instruction(s)`);
-        for (const instr of result.instructions) {
-          if (instr.kind === "dm") {
-            if (!(await dmGate.acquire(`DM ${instr.key}`))) {
-              // Since claim-on-dispatch (2026-07-19) the server has
-              // ALREADY written this key's dedupe row, so simply skipping
-              // would drop the DM permanently. Release the claim so the
-              // server re-emits it on a later tick — restoring the
-              // original "not acked → comes back" behaviour.
-              await releaseInstruction(instr.key).catch((e) =>
-                console.error(`[rate-limit] failed to release ${instr.key}:`, e),
-              );
-              continue;
+        const runAll = async (instructions: DueInstruction[]) => {
+          if (instructions.length === 0) return;
+          console.log(`[${org.orgName}] ${instructions.length} due instruction(s)`);
+          for (const instr of instructions) {
+            if (instr.kind === "dm") {
+              if (!(await dmGate.acquire(`DM ${instr.key}`))) {
+                // Since claim-on-dispatch (2026-07-19) the server has
+                // ALREADY written this key's dedupe row, so simply skipping
+                // would drop the DM permanently. Release the claim so the
+                // server re-emits it on a later tick — restoring the
+                // original "not acked → comes back" behaviour.
+                await releaseInstruction(instr.key).catch((e) =>
+                  console.error(`[rate-limit] failed to release ${instr.key}:`, e),
+                );
+                continue;
+              }
             }
+            await executeInstruction(instr, org.groupId);
           }
-          await executeInstruction(instr, org.groupId);
+        };
+
+        // ANALYSIS BEFORE A GROUP POST (Sutton FC, 2026-11-29). The poll
+        // says how many of this group's messages are not analysed yet; the
+        // server holds the group's posts while there are any and answers
+        // `analysisFirst`. Then flush the group, wait for the analysis to
+        // land, and poll again, so the post is composed with them. Once per
+        // tick: anything still held waits for the next tick.
+        const result = await getDuePosts(org.groupId, pendingAnalysisCount(org.groupId));
+        if (!result) continue;
+        await runAll(result.instructions);
+        if (result.analysisFirst && driver) {
+          console.log(`[${org.orgName}] group post(s) held: flushing ${org.groupId} for analysis first`);
+          await withTimeout(flushGroupAndWait(driver, org.groupId), ANALYSIS_FIRST_WAIT_MS, `analysis of ${org.groupId}`).catch(
+            (err) => console.error(`[${org.orgName}] flush before the post did not finish:`, err instanceof Error ? err.message : err),
+          );
+          const again = await getDuePosts(org.groupId, pendingAnalysisCount(org.groupId));
+          if (again) await runAll(again.instructions);
         }
       } catch (err) {
         console.error(`[${org.orgName}] scheduler tick failed:`, err);

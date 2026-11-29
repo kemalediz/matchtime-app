@@ -588,7 +588,16 @@ export async function computeDuePosts(
    *  BotJob query and today's order, exactly. */
   /** `preview`: the route's test-only `x-no-claim` poll (MT_TEST_MODE=1).
    *  Nothing is claimed, so nothing is deleted either (pay-link-job.ts). */
-  opts: { replyPriority?: boolean; poolEnv?: Record<string, string | undefined>; preview?: boolean } = {},
+  /** `analysisPending`: the Pi still holds some of this group's messages
+   *  unanalysed, so the route will hold every group post on this poll
+   *  (`analysis-hold.ts`, Sutton FC 2026-11-29). The chase lead is not asked
+   *  of the model for a post nobody will see; the next poll asks. */
+  opts: {
+    replyPriority?: boolean;
+    poolEnv?: Record<string, string | undefined>;
+    preview?: boolean;
+    analysisPending?: boolean;
+  } = {},
 ): Promise<DuePostsResult | null> {
   const org = await db.organisation.findFirst({
     where: { whatsappGroupId: groupId, whatsappBotEnabled: true },
@@ -1138,7 +1147,7 @@ export async function computeDuePosts(
           ? // Held, not started: treated as in sign-up, so nothing weekly goes out.
             { monthId: "", seeded: false, signup: true, members: [], paygPricePence }
           : null;
-    await computeForMatch(m, now, sentKeys, out, groupId, matches, features, admin, monthly, cancelledHolds, opts.poolEnv);
+    await computeForMatch(m, now, sentKeys, out, groupId, matches, features, admin, monthly, cancelledHolds, opts.poolEnv, opts.analysisPending === true);
   }
 
   // ── "Rate your players before the first teams" (2026-10-15) ─────────
@@ -1388,6 +1397,9 @@ async function computeForMatch(
   /** The pool switch as the due-posts request read it (local player pool
    *  L5a): the short-squad notice's pool line. */
   poolEnv?: Record<string, string | undefined>,
+  /** The route will hold this poll's group posts for analysis
+   *  (`analysis-hold.ts`): the chase lead is not asked of the model. */
+  analysisPending = false,
 ) {
   /**
    * The composed chase, or null for the static copy: a rolling-squad or
@@ -1406,6 +1418,10 @@ async function computeForMatch(
     if (features.rollingSquad) return null;
     // MONTHLY SQUAD (slice 5): the same argument for a month's regulars.
     if (monthly) return null;
+    // A poll whose group posts are held for analysis (analysis-hold.ts):
+    // the post is composed again, with the model, on the poll after the
+    // Pi's flush. Nothing composed here is sent.
+    if (analysisPending) return null;
     try {
       const text = await composeChaseText({ groupId, kind, matchId: m.id, now, withRoster });
       if (text && text.trim().length > 0) return text;

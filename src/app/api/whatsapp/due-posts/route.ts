@@ -56,6 +56,13 @@
  * they come back on a later poll (tomorrow, once today's are spent). Group
  * posts are untouched. A club that predates self-join (Sutton FC) has a
  * NULL `approvedAt` and is never capped. Fails open, like the guards above.
+ *
+ * ── Analysis before a group post (Sutton FC, 2026-11-29) ──────────────
+ * Every post here is composed from the rows as they are at this poll, but
+ * the Pi buffers a group's messages for up to 10 minutes before they are
+ * analysed. A Pi that sends `x-mt-analysis-pending: <n>` with n above zero
+ * gets no group post on this poll (none is claimed) and `analysisFirst:
+ * true`; it flushes the group and polls again. See src/lib/analysis-hold.ts.
  */
 import { NextResponse } from "next/server";
 import { poolEnvForApiRequest } from "@/lib/pool/switch-env";
@@ -79,6 +86,7 @@ import { sweepMonthPayments } from "@/lib/month-payment";
 import { sweepMonthClose } from "@/lib/month-close";
 import { holdDmsOverAllowance, newClubDmCap } from "@/lib/club-decision-rules";
 import { londonMidnight } from "@/lib/club-connect-rules";
+import { ANALYSIS_PENDING_HEADER, holdGroupPostsForAnalysis, parseAnalysisPending } from "@/lib/analysis-hold";
 import { countOrgDmsSince } from "@/lib/org-dm-count";
 import { PI_CAPS_HEADER, parsePiCaps } from "@/lib/admin-channel-rules";
 import { BOTJOB_PRIORITY_DEFAULT, dmReplyPriorityEnabledForApiRequest } from "@/lib/dm-reply-priority";
@@ -440,8 +448,13 @@ export async function GET(request: Request) {
   // DM cap keeps the first DMs, the claim keeps order), and the Pi sends
   // the first DM it is handed, so the order chosen there is what is sent.
   const replyPriority = dmReplyPriorityEnabledForApiRequest(request);
+  // NO GROUP POST WHILE THE GROUP'S MESSAGES ARE STILL UNREAD (Sutton FC,
+  // 2026-11-29, `analysis-hold.ts`): the Pi's count of this group's messages
+  // it has not yet sent to the analyzer. Null from an older Pi: nothing held.
+  const analysisPending = parseAnalysisPending(request.headers.get(ANALYSIS_PENDING_HEADER));
   const result = await computeDuePosts(groupId, nowOverride, piCaps, runningMonths, liveMonths, {
     replyPriority,
+    analysisPending: (analysisPending ?? 0) > 0,
     poolEnv: await poolEnvForApiRequest(request),
     // Test-only preview: a pay link no longer owed is held, not deleted.
     ...(previewOnly ? { preview: true } : {}),
@@ -473,7 +486,17 @@ export async function GET(request: Request) {
   // priority 1, src/lib/dm-reply-priority.ts) is never held by the cap and
   // does not count toward it; bulk DMs are capped exactly as before. Off:
   // the same count and the same hold as before, nothing else read.
-  let instructions = result.instructions;
+  // Every group post waits until the Pi has flushed this group and the
+  // analysis has landed: none is claimed, so its key stays free and the
+  // poll after the flush composes it from the updated rows. DMs go on.
+  const hold = holdGroupPostsForAnalysis(result.instructions, analysisPending);
+  if (hold.analysisFirst) {
+    console.log(
+      `[due-posts] org ${org.id}: ${analysisPending} message(s) in ${groupId} not yet analysed; ` +
+        `holding ${hold.held.length} group post(s) until the Pi flushes: ${hold.held.join(", ")}`,
+    );
+  }
+  let instructions = hold.send;
   const dmCap = newClubDmCap(org, now);
   if (dmCap !== null && instructions.some((i) => i.kind === "dm")) {
     try {
@@ -593,5 +616,7 @@ export async function GET(request: Request) {
     ...result,
     // The badges ledger is server-side bookkeeping; the Pi gets the post only.
     instructions: [...bridged, ...selection.dispatch.map(withoutBadgeLedger)],
+    // The Pi's cue to flush this group now and poll again (`analysis-hold.ts`).
+    ...(hold.analysisFirst ? { analysisFirst: true } : {}),
   });
 }

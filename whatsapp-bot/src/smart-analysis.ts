@@ -326,6 +326,14 @@ const inFlightFlush = new Set<string>(); // prevent two flushes running in paral
  * tick. The running flush, when it ends, flushes again for these.
  */
 const reflushAfterInFlight = new Set<string>();
+/**
+ * The running flush of each group, and how many messages it carries, so a
+ * scheduled post can wait for it (`pendingAnalysisCount`, `flushGroupAndWait`,
+ * Sutton FC 2026-11-29): a message already taken out of the buffer is still
+ * unanalysed until its flush has returned.
+ */
+const inFlightPromise = new Map<string, Promise<void>>();
+const inFlightCount = new Map<string, number>();
 let flushTimer: NodeJS.Timeout | null = null;
 let sharedDriver: WaDriver | null = null;
 
@@ -1129,7 +1137,19 @@ async function readMentionContact(driver: WaDriver, jid: string): Promise<RawMen
 }
 
 // ─── Flush mechanics ────────────────────────────────────────────────
-async function flushGroup(driver: WaDriver, groupId: string): Promise<void> {
+/** One flush of a group, remembered while it runs (`inFlightPromise`). A
+ *  flush already running for the group: returns at once, as it always has. */
+function flushGroup(driver: WaDriver, groupId: string): Promise<void> {
+  if (inFlightFlush.has(groupId)) return Promise.resolve();
+  const run = runFlush(driver, groupId);
+  inFlightPromise.set(groupId, run);
+  return run.finally(() => {
+    // A re-flush started from the run's own `finally` has replaced it.
+    if (inFlightPromise.get(groupId) === run) inFlightPromise.delete(groupId);
+  });
+}
+
+async function runFlush(driver: WaDriver, groupId: string): Promise<void> {
   if (inFlightFlush.has(groupId)) return;
   inFlightFlush.add(groupId);
   try {
@@ -1144,6 +1164,9 @@ async function flushGroup(driver: WaDriver, groupId: string): Promise<void> {
       return;
     }
     bufferByGroup.set(groupId, []); // clear optimistically; errors will log, but we don't want to loop
+    // Still unanalysed until the analyze POST below returns. Only messages
+    // that have not failed before, as `pendingAnalysisCount` counts them.
+    inFlightCount.set(groupId, pending.filter((p) => !p.attempts).length);
 
     const msgsForAnalyze: AnalyzeInboundMessage[] = pending.map((p) => ({
       waMessageId: p.waMessageId,
@@ -1340,6 +1363,7 @@ async function flushGroup(driver: WaDriver, groupId: string): Promise<void> {
     reportFailedReacts(groupId, failedReacts, reactAttempts, failureReasons);
   } finally {
     inFlightFlush.delete(groupId);
+    inFlightCount.delete(groupId);
     if (reflushAfterInFlight.delete(groupId) && (bufferByGroup.get(groupId)?.length ?? 0) > 0) {
       console.log(`[smart] flushing ${groupId} again now: a tagged message came in during the last flush`);
       void flushGroup(driver, groupId).catch((err) => console.error("[smart] re-flush failed:", err));
@@ -1409,6 +1433,51 @@ function reportFailedReacts(
   );
 }
 
+
+// ─── Analysis before a scheduled post (Sutton FC, 2026-11-29) ───────
+/**
+ * How many of this group's messages the analyzer has not seen yet: the ones
+ * in the buffer and the ones a running flush is carrying. Sent on every
+ * due-posts poll (`x-mt-analysis-pending`); while it is above zero the server
+ * holds the group's posts and asks for `flushGroupAndWait` first
+ * (src/lib/analysis-hold.ts).
+ *
+ * A message whose analysis has already failed once is NOT counted: it stays
+ * in the buffer for the timer's retry, but it can never hold a group's posts
+ * while the analyzer is down. The post then goes out as it did before this
+ * rule, which is the most an outage can cost.
+ *
+ * Why it matters: Recai's "In" at 16:54 sat in this buffer until the 17:02
+ * timer flush, and the 17:00 post was composed without it (12 listed, "2
+ * more", when it was 13 and 1).
+ */
+export function pendingAnalysisCount(groupId: string): number {
+  const waiting = (bufferByGroup.get(groupId) ?? []).filter((p) => !p.attempts).length;
+  return waiting + (inFlightCount.get(groupId) ?? 0);
+}
+
+/**
+ * Flush this group now and resolve once its analysis has landed: first the
+ * flush already running (if any), then whatever is still in the buffer.
+ * Never throws: a failed flush puts its messages back (`runFlush`), and they
+ * no longer count as pending.
+ */
+export async function flushGroupAndWait(driver: WaDriver, groupId: string): Promise<void> {
+  // Three rounds at most: a running flush, the buffer it left behind, and a
+  // re-flush that flush may have started on its way out.
+  for (let round = 0; round < 3; round++) {
+    const running = inFlightPromise.get(groupId);
+    if (running) {
+      await running.catch(() => undefined);
+      continue;
+    }
+    if ((bufferByGroup.get(groupId) ?? []).some((p) => !p.attempts)) {
+      await flushGroup(driver, groupId).catch((err) => console.error("[smart] flush before a post failed:", err));
+      continue;
+    }
+    return;
+  }
+}
 
 // ─── Timer ──────────────────────────────────────────────────────────
 /**
@@ -1695,6 +1764,8 @@ export function _test_reset(): void {
   nextKickoffMsByGroup.clear();
   inFlightFlush.clear();
   reflushAfterInFlight.clear();
+  inFlightPromise.clear();
+  inFlightCount.clear();
   sharedDriver = null;
   degradedCapabilities.clear();
   // Reset EVERY counter by rebuilding from the canonical shape, so a
