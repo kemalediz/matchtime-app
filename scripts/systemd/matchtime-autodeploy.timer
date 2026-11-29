@@ -1,0 +1,16 @@
+# Every five minutes at *:02/5 (02, 07, 12, ...). HomeTenant's own
+# auto-deploy runs at *:04/5, so the two never start together.
+# Pause with: sudo systemctl stop matchtime-autodeploy.timer
+[Unit]
+Description=MatchTime WhatsApp bot auto-deploy timer
+
+[Timer]
+OnCalendar=*:02/5
+Persistent=false
+RandomizedDelaySec=0
+# Default accuracy is a minute, which could slide a run towards *:04.
+AccuracySec=1s
+Unit=matchtime-autodeploy.service
+
+[Install]
+WantedBy=timers.target

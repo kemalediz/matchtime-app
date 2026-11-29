@@ -1,0 +1,27 @@
+# MatchTime bot auto-deploy: one run of scripts/pi-autodeploy.sh.
+# Started by matchtime-autodeploy.timer (*:02/5). Installed by
+# scripts/install-pi-autodeploy.sh. See MDs/pi-autodeploy.md.
+#
+# Shares the Pi with HomeTenant (hometenant-autodeploy.service at *:04/5).
+# This unit only ever works in /home/davidediz/matchtime-bot and restarts
+# matchtime-bot.service through deploy-pi.sh.
+[Unit]
+Description=MatchTime WhatsApp bot auto-deploy from origin/main
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=davidediz
+WorkingDirectory=/home/davidediz/matchtime-bot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/home/davidediz
+# Optional local overrides (MT_NPM if npm is not on the PATH above).
+EnvironmentFile=-/etc/default/matchtime-autodeploy
+ExecStart=/bin/sh /home/davidediz/matchtime-bot/scripts/pi-autodeploy.sh
+# A run that installs, restarts, health-checks and rolls back takes a few
+# minutes at most; anything longer is stuck.
+TimeoutStartSec=20min
+# deploy-pi.sh starts matchtime-bot.service through systemctl, so the bot
+# lives in ITS unit's cgroup, never in this one: ending this oneshot never
+# touches the bot.
