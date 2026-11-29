@@ -97,6 +97,26 @@ type GameArgs = { match: CampaignGameMatch | null; now: Date; lang: Lang };
  * venue to name. The offer never shows without the line.
  */
 export function campaignGameForClub(a: GameArgs & { club: CampaignGameClub | null }): CampaignGame | null {
+  const parts = campaignGameParts(a);
+  if (!parts) return null;
+  const copy = poolPageCopy(a.lang).signup;
+  return { line: copy.gameLine(parts), offer: a.club?.firstGameFree ? copy.firstGameFree : null };
+}
+
+/** The game's words, each on its own, under the same rules as the line
+ *  (null exactly when {@link campaignGameForClub} is). The page's line and
+ *  a post's link preview card (`campaign-game-card.ts`) are both made of
+ *  these, so they cannot name the game differently. */
+export interface CampaignGameParts {
+  weekday: string;
+  format: string;
+  area: string;
+  day: string;
+  time: string;
+  venue: string;
+}
+
+export function campaignGameParts(a: GameArgs & { club: CampaignGameClub | null }): CampaignGameParts | null {
   const { club, match: m } = a;
   if (!club || !m) return null;
   const ahead = m.date.getTime() - a.now.getTime();
@@ -105,16 +125,14 @@ export function campaignGameForClub(a: GameArgs & { club: CampaignGameClub | nul
   const venue = m.venue.trim();
   const perSide = Math.floor(m.maxPlayers / 2);
   if (!venue || perSide < 1) return null;
-  const copy = poolPageCopy(a.lang).signup;
-  const line = copy.gameLine({
+  return {
     weekday: weekdayLabel(a.lang, m.date),
     format: m.openSquad ? sportLabel("football", a.lang).toLocaleLowerCase(a.lang === "tr" ? "tr" : "en") : flexFormatCopy(a.lang).side(perSide),
     area: club.area,
     day: dayLabel(a.lang, m.date),
     time: templateTimeLabel(a.lang, m.date),
     venue,
-  });
-  return { line, offer: club.firstGameFree ? copy.firstGameFree : null };
+  };
 }
 
 /** The game a campaign code sells, or null (see {@link campaignGameForClub}). */

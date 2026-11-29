@@ -4,10 +4,13 @@ import { signupGoesOnEarlyList } from "@/lib/pool/flags";
 import { poolSignupPausedForPage } from "@/lib/pool/flags-page";
 import { poolEnvForRequest } from "@/lib/pool/switch-env";
 import { poolInvitedByName } from "@/lib/pool/growth";
-import { loadCampaignGame } from "@/lib/pool/campaign-game-line-loader";
+import { loadCampaignGame, loadCampaignGameCard } from "@/lib/pool/campaign-game-line-loader";
+import type { CampaignGameCard } from "@/lib/pool/campaign-game-card";
+import { campaignGameClub } from "@/lib/pool/campaign-game-line";
+import { readGameShareCode } from "@/lib/pool/game-share-code";
 import { poolPageCopy } from "@/lib/pool/page-copy";
 import { readSignupSource } from "@/lib/pool/profile-fields";
-import { poolPlaySharePath, poolShareMetadata } from "@/lib/pool/share-meta";
+import { poolGameImagePath, poolPlaySharePath, poolShareMetadata } from "@/lib/pool/share-meta";
 import { isPoolStaffSession } from "@/lib/pool/staff-request";
 import { PlaySignup } from "./play-signup";
 import { PoolFunnelBeacon } from "./funnel-beacon";
@@ -28,6 +31,13 @@ import { PoolFunnelBeacon } from "./funnel-beacon";
  * form, is counted per code by the beacon wrapped round the form
  * (`funnel-beacon.tsx`).
  *
+ * A post about ONE game (2026-11-29) adds `&g=<game code>`
+ * (`game-share-code.ts`, MDs/play-game-links.md): then the link preview
+ * names that game, with its own picture (`game-image/route.tsx`), while it
+ * is the line's own next game and still open; otherwise the generic card.
+ * `g` changes only the metadata: the page, the beacon and the sign-up's
+ * source code are exactly as without it.
+ *
  * A Facebook or Nextdoor link (`?src=fb`, `fb1`, `fb2`, `nd`) names the
  * game its post sells at the top, while that game has a place, with the
  * club's first-game-free offer under it when the club has one
@@ -42,12 +52,36 @@ const en = poolPageCopy("en");
 type Search = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ searchParams }: Search): Promise<Metadata> {
-  const source = readSignupSource(await searchParams);
+  const params = await searchParams;
+  const source = readSignupSource(params);
+  const gameCode = readGameShareCode(params);
+  const card = await gameCardFor(source.campaignCode, gameCode);
+  const url = poolPlaySharePath(source, gameCode);
   return {
     title: en.title,
     description: en.description,
-    ...poolShareMetadata(poolLinkPreviewCopy("en"), { url: poolPlaySharePath(source) }),
+    ...(card && source.campaignCode && gameCode
+      ? poolShareMetadata(card, { url, image: poolGameImagePath(source.campaignCode, gameCode) })
+      : poolShareMetadata(poolLinkPreviewCopy("en"), { url })),
   };
+}
+
+/**
+ * One game's link preview card (2026-11-29) for a post's `?src=fb1&g=<game
+ * code>` (`campaign-game-card.ts`), or null for the generic card: no g, a
+ * code that sells no game, sign-ups paused (the page names no game then
+ * either), or any game that is not the line's own next game, still open.
+ * A failure is the generic card, never an error page.
+ */
+async function gameCardFor(campaignCode: string | null, gameCode: string | null): Promise<CampaignGameCard | null> {
+  if (!gameCode || !campaignGameClub(campaignCode)) return null;
+  try {
+    const [paused, env] = await Promise.all([poolSignupPausedForPage(), poolEnvForRequest()]);
+    if (paused) return null;
+    return await loadCampaignGameCard(campaignCode, gameCode, { env });
+  } catch {
+    return null;
+  }
 }
 
 export default async function PlayPage({ searchParams }: Search) {

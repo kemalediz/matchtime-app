@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
     // A shared /play link's picture (2026-11-03): the fonts and the icon.
     "/play/opengraph-image": ["./assets/fonts/**/*", "./brand/matchtime-icon-192.png"],
     "/play/twitter-image": ["./assets/fonts/**/*", "./brand/matchtime-icon-192.png"],
+    // The per-game card picture (#642): it reads the same font and icon.
+    "/play/game-image": ["./assets/fonts/**/*", "./brand/matchtime-icon-192.png"],
   },
 };
 

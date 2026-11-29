@@ -38,12 +38,13 @@ type Row = {
   maxPlayers: number;
   venue: string;
   placesOpen: number;
+  feePerPlayer?: number | null;
 };
 
 const state = vi.hoisted(() => ({
   matches: [] as Row[],
   campaigns: [] as { code: string; active: boolean }[],
-  orgs: {} as Record<string, { dormantAt: Date | null; featurePlayerPool: boolean }>,
+  orgs: {} as Record<string, { dormantAt: Date | null; featurePlayerPool: boolean; language?: string }>,
   cutoffHours: 2 as number,
 }));
 
@@ -57,7 +58,8 @@ vi.mock("@/lib/db", () => {
     activityId: m.activityId,
     isHistorical: m.isHistorical,
     maxPlayers: m.maxPlayers,
-    activity: { orgId: m.orgId, venue: m.venue, dayOfWeek: m.dayOfWeek, org: { featurePlayerPool: orgOf(m.orgId).featurePlayerPool } },
+    feePerPlayer: m.feePerPlayer ?? null,
+    activity: { orgId: m.orgId, venue: m.venue, dayOfWeek: m.dayOfWeek, org: { featurePlayerPool: orgOf(m.orgId).featurePlayerPool, language: orgOf(m.orgId).language ?? "en" } },
   });
   return {
     db: {
@@ -93,7 +95,8 @@ vi.mock("@/lib/monthly-week-asks", () => ({
   askPlacesOpen: vi.fn(async (id: string) => state.matches.find((m) => m.id === id)?.placesOpen ?? 0),
 }));
 
-import { loadCampaignGame } from "../campaign-game-line-loader";
+import { loadCampaignGame, loadCampaignGameCard } from "../campaign-game-line-loader";
+import { gameShareCode } from "../game-share-code";
 
 const SUTTON_FC = "cmnnwhdx30000zfr85q18lyy9";
 const HOUR = 3600_000;
@@ -276,5 +279,55 @@ describe("a dormant club names nothing", () => {
     state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING" }));
     state.orgs[SUTTON_FC].dormantAt = new Date("2026-11-01T00:00:00Z");
     expect(await load("fb1")).toBeNull();
+  });
+});
+
+describe("a post's card of one game (?g=, 2026-11-29): the line's own game, or nothing", () => {
+  const card = (code: string | null, g: string | null, now: Date = NOW, env: Record<string, string | undefined> = OPEN) => loadCampaignGameCard(code, g, { env, now });
+
+  it("g is the game the line names: the card of that game", async () => {
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING" }));
+    const c = await card("fb1", gameShareCode("m-this"));
+    expect(c?.title).toBe("Tuesday 7-a-side in Sutton, first game free");
+    expect(c?.description).toBe("Tue 17 Nov, 9:30pm at Goals North Cheam. 3 places open. Sign up free and MatchTime can offer you a place on WhatsApp.");
+  });
+
+  it("the fee set on the match shows; none set, none shown", async () => {
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING", feePerPlayer: 6 }));
+    expect((await card("fb1", gameShareCode("m-this")))?.description).toContain(" £6 a game. ");
+  });
+
+  it("the club's language", async () => {
+    state.orgs[SUTTON_FC].language = "tr";
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING" }));
+    expect((await card("fb1", gameShareCode("m-this")))?.title).toBe("Sutton, Salı 7'ye 7 maçı: ilk maç ücretsiz");
+  });
+
+  it("g of next week's game while this week's is the live one: nothing", async () => {
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING" }));
+    expect(await card("fb1", gameShareCode("m-next"))).toBeNull();
+  });
+
+  it("g of a game cancelled today: nothing, and never next week's under it", async () => {
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "CANCELLED" }));
+    expect(await card("fb1", gameShareCode("m-this"))).toBeNull();
+    expect(await card("fb1", gameShareCode("m-next"))).toBeNull();
+  });
+
+  it("g of a game that has kicked off: nothing", async () => {
+    state.matches = [row({ id: "m-this", date: THIS_WEEK, status: "TEAMS_PUBLISHED" })];
+    expect(await card("fb1", gameShareCode("m-this"), new Date(THIS_WEEK.getTime() + 60_000))).toBeNull();
+  });
+
+  it("an unknown g, no g, a code that sells no game, a switched-off campaign, the pool closed: nothing", async () => {
+    state.matches.push(row({ id: "m-this", date: THIS_WEEK, status: "UPCOMING" }));
+    const g = gameShareCode("m-this");
+    expect(await card("fb1", "00000000")).toBeNull();
+    expect(await card("fb1", null)).toBeNull();
+    expect(await card("fb3", g)).toBeNull();
+    expect(await card(null, g)).toBeNull();
+    expect(await card("fb1", g, NOW, poolSwitchEnv(false))).toBeNull();
+    state.campaigns = [{ code: "fb1", active: false }];
+    expect(await card("fb1", g)).toBeNull();
   });
 });

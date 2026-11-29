@@ -29,6 +29,9 @@ import { POOL_OPEN_TEST_COOKIE } from "@/lib/pool/flags-request";
 import type { TestDb } from "../helpers/test-db";
 import { poolPageCopy } from "@/lib/pool/page-copy";
 import { campaignGameClub, campaignGameLine } from "@/lib/pool/campaign-game-line";
+import { campaignGameCard } from "@/lib/pool/campaign-game-card";
+import { gameShareCode } from "@/lib/pool/game-share-code";
+import { poolLinkPreviewCopy } from "@/lib/i18n/pool-link-preview";
 
 const EN = poolPageCopy("en");
 const SUTTON = campaignGameClub("fb1")!;
@@ -181,4 +184,65 @@ test("the club's own pool flag off: no line and no offer", async ({ page, db }) 
   await expect(page.getByRole("heading", { level: 1, name: EN.signup.heading })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
+});
+
+const FACEBOOK = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+
+/** The HTML head's meta tags, as a link preview fetcher (Facebook) reads them, with the test's cookies. */
+async function headTags(page: Page, path: string): Promise<Map<string, string>> {
+  const res = await page.request.get(path, { headers: { "user-agent": FACEBOOK } });
+  expect(res.status()).toBe(200);
+  const html = await res.text();
+  const head = html.slice(0, html.indexOf("</head>"));
+  const tags = new Map<string, string>();
+  for (const m of head.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)"/g)) tags.set(m[1], m[2].replace(/&#x27;/g, "'").replace(/&amp;/g, "&"));
+  return tags;
+}
+
+test.describe("a post about one game (?g=, 2026-11-29): the link preview names it", () => {
+  const G = gameShareCode(MATCH_ID);
+  const cardFor = (date: Date) =>
+    campaignGameCard({
+      club: SUTTON,
+      gameCode: G,
+      next: { id: MATCH_ID, status: "UPCOMING", date, maxPlayers: 14, venue: "Goals North Cheam", placesOpen: 14, feePerPlayer: null },
+      now: new Date(),
+      lang: "en",
+    })!;
+
+  test("the game's title, description and picture; og:url keeps src and g; the page and its form as before", async ({ page, db }) => {
+    const date = await seedSutton(db);
+    const card = cardFor(date);
+    expect(card.title).toMatch(/^\w+day 7-a-side in Sutton, first game free$/);
+    const t = await headTags(page, `/play?src=fb1&g=${G}`);
+    expect(t.get("og:title")).toBe(card.title);
+    expect(t.get("og:description")).toBe(card.description);
+    expect(t.get("og:description")).toContain("14 places open.");
+    expect(t.get("og:url")).toMatch(new RegExp(`/play\\?src=fb1&g=${G}$`));
+    expect(t.get("twitter:title")).toBe(card.title);
+    expect(t.get("og:image:alt")).toBe(card.imageAlt);
+    const img = new URL(t.get("og:image")!);
+    expect(`${img.pathname}${img.search}`).toBe(`/play/game-image?src=fb1&g=${G}`);
+    const res = await page.request.get(`${img.pathname}${img.search}`, { headers: { "user-agent": FACEBOOK }, maxRedirects: 0 });
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("image/png");
+    expect(res.headers()["cache-control"]).toBe("public, max-age=300, s-maxage=300");
+
+    // The page itself: the game line and the form, as without g.
+    await page.goto(`/play?src=fb1&g=${G}`);
+    await expect(line(page)).toHaveText(expectedLine(date));
+    await expect(page.getByRole("heading", { level: 1, name: EN.signup.heading })).toBeVisible();
+  });
+
+  test("a cancelled game, an unknown g, or no g: the generic card, never a stale game", async ({ page, db }) => {
+    await seedSutton(db);
+    const generic = poolLinkPreviewCopy("en");
+    for (const path of ["/play?src=fb1&g=00000000", "/play?src=fb1", `/play?g=${G}`]) {
+      const t = await headTags(page, path);
+      expect(t.get("og:title"), path).toBe(generic.title);
+      expect(t.get("og:image") ?? "", path).not.toContain("game-image");
+    }
+    await db.run(`UPDATE "Match" SET status = 'CANCELLED' WHERE id = $1`, [MATCH_ID]);
+    expect((await headTags(page, `/play?src=fb1&g=${G}`)).get("og:title")).toBe(generic.title);
+  });
 });

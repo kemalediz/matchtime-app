@@ -51,6 +51,14 @@ describe("/play passes one code to the game line, the beacon and the form", () =
     expect(page.props.children.props.gameLine).toBe("Tuesday 7pm, 7-a-side");
   });
 
+  it("a post's game code (?g=, 2026-11-29) changes nothing on the page: same code to the line, the beacon and the form", async () => {
+    const page = await render({ src: "fb1", g: "08199792" });
+    expect(loadCampaignGame).toHaveBeenCalledWith("fb1", "en", { env: expect.objectContaining({ MT_POOL_OPEN: "1" }) });
+    expect(page.props.src).toBe("fb1");
+    expect(page.props.refCode).toBeNull();
+    expect(page.props.children.props.source).toEqual({ campaignCode: "fb1", referralCode: null });
+  });
+
   it("an explicit src still wins over a bare nd", async () => {
     const page = await render({ src: "fb1", nd: "" });
     expect(loadCampaignGame).toHaveBeenCalledWith("fb1", "en", { env: expect.objectContaining({ MT_POOL_OPEN: "1" }) });

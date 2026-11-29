@@ -15,6 +15,15 @@
 import type { Metadata } from "next";
 import type { PoolLinkPreviewCopy } from "../i18n/pool-link-preview";
 import { POOL_PLAY_PATH } from "./paths";
+import { SHARE_IMAGE } from "./share-image-layout";
+
+/** One game's picture (`src/app/play/game-image/route.tsx`), for a post's link. */
+export const POOL_GAME_IMAGE_PATH = `${POOL_PLAY_PATH}/game-image`;
+
+/** The picture's URL for a campaign code and a game code. */
+export function poolGameImagePath(campaignCode: string, gameCode: string): string {
+  return `${POOL_GAME_IMAGE_PATH}?${new URLSearchParams({ src: campaignCode, g: gameCode })}`;
+}
 
 /**
  * `url`: the page's own path (resolved against the root `metadataBase`), or
@@ -22,7 +31,15 @@ import { POOL_PLAY_PATH } from "./paths";
  * then no og:url and no canonical at all, so a crawler keeps the very link
  * it fetched and a tap on the preview opens that link, never another page.
  */
-export function poolShareMetadata(copy: PoolLinkPreviewCopy, { url }: { url: string | null }): Pick<Metadata, "openGraph" | "twitter" | "alternates"> {
+export function poolShareMetadata(
+  copy: PoolLinkPreviewCopy,
+  { url, image }: { url: string | null; image?: string },
+): Pick<Metadata, "openGraph" | "twitter" | "alternates"> {
+  // `image`: a picture of its own (one game's, `/play/game-image`). Without
+  // it the segment's `opengraph-image.tsx` is the picture; with it, Next
+  // keeps this one, as a page's own `openGraph.images` beats the file.
+  const og = image ? { images: [{ url: image, width: SHARE_IMAGE.width, height: SHARE_IMAGE.height, alt: copy.imageAlt }] } : {};
+  const tw = image ? { images: [{ url: image, alt: copy.imageAlt }] } : {};
   return {
     openGraph: {
       type: "website",
@@ -31,8 +48,9 @@ export function poolShareMetadata(copy: PoolLinkPreviewCopy, { url }: { url: str
       title: copy.title,
       description: copy.description,
       ...(url ? { url } : {}),
+      ...og,
     },
-    twitter: { card: "summary_large_image", title: copy.title, description: copy.description },
+    twitter: { card: "summary_large_image", title: copy.title, description: copy.description, ...tw },
     // /play is THE page for search engines, whatever code a link carries.
     alternates: { canonical: url ? POOL_PLAY_PATH : null },
   };
@@ -44,10 +62,12 @@ export function poolShareMetadata(copy: PoolLinkPreviewCopy, { url }: { url: str
  * Facebook treats og:url as the link: a tap on the preview of
  * /play?src=fb-sutton must still land on /play?src=fb-sutton to be counted.
  */
-export function poolPlaySharePath(source: { campaignCode: string | null; referralCode: string | null }): string {
+export function poolPlaySharePath(source: { campaignCode: string | null; referralCode: string | null }, gameCode: string | null = null): string {
   const q = new URLSearchParams();
   if (source.campaignCode) q.set("src", source.campaignCode);
   if (source.referralCode) q.set("ref", source.referralCode);
+  // One game's post (2026-11-29): its own URL, so Facebook keeps a card per game.
+  if (gameCode) q.set("g", gameCode);
   const s = q.toString();
   return s ? `${POOL_PLAY_PATH}?${s}` : POOL_PLAY_PATH;
 }
