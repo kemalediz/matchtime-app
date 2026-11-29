@@ -1,6 +1,7 @@
 /**
  * Loads /play's game line, and the club's offer under it, for a campaign
- * code (2026-11-11; offer 2026-11-13). SERVER ONLY. The rule and the map
+ * code (2026-11-11; offer 2026-11-13), and a post's link preview card of
+ * one game (`loadCampaignGameCard`, 2026-11-29). SERVER ONLY. The rule and the map
  * of codes to clubs are `campaign-game-line.ts`.
  *
  * The code must be a LIVE campaign: a `PoolCampaign` row with that code,
@@ -43,10 +44,11 @@
  * it and shows no line.
  */
 import { db } from "../db";
-import type { Lang } from "../i18n/lang";
+import { normaliseLang, type Lang } from "../i18n/lang";
 import { askPlacesOpen } from "../monthly-week-asks";
 import { isNextUpcomingForPosting } from "../next-upcoming-match";
-import { campaignGameClub, campaignGameForClub, type CampaignGame } from "./campaign-game-line";
+import { campaignGameCard, type CampaignGameCard, type CampaignNextGame } from "./campaign-game-card";
+import { campaignGameClub, campaignGameForClub, type CampaignGame, type CampaignGameClub } from "./campaign-game-line";
 import { poolOffersOpenForClub } from "./flags";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
 import { poolAskCutoffOf } from "./round";
@@ -60,6 +62,37 @@ export async function loadCampaignGame(
   opts: { env: Record<string, string | undefined>; now?: Date },
 ): Promise<CampaignGame | null> {
   const now = opts.now ?? new Date();
+  const found = await loadCampaignNextGame(code, { env: opts.env, now });
+  if (!found) return null;
+  return campaignGameForClub({ club: found.club, match: found.next, now, lang });
+}
+
+/**
+ * The link preview card of one game (`campaign-game-card.ts`), for a post's
+ * /play?src=<code>&g=<game code>: the same next game the page's line names,
+ * and only when `g` is that game's code. In the club's own language
+ * (`Organisation.language`). Null for anything else: the caller shows the
+ * generic card.
+ */
+export async function loadCampaignGameCard(
+  code: string | null,
+  gameCode: string | null,
+  opts: { env: Record<string, string | undefined>; now?: Date },
+): Promise<CampaignGameCard | null> {
+  if (!gameCode || !campaignGameClub(code)) return null;
+  const now = opts.now ?? new Date();
+  const found = await loadCampaignNextGame(code, { env: opts.env, now });
+  if (!found) return null;
+  return campaignGameCard({ club: found.club, gameCode, next: found.next, now, lang: normaliseLang(found.language) });
+}
+
+/** The campaign club's next game, through every gate above but the line's
+ *  own (window, places, venue), or null. */
+export async function loadCampaignNextGame(
+  code: string | null,
+  opts: { env: Record<string, string | undefined>; now: Date },
+): Promise<{ club: CampaignGameClub; next: CampaignNextGame; language: string | null } | null> {
+  const { now } = opts;
   const club = campaignGameClub(code);
   if (!club || !code) return null;
   const [campaign, candidates] = await Promise.all([
@@ -73,7 +106,8 @@ export async function loadCampaignGame(
         activityId: true,
         isHistorical: true,
         maxPlayers: true,
-        activity: { select: { orgId: true, venue: true, dayOfWeek: true, org: { select: { featurePlayerPool: true, openSquad: true } } } },
+        feePerPlayer: true,
+        activity: { select: { orgId: true, venue: true, dayOfWeek: true, org: { select: { featurePlayerPool: true, openSquad: true, language: true } } } },
       },
     }),
   ]);
@@ -85,5 +119,18 @@ export async function loadCampaignGame(
   if (!isNextUpcomingForPosting(candidates, match, now)) return null;
   const [cutoff, placesOpen] = await Promise.all([poolAskCutoffOf(club.orgId, match.date), askPlacesOpen(match.id)]);
   if (now.getTime() >= cutoff.getTime()) return null;
-  return campaignGameForClub({ club, match: { date: match.date, maxPlayers: match.maxPlayers, venue: match.activity.venue, placesOpen, openSquad: match.activity.org?.openSquad === true }, now, lang });
+  return {
+    club,
+    language: match.activity.org?.language ?? null,
+    next: {
+      id: match.id,
+      status: match.status,
+      date: match.date,
+      maxPlayers: match.maxPlayers,
+      venue: match.activity.venue,
+      placesOpen,
+      openSquad: match.activity.org?.openSquad === true,
+      feePerPlayer: match.feePerPlayer ?? null,
+    },
+  };
 }

@@ -16,7 +16,9 @@ describe("the player-facing preview", () => {
   const m = poolShareMetadata(EN.share, { url: "/play?src=fb-sutton" });
 
   it("says what a player gets, in one plain sentence", () => {
-    expect(EN.share.title).toBe("Get offered local football games on WhatsApp");
+    // Leads with the games, not "get offered" a list (2026-11-29).
+    expect(EN.share.title).toBe("Local football games near you, on WhatsApp");
+    expect(EN.share.description).not.toMatch(/\blist\b/i);
     expect(EN.share.description.split(/[.!?](\s|$)/).filter((s) => s && s.trim()).length).toBe(1);
     for (const word of ["free", "area", "days", "WhatsApp", "player short", "choose"]) expect(EN.share.description.toLowerCase()).toContain(word.toLowerCase());
   });

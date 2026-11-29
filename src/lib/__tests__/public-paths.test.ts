@@ -42,6 +42,13 @@ describe("retiredAuthRedirect", () => {
     expect(isPublicPath("/play/manage/opengraph-image")).toBe(false);
   });
 
+  // One game's picture under a post's link (2026-11-29).
+  it("lets a link preview fetcher load one game's picture, and nothing that merely starts like it", () => {
+    expect(isPublicPath("/play/game-image")).toBe(true);
+    expect(isPublicPath("/play/game-imagex")).toBe(false);
+    expect(isPublicPath("/play/game-image/x")).toBe(false);
+  });
+
   // The partner pool invite (2026-11-02): his own signed link, from his own WhatsApp; no session.
   it("lets a partner player open his pool invite link, and nothing that merely starts like it", () => {
     expect(isPublicPath("/play/j/abc.def.ghi")).toBe(true);

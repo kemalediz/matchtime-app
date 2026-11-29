@@ -50,6 +50,8 @@ export function isPublicPath(pathname: string): boolean {
     // preview crawlers with no session (src/app/play/opengraph-image.tsx).
     pathname === `${POOL_PLAY_PATH}/opengraph-image` ||
     pathname === `${POOL_PLAY_PATH}/twitter-image` ||
+    // One game's picture under a post's link (2026-11-29, src/app/play/game-image).
+    pathname === `${POOL_PLAY_PATH}/game-image` ||
     pathname.startsWith(POOL_API_PREFIX) ||
     pathname.startsWith("/join/") ||
     pathname.startsWith("/r/") || // magic-link landing page does its own sign-in
