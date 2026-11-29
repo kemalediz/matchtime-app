@@ -10,7 +10,8 @@
  *   - "Cancel this ask" closes the whole round: the group that saw the ask
  *     hears "no longer needed", the one still waiting for approval simply
  *     closes;
- *   - the same panel in Turkish.
+ *   - the same panel in Turkish;
+ *   - an open squad at its minimum: 2 by default, up to 10 (review of #639).
  */
 import { test, expect, signInAs, resetDb, U } from "../fixtures";
 import { MATCH, ORG_ID } from "../helpers/constants";
@@ -165,5 +166,32 @@ test("Turkish: the picker, the ticks, the paused partner and the round, in Turki
     expect(line?.text).toMatch(/no longer need a player, thanks all\.$/);
   } finally {
     await db.run(`UPDATE "Organisation" SET language = 'en' WHERE id = $1`, [ORG_ID]);
+  }
+});
+
+// An OPEN SQUAD at its minimum (Monday night vets; review of #639, item 4):
+// no places to bound the picker, so it goes up to 10 and starts at the
+// request's own number (2 at or above the minimum), never "1 up to 2".
+test("an open squad at its minimum: the picker starts at 2 and goes up to 10", async ({ page, db }) => {
+  const m = await db.one<{ activityId: string; confirmed: number }>(
+    `SELECT m."activityId", (SELECT count(*)::int FROM "Attendance" a WHERE a."matchId" = m.id AND a.status = 'CONFIRMED') AS confirmed FROM "Match" m WHERE m.id = $1`,
+    [MATCH.upcoming],
+  );
+  const was = await db.one<{ minPlayers: number | null }>(`SELECT "minPlayers" FROM "Activity" WHERE id = $1`, [m!.activityId]);
+  await db.run(`UPDATE "Organisation" SET "openSquad" = true WHERE id = $1`, [ORG_ID]);
+  await db.run(`UPDATE "Activity" SET "minPlayers" = $2 WHERE id = $1`, [m!.activityId, m!.confirmed]);
+  try {
+    await signInAs(page, U.admin, `/matches/${MATCH.upcoming}`);
+    const panel = page.getByTestId("partner-ask-panel");
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    const number = panel.getByTestId("partner-ask-number");
+    await expect(number).toHaveValue("2");
+    await expect(number.locator("option")).toHaveCount(10);
+    await expect(number.locator("option").last()).toHaveText("10 players");
+    await expect(panel.getByTestId("partner-ask-button")).toHaveText("Ask for 2 players");
+    await expect(panel.getByTestId("partner-ask-no-places")).toHaveCount(0);
+  } finally {
+    await db.run(`UPDATE "Organisation" SET "openSquad" = false WHERE id = $1`, [ORG_ID]);
+    await db.run(`UPDATE "Activity" SET "minPlayers" = $2 WHERE id = $1`, [m!.activityId, was?.minPlayers ?? null]);
   }
 });

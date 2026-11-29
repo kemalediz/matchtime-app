@@ -7,7 +7,9 @@
  * setting is not Off) and has an active partner.
  *
  * Partner discovery P4 (2026-10-22, plan section 4):
- *   - "How many players?": 1 (the default, D-5) up to the open places;
+ *   - "How many players?": 1 (the default, D-5) up to the open places; for
+ *     an open squad (no places), from the request's own number up to a
+ *     ceiling (`requestPicker`, open-squad.ts; review of #639);
  *   - "Which partner clubs?": a tick per active partner (default all); a
  *     paused partner (dormant or billing-paused) is shown as paused and is
  *     never offered; a partner with an ask already open shows its state;
@@ -56,7 +58,11 @@ const isOpen = (status: string | null) => status === "awaiting-approval" || stat
 export function PartnerAskPanel(props: {
   matchId: string;
   language: string | null;
+  /** The picker's top number (`requestPicker`, open-squad.ts). */
   placesOpen: number;
+  /** The picker's first number: 1 for a fixed squad, an open squad's
+   *  request number. Absent: 1. */
+  defaultPlaces?: number;
   rows: PartnerAskPanelRow[];
   rounds: PartnerAskPanelRound[];
   pool?: PoolPanelData | null;
@@ -74,7 +80,7 @@ export function PartnerAskPanel(props: {
   // is the ones UNticked: a partner that becomes askable again after a
   // refresh starts ticked.
   const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
-  const [places, setPlaces] = useState(1);
+  const [places, setPlaces] = useState(() => Math.max(1, props.defaultPlaces ?? 1));
   const max = Math.max(0, props.placesOpen);
   const chosen = Math.min(Math.max(1, places), Math.max(1, max));
   const tickedNow = askable.filter((r) => !unticked.has(r.partnershipId)).map((r) => r.partnershipId);

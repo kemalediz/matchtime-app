@@ -8,8 +8,8 @@
  * the minimum as their rule (`placesToFill`, `askPlacesOpen`).
  */
 import { describe, expect, it } from "vitest";
-import { OPEN_SQUAD_EXTRA_ASK, placesToFill, requestedAskPlaces } from "../open-squad";
-import { poolRoundToJoin } from "../pool/round-rules";
+import { OPEN_SQUAD_EXTRA_ASK, OPEN_SQUAD_PICKER_MAX, placesToFill, requestPicker, requestedAskPlaces } from "../open-squad";
+import { poolRoundToJoin, poolSweepPlacesOpen } from "../pool/round-rules";
 import { canAsk } from "../partner-ask-rules";
 
 describe("requestedAskPlaces (pure)", () => {
@@ -72,5 +72,30 @@ describe("poolRoundToJoin with the request's own number", () => {
   });
   it("without an ask number: as before", () => {
     expect(poolRoundToJoin({ openRound: null, placesOpen: 4 })).toEqual({ roundId: null, places: 4 });
+  });
+});
+
+describe("the match page's picker (review of #639, item 4)", () => {
+  it("an open squad: up to a real ceiling, starting at the request's number", () => {
+    expect(OPEN_SQUAD_PICKER_MAX).toBeGreaterThanOrEqual(10);
+    expect(requestPicker({ openSquad: true, room: Number.POSITIVE_INFINITY, ask: 2 })).toEqual({ max: OPEN_SQUAD_PICKER_MAX, start: 2 });
+    // A shortfall bigger than the ceiling is still offered whole.
+    expect(requestPicker({ openSquad: true, room: Number.POSITIVE_INFINITY, ask: 14 })).toEqual({ max: 14, start: 14 });
+  });
+  it("a fixed squad: 1 up to the places open, as before", () => {
+    expect(requestPicker({ openSquad: false, room: 4, ask: 4 })).toEqual({ max: 4, start: 1 });
+    expect(requestPicker({ openSquad: false, room: 0, ask: 0 })).toEqual({ max: 0, start: 1 });
+  });
+});
+
+describe("the pool sweep's places for a second wave (review of #639, item 2)", () => {
+  it("an organiser's open-squad round: its own number less those placed, whatever the automatic count", () => {
+    expect(poolSweepPlacesOpen({ openSquad: true, via: "words", automatic: 0, roundWanted: 2, roundPlaced: 0 })).toBe(2);
+    expect(poolSweepPlacesOpen({ openSquad: true, via: "page", automatic: 0, roundWanted: 2, roundPlaced: 1 })).toBe(1);
+    expect(poolSweepPlacesOpen({ openSquad: true, via: "words", automatic: 0, roundWanted: 2, roundPlaced: 2 })).toBe(0);
+  });
+  it("a fixed squad, or an old automatic round: the automatic count, as before", () => {
+    expect(poolSweepPlacesOpen({ openSquad: false, via: "words", automatic: 3, roundWanted: 2, roundPlaced: 0 })).toBe(3);
+    expect(poolSweepPlacesOpen({ openSquad: true, via: "auto", automatic: 0, roundWanted: 2, roundPlaced: 0 })).toBe(0);
   });
 });

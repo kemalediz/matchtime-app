@@ -45,6 +45,7 @@ import { matchtimeWaNumber } from "./club-connect";
 import { askDmLink, askDmPrefill, askRefCode } from "./partner-ask-ref";
 import { loadRoundFill, type RoundFill } from "./partner-ask-round";
 import { askPlacesOpen, askRequestPlaces, guestPaygPence } from "./monthly-week-asks";
+import { requestPicker } from "./open-squad";
 import { guestFeePounds } from "./monthly-week-asks-rules";
 import { dayCommaTimeLabel, dayLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
@@ -355,7 +356,7 @@ export async function requestPartnerAsk(args: {
     throw err;
   }
   console.log(
-    `[partner-ask] ${askId}: ${asker.id} asks ${partner.id} for match ${match.id} (${args.via}, ${wanted} of ${places} open place(s)${args.roundId ? `, round ${args.roundId}` : ""})`,
+    `[partner-ask] ${askId}: ${asker.id} asks ${partner.id} for match ${match.id} (${args.via}, ${wanted} of ${Number.isFinite(places) ? `${places} open place(s)` : "no limit"}${args.roundId ? `, round ${args.roundId}` : ""})`,
   );
 
   if (partnership.partnerApproval === "standing") {
@@ -611,13 +612,13 @@ export async function approvePartnerAsk(args: { askId: string; userId: string; n
   if (now.getTime() >= a.ask.postBy.getTime()) return { ok: false, outcome: "too-late" };
   const partnership = await db.clubPartnership.findUnique({ where: { id: a.ask.partnershipId }, select: { status: true } });
   if (partnership?.status !== "active") return { ok: false, outcome: "closed" };
-  // An open squad (open-squad.ts): no squad limit, and every yes takes a
-  // place, so its ask is never "filled" (as `closeReason`).
+  // An open squad (open-squad.ts): no squad limit, so its room is never 0;
+  // its round still holds the number it asked for (review of #639).
   const req = await requestPlaces(a.match.id);
   if (req.room <= 0) return { ok: false, outcome: "no-places" };
   // P4: the round already has its number (from another of its asks).
   const fill = await loadRoundFill(a.ask);
-  if (!req.openSquad && fill.placed >= fill.wanted) return { ok: false, outcome: "no-places" };
+  if (fill.placed >= fill.wanted) return { ok: false, outcome: "no-places" };
   if ((await partnerGate(a.ask.partnerOrgId)).refusal) return { ok: false, outcome: "unreachable" };
   const posted = await postAsk(a.ask.id, args.userId, now);
   if (!posted) return { ok: false, outcome: "closed" };
@@ -699,8 +700,12 @@ export async function loadPartnerAskForApprover(askId: string, userId: string) {
 }
 
 export interface PartnerAskPanelData {
-  /** The match's open places now: the picker offers 1 up to this. */
+  /** The picker's top number (`requestPicker`): a fixed squad's open
+   *  places now; an open squad's ceiling (no places to bound it). */
   placesOpen: number;
+  /** The picker's first number: 1 for a fixed squad; an open squad's
+   *  request number (max(shortfall, 2), `requestedAskPlaces`). */
+  defaultPlaces: number;
   /** One line per active partner. */
   rows: Array<{
     partnershipId: string;
@@ -781,9 +786,11 @@ export async function loadPartnerAskPanel(
   if (pool?.ask?.status === "open" && !rounds.some((r) => r.roundKey === pool.ask!.roundKey)) {
     rounds.push({ roundKey: pool.ask.roundKey, wanted: pool.ask.wanted, placed: pool.ask.placed, partners: [], pool: true });
   }
-  // The picker's top number: a fixed squad's places open; an open squad's
-  // ask (`requestedAskPlaces`), so its organiser can still ask above the minimum.
-  return { placesOpen: (await requestPlaces(matchId)).ask, rows, rounds, pool };
+  // The picker (`requestPicker`): a fixed squad, 1 up to its places open;
+  // an open squad, up to a real ceiling, starting at the request's number,
+  // so its organiser can ask above the minimum (review of #639, item 4).
+  const picker = requestPicker(await requestPlaces(matchId));
+  return { placesOpen: picker.max, defaultPlaces: picker.start, rows, rounds, pool };
 }
 
 const isOpenAsk = (status: string): boolean => (OPEN_ASK_STATUSES as readonly string[]).includes(status);
@@ -902,7 +909,8 @@ async function closeIfDue(ask: OpenAskRow, match: AskMatch, partnershipStatus: s
     placesOpen: places,
     roundPlaced: fill.placed,
     roundWanted: fill.wanted,
-    // An open squad (open-squad.ts): every yes takes a place; never "filled".
+    // An open squad (open-squad.ts): "filled" at the round's own number only,
+    // never for the automatic count (review of #639).
     openSquad: (await Promise.resolve().then(() => db.organisation.findUnique({ where: { id: ask.askerOrgId }, select: { openSquad: true } })).catch(() => null))?.openSquad === true,
   });
   if (!reason) {

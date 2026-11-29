@@ -85,6 +85,19 @@ export function poolAskRefusal(i: {
   return null;
 }
 
+/**
+ * The places the pool sweep reads for an open ask (its second wave, and
+ * the close rule). An organiser's round for an OPEN SQUAD (review of #639,
+ * item 2): its own number less those placed, since the automatic count is
+ * 0 at or above the minimum and would hold the second wave back for ever.
+ * A fixed squad, or an old automatic round ("auto"): the automatic count,
+ * as before. The sweep still bounds it by the round's number.
+ */
+export function poolSweepPlacesOpen(i: { openSquad: boolean; via: string; automatic: number; roundWanted: number; roundPlaced: number }): number {
+  if (i.openSquad && i.via !== "auto") return Math.max(0, i.roundWanted - i.roundPlaced);
+  return i.automatic;
+}
+
 /** "cut-off" is only on old rows: since 2026-11-09 an ask stays open past
  *  the club's cut-off and closes at "kickoff". */
 export type PoolAskCloseReason = "switched-off" | "match-off" | "filled" | "kickoff" | "organiser-cancelled";
@@ -98,12 +111,13 @@ export function poolAskCloseReason(i: {
   roundPlaced: number;
   roundWanted: number;
   placesOpen: number;
-  /** The club has no squad limit (open-squad.ts): never "filled". */
+  /** The club has no squad limit (open-squad.ts): "filled" only at the
+   *  round's own number, never for the automatic count (review of #639). */
   openSquad?: boolean;
 }): PoolAskCloseReason | null {
   if (!i.poolOpen) return "switched-off";
   if (!i.matchLive) return "match-off";
-  if (i.openSquad !== true && (i.roundPlaced >= i.roundWanted || i.placesOpen <= 0)) return "filled";
+  if (i.roundPlaced >= i.roundWanted || (i.openSquad !== true && i.placesOpen <= 0)) return "filled";
   if (i.now.getTime() >= offerEndsAt(i.kickoff).getTime()) return "kickoff";
   return null;
 }

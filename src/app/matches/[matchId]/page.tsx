@@ -583,6 +583,7 @@ export default async function MatchDetailPage({
           matchId={matchId}
           language={match.activity.org.language}
           placesOpen={partnerAskPanel.placesOpen}
+          defaultPlaces={partnerAskPanel.defaultPlaces}
           rows={partnerAskPanel.rows}
           rounds={partnerAskPanel.rounds}
           pool={partnerAskPanel.pool}

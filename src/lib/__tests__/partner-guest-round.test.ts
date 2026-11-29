@@ -22,6 +22,8 @@ const dbMock = vi.hoisted(() => ({
   attendance: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn() },
   user: { findUnique: vi.fn() },
   botJob: { create: vi.fn() },
+  // The asking club's open-squad setting, read under the lock.
+  match: { findUnique: vi.fn() },
 }));
 vi.mock("../db", () => ({ db: dbMock }));
 // Slice L7: the partner guest's GuestPlace, and the club's cut-off for a late drop.
@@ -98,6 +100,7 @@ beforeEach(() => {
   dbMock.sentNotification.create.mockResolvedValue({});
   dbMock.user.findUnique.mockResolvedValue({ phoneNumber: "+447700900111" });
   dbMock.botJob.create.mockResolvedValue({ id: "dm1" });
+  dbMock.match.findUnique.mockResolvedValue({ activity: { org: { openSquad: false } } });
 });
 
 describe("a first-come asking club: the round's number holds", () => {
@@ -154,5 +157,40 @@ describe("an organiser-pick asking club (FNF): unchanged", () => {
     expect([a.outcome, b.outcome]).toEqual(["registered-bench", "registered-bench"]);
     expect(att.registerAttendance).toHaveBeenCalledTimes(2);
     expect(closer.closeRoundIfDue).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * AN OPEN SQUAD'S ASK IS BOUNDED BY ITS NUMBER (review of #639, item 1).
+ * Before, every yes took a place, so "2 places" posted to a partner group
+ * could confirm 6 paying guests. Now the ask holds its number like a fixed
+ * squad's: the yes that reaches it closes the round, and the one after is
+ * told the place has gone. Below the minimum too: an ask for the
+ * shortfall closes once the shortfall is met.
+ */
+describe("an open squad (Vets): the ask holds its number", () => {
+  beforeEach(() => {
+    dbMock.match.findUnique.mockResolvedValue({ activity: { org: { openSquad: true } } });
+    roundAsks = [{ places: 2, volunteerUserIds: [], pickedUserIds: [] }];
+    dbMock.partnerAsk.findUnique.mockImplementation(() => Promise.resolve({ ...ASK, places: 2, volunteerUserIds: roundAsks[0].volunteerUserIds }));
+  });
+
+  it("asked for 2: two get a place, the second closes the round, the third is told it has gone", async () => {
+    const first = await handlePartnerVolunteer(write("ali"), NOW);
+    expect(closer.closeRoundIfDue).not.toHaveBeenCalled();
+    const second = await handlePartnerVolunteer(write("bob"), NOW);
+    expect(closer.closeRoundIfDue).toHaveBeenCalledWith("ask1", NOW);
+    const third = await handlePartnerVolunteer(write("cem"), NOW);
+    expect([first.outcome, second.outcome, third.outcome]).toEqual(["registered-in", "registered-in", "closed"]);
+    expect(third.dmText).toBe("*FNF*'s place has gone now, thanks for offering.");
+    expect(confirmed).toEqual(new Set(["ali", "bob"]));
+  });
+
+  it("two at once for the last place: exactly one gets it", async () => {
+    confirmed = new Set(["zed"]);
+    roundAsks = [{ places: 2, volunteerUserIds: ["zed"], pickedUserIds: [] }];
+    const [a, b] = await Promise.all([handlePartnerVolunteer(write("ali"), NOW), handlePartnerVolunteer(write("bob"), NOW)]);
+    expect([a.outcome, b.outcome].sort()).toEqual(["closed", "registered-in"]);
+    expect(att.registerAttendance).toHaveBeenCalledTimes(1);
   });
 });
