@@ -147,3 +147,7 @@ a byte-identical start command line, and its own auto-deploy
   `systemctl restart`.
 - The installer reads HomeTenant's timer state and never writes, enables,
   stops or starts it.
+
+## First run (29 Nov 2026)
+
+Installed 07:47 UK. First tick 07:52 deployed cc6cb334 to f1a50d35 (deploy-pi.sh changed): one instance, HomeTenant untouched, healthy after 15 s. A docs-only push then fast-forwarded with no restart.
