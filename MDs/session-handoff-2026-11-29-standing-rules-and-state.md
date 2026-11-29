@@ -156,3 +156,11 @@ Table name notes: the pool is `PoolProfile`; `SquadMonthMember.monthId`;
 `AnalyzedMessage.groupId`; `SentNotification` has no body column.
 `e2e/sim/chase-composer-live.spec.ts` is stale (expects the old roster
 heading).
+
+## 7. Local-only files (deliberately not in git)
+
+16 one-off scripts under `scripts/` hold player phone numbers and stay out of
+git, on any branch (PA, 29 Nov). They travel in the secure Mac-to-VM copy with
+the `.env` files. If one is needed again, rewrite it to read numbers from the
+DB or `.env`; that version can go in git. The other one-off scripts are on
+`wip/2026-11-29-local-ops-scripts`.
