@@ -52,6 +52,7 @@ import { campaignGameClub, campaignGameForClub, type CampaignGame, type Campaign
 import { poolOffersOpenForClub } from "./flags";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
 import { poolAskCutoffOf } from "./round";
+import { gameShareCode } from "./game-share-code";
 
 const LOOKBACK_MS = 2 * 24 * 3600_000;
 const LIVE: ReadonlySet<string> = new Set(OPEN_MATCH_STATUSES);
@@ -81,7 +82,9 @@ export async function loadCampaignGameCard(
 ): Promise<CampaignGameCard | null> {
   if (!gameCode || !campaignGameClub(code)) return null;
   const now = opts.now ?? new Date();
-  const found = await loadCampaignNextGame(code, { env: opts.env, now });
+  // `expectCode`: a wrong or stale `g` stops before the cut-off and places
+  // reads (review of #642: crawlers guessing codes stay cheap).
+  const found = await loadCampaignNextGame(code, { env: opts.env, now, expectCode: gameCode });
   if (!found) return null;
   return campaignGameCard({ club: found.club, gameCode, next: found.next, now, lang: normaliseLang(found.language) });
 }
@@ -90,7 +93,7 @@ export async function loadCampaignGameCard(
  *  own (window, places, venue), or null. */
 export async function loadCampaignNextGame(
   code: string | null,
-  opts: { env: Record<string, string | undefined>; now: Date },
+  opts: { env: Record<string, string | undefined>; now: Date; expectCode?: string },
 ): Promise<{ club: CampaignGameClub; next: CampaignNextGame; language: string | null } | null> {
   const { now } = opts;
   const club = campaignGameClub(code);
@@ -117,6 +120,7 @@ export async function loadCampaignNextGame(
     .sort((a, b) => a.date.getTime() - b.date.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
   if (!match || !poolOffersOpenForClub(match.activity.org, opts.env)) return null;
   if (!isNextUpcomingForPosting(candidates, match, now)) return null;
+  if (opts.expectCode !== undefined && gameShareCode(match.id) !== opts.expectCode) return null;
   const [cutoff, placesOpen] = await Promise.all([poolAskCutoffOf(club.orgId, match.date), askPlacesOpen(match.id)]);
   if (now.getTime() >= cutoff.getTime()) return null;
   return {
