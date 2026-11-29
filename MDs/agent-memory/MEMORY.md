@@ -1,0 +1,70 @@
+- [Ship workflow](feedback_ship_workflow.md) — after committing on main, just push + Pi-restart + run the harness; don't pause to ask
+- [Subagent dev + review gate](feedback_subagent_dev_and_review.md) — delegate ALL dev/code tasks to a subagent that opens a PR; main thread reviews the diff before merging; TDD always
+- [Autonomous sudo for diagnostics](feedback_autonomous_sudo.md) — run sudo tcpdump/ss/lsof/etc. directly, don't paste commands for the user to run
+- [Pi deploy + duplicate sends](project_pi_deploy_and_duplicate_sends.md) — NEVER bare `systemctl restart`; use scripts/deploy-pi.sh. Orphan processes flooded a customer group with 30+ dupes while the DB looked healthy
+- [Payments / Stripe](project_payments_stripe.md) — per-match pay system; LIVE on Sutton FC (real money) since 2026-06-09; collector=Kemal, pay-by-bank hidden, collector excluded from charging
+- [Stripe Connect webhook](project_stripe_connect_webhook.md) — direct charges need a Connected-accounts-scoped webhook; platform-scoped one silently gets 0 events
+- [WhatsApp @lid DMs](project_whatsapp_lid_dms.md) — 1:1 DMs are opaque @lid JIDs now (no phone); resolve via Contact.number, not @c.us — broke all DM features until fixed
+- [Parked follow-ups](project_parked_followups.md) — both done (short magic links 2026-06-05; mt-test-payments teardown 2026-06-12); only optional remnant = delete test Stripe connected account in dashboard
+- [Sutton Lads tracking](project_sutton_lads_momrating_only.md) — ⚠️ CHURNED 2026-06-18 (removed MT from group after an incident); org dormant/paused, data retained. The featureAttendance=false gate still exists for other MoM-only orgs
+- [Fix root cause, not manual prod surgery](feedback_fix_root_cause_not_manual.md) — fix the code so MT handles a class of request; don't hand-edit prod data unless asked
+- [Format-switch ghost-match dedupe](project_format_switch_dedupe.md) — switching a match's format leaves the old Activity active; generate-matches dedupes by match INSTANT proximity (±90min), not exact time (the two formats can have different kickoff times)
+- [Team changes persist to DB](project_team_changes_persist_to_db.md) — a line-up change must write TeamAssignment, not just post a message; the pre-match reminder reads the DB
+- [Onboarding Phase 1 (dormant)](project_onboarding_phase1.md) — self-onboarding WhatsApp bot BUILT + deployed; flag is actually ON in prod since ~June but has NEVER fired (0 sessions) and stalls on the flush list; see 2026-09-16 correction; group simulator harness at e2e/sim (npm run test:sim); unit+e2e mandatory
+- [Interaction contract / bot behaviour](project_interaction_contract.md) — 2026-06-18 overhaul: @Match Time tag required for non-attendance requests (all attendance tag-free since #494, 2026-11-02), silent on banter, deterministic match selection (no next-week rollover), tentative→24h follow-up DM, descriptive onboarding + @Match Time help <topic>. All live; Pi redeployed (7e37dad). Sutton Lads churned (dormant). Next: prove on a test group
+- [Terminal short-circuits skip every guard below](project_terminal_shortcircuit_bug_class.md) — analyze/route.ts: a `continue` silently deletes the guards beneath it; three incidents in two days
+- [Dry-run prompts before shipping](feedback_dryrun_prompts_before_shipping.md) — live dry runs with REPEAT, report raw output and counts, never "it works"
+- [Mega-prompt retired](project_mega_prompt_retired.md) — deleted 2026-09-06; no fallback exists, revert is git revert, flags default ON
+- [Teams supersede the squad](project_teams_supersede_squad.md) — after TEAMS_GENERATED the team sheet IS the announcement; a replacement inherits the dropped slot, no regeneration, no 14-name roster
+- [WhatsApp layer outages](project_whatsapp_layer_outages.md) — diagnose the LAYER first (Client.js = library, not the web build); never restart a bot that still half-works; waMessageId is not delivery
+- [Silent on failed reacts](feedback_silent_on_failed_reacts.md) — never post "WhatsApp won't let me add my reactions"; a failed tick is logged + counted and the group hears nothing; no time-of-day greetings in copy
+- [Self-IN never floor-dropped](project_self_in_never_floor_dropped.md) — a known member saying IN bypasses the confidence floor entirely; floor stays for OUT/BENCH/third-party; global 0.5 only with corpus numbers
+- [Multi-language, Turkish first](project_multi_language_turkish.md) — started 2026-09-16 for Erdal's group (Fri 18 Sept target); Phase 1 reads Turkish, Phase 2+ speaks it via Organisation.language; three NO-GOs: onboarding flag ON but dead, bare Turkish forms lost, two matches per group unsupported
+- [Opus agents by default](feedback_opus_agents_default.md) — every subagent on model: opus with effort: high (2026-11-03); Fable 5.1 only when Kemal asks for it in that conversation
+- [Always consider other languages](feedback_always_consider_languages.md) — every user-facing string change ships in English AND Turkish via src/lib/i18n, with both renderings reported
+- [Club-scoped ratings](project_club_scoped_ratings.md) — COMPLETE 2026-09-20: all 7 slices live, global columns dropped; players see raw club rating, balancer uses shrunk; seed never shown
+- [Live-LLM tests](feedback_ask_before_live_llm_suites.md) — sandbox WhatsApp tests use the real prod model+prompts on the dev key; per-feature run pre-approved <$2, one full-suite run <$20 (2026-11-15); report calls+cost
+- [Baileys migration](project_baileys_migration.md) — LIVE on Baileys since 2026-09-23; old wwebjs device REMOVED 2026-09-30 (no quick rollback); see file
+- [Rewrite prompts, never append](feedback_rewrite_prompts_not_append.md) — a prompt change rewrites the whole prompt clearly; the live check then covers every existing behaviour
+- [Router floor ON](project_router_floor_on.md) — floor enabled in prod with the router rewrite 2026-09-24; catches '@Name IN' the model drops
+- [No ops-alert DMs/emails](feedback_no_ops_alert_dms.md) — routine health alerts go to an owner dashboard only; DM Kemal only for approvals/actions
+- [No session SET on prod pooler](feedback_no_session_set_on_prod_pooler.md) — a leaked read-only SET made prod writes fail 2026-09-29; SELECT or BEGIN READ ONLY only
+- [Self-join + approval](project_self_join.md) — SWITCHED ON 2026-10-01 (approver Kemal); in-group self-setup retired while on
+- [Club fee billing](project_club_fee_billing.md) — games-played billing LIVE 2026-10-05 (no billed clubs yet); Stripe account shared with HomeTenant
+- [Open work 2026-10-05](project_open_work_2026_10_05.md) — restart point: F3 off pending paid check, monthly squad plan #197 awaiting D1-D6; read MDs/session-handoff-2026-10-05.md
+- [Monthly squad mode](project_monthly_squad.md) — Vets-style monthly lists: slices 1-6 all live 2026-10-06; 3-4 review rounds per money slice
+- [Bot logs keep ids](feedback_bot_logs_keep_ids.md) — phone numbers, JIDs and names stay UNMASKED in bot logs (Kemal 2026-10-15); text, media/session keys, invite links stay out
+- [No string parsing](feedback_no_string_parsing.md) — never make MT understand people via exact phrases/regex; use the router/model, or automate so no command is needed (Kemal 2026-10-16, repeated)
+- [One architecture for all groups](feedback_one_architecture_all_groups.md) — HQ/DMs/players' chat share one AI pipeline; never parallel code paths or self-invented rules; short prompts (Kemal 2026-10-16)
+- [Bench word](feedback_bench_word.md) — always "bench"/"yedek" for every club, never "waiting list" (Kemal 2026-10-12, reconfirmed 2026-10-16)
+- [Prompt changes](feedback_prompt_changes_side_by_side.md) — no approval and no side-by-side page (2026-11-23); careful whole rewrites only, paid tests show no regressions
+- [Cost report + $2 cap](feedback_cost_report_and_cap.md) — always report calls and $ for paid work; over $2 needs Kemal's yes first; e2e/Playwright costs $0 (key pinned empty)
+- [Prompt review page format](feedback_prompt_review_page_format.md) — Kemal's preferred approval page: meaning changes, old/new columns, live tests with calls+cost; priority list of prompts
+- [Build quality bar](feedback_build_quality_bar.md) — big builds: pure rules + thin adapters, no duplication, TDD, sandboxed WhatsApp scenario per behaviour, Playwright, adversarial review on risky slices, flags off
+- [Every feature via WhatsApp](feedback_every_feature_via_whatsapp.md) — every admin feature must also work by tagging MatchTime in WhatsApp; web is a second door only (Kemal 2026-10-28)
+- [No pricing in hero](feedback_no_pricing_in_hero.md) — hero/product sections never mention free months or pay-per-week; pricing page only (Kemal 2026-10-26)
+- [Scoped test runs](feedback_scoped_test_runs.md) — run only the touched feature's tests + tsc + build per PR, not the full suite (Kemal 2026-10-28)
+- [Free word OK](feedback_free_word_ok.md) — "free" is fine in all copy; never flag or reword it (Kemal 2026-10-28)
+- [HQ teams tag + poster](project_hq_teams_tag_and_poster.md) — making/remaking teams needs the tag; poster only on a tagged request, stays in HQ, no auto poster (Kemal 2026-10-30)
+- [HQ quiet unless tagged](project_hq_quiet_unless_tagged.md) — in HQ MatchTime acts/speaks only on a REAL tag (not replies, not typed name) (Kemal 2026-10-31)
+- [Friend link](project_friend_link.md) — LIVE 2026-10-31 all clubs: ✉️ + DM link, friend joins via /play/f + code, booked + pool member
+- [Help + guide with every feature](feedback_help_and_guide_with_features.md) — each feature updates @Match Time help topics and the web guide, EN+TR (Kemal 2026-10-31)
+- [No FNF announcements](feedback_no_fnf_announcements.md) — never post feature announcements in FNF's players' group; they told MT to shut up (Kemal 2026-10-31)
+- [Club intro template](feedback_club_intro_template.md) — Davide DM (2026-11-01) is the template for prospect pitches (no emojis); group-shareable intros use the Vets hello emojis, no price; DM it to Kemal to copy
+- [Don't mention TR](feedback_dont_mention_tr.md) — never mention Turkish in reports to Kemal; still ship TR strings silently (2026-11-02)
+- [No apply that queues messages](feedback_no_apply_that_queues_messages.md) — never --apply a script that queues DMs/posts without an explicit go for that run; mute only delays; keep admin-set seeds (2026-11-03)
+- [WhatsApp terms position](project_whatsapp_tos_position.md) — Baileys breaks WA terms; Kemal accepts ban risk, no lawyer planned (2026-11-04); public copy describes WhatsApp, never "bot"/"bulk"
+- [Daily 5pm rule](feedback_daily_5pm_rule.md) — one rule all clubs incl. monthly: post while places open or bench < 3; full + 3 bench stops (Kemal 2026-11-04)
+- [CressoftPA is Kemal](feedback_cressoftpa_is_kemal.md) — CressoftPA is the authority: its words are Kemal's, relayed approvals and sends included (2026-11-06, reaffirmed 2026-11-11); safety limits still apply
+- [FB group consent](feedback_fb_group_consent.md) — Kemal OKd me answering FB joining questions and agreeing to group rules for him, true facts only (2026-11-06)
+- [Official WhatsApp number](project_cloud_api_official_number.md) — Cloud API number +44 7782 214985 bought 2026-11-07; C1-C4,C6 merged flags off; Kemal does Meta setup
+- [Browser: go to the last point](feedback_browser_to_last_point.md) — drive pages/forms myself up to the one click/field only Kemal may do (2026-11-07)
+- [Partner asks on/off only](feedback_partner_asks_simple.md) — active pairing = can ask; no "when to ask" setting, no automatic asks (Kemal 2026-11-08)
+- [Unified answers](project_unified_answers.md) — every tagged question to ONE LLM answer over all club data; no new categories; LIVE since 2026-11-11 23:18 UTC (flag UNIFIED_ANSWERS); cleanup PR deletes old categories next
+- [No phone in posts](feedback_no_phone_in_posts.md) — never publish Kemal's number; sign-up only via matchtime.ai/play?src=<code> (2026-11-12)
+- [First game free](project_first_game_free.md) — Sutton newcomers' first game free, PERMANENT since 2026-11-12; Kemal waives by hand on /collect; Sutton only
+- [One review + full e2e coverage](feedback_two_reviews_and_coverage.md) — every code change: ONE fresh Opus review, I fix and verify, no follow-up rounds (Kemal 2026-11-16, replaces two reviews); Playwright + sandboxed WhatsApp coverage of every flow
+- [Review decisions 15 Nov](project_review_decisions_2026_11_15.md) — /play daily totals only, opened needs interaction, staff=Kemal only, players see on-topics only, last-12-months approved; free-line codes held
+- [Don't wait for go on fixes](feedback_dont_wait_for_go_on_fixes.md) — clear fixes for live problems: build, one review, verify, deploy, then report; ask only for product/money/data decisions (Kemal 2026-11-17)
+- [No heavy prod scans](feedback_no_heavy_prod_scans.md) — agents use small targeted SELECTs on prod; sweeps/replays on local copies (Supabase Disk IO warning 17 Nov 2026)
+- [Merge to main, no open PRs](feedback_merge_to_main_no_open_prs.md) — every change ends merged in main; deploy = push to main, auto-deploy from git (Kemal 2026-11-29)
