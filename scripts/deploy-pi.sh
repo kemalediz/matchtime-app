@@ -78,7 +78,17 @@
 #                      cd whatsapp-bot && npm install --silent && cd .. && \
 #                      sudo sh scripts/deploy-pi.sh'
 #
+# Since 29 Nov 2026 the Pi deploys itself (scripts/pi-autodeploy.sh, timer
+# matchtime-autodeploy.timer; MDs/pi-autodeploy.md). This script takes the
+# auto-deploy's lock, /tmp/matchtime-autodeploy.lock, so a run by hand and
+# the timer can never overlap: while the auto-deploy holds it, a run by hand
+# refuses with exit 4 (pause the timer, or wait a minute and retry). The
+# auto-deploy, which already holds the lock, calls this script with
+#   --lock-held   do not take the lock (the caller holds it)
+#
 # ── Environment overrides ─────────────────────────────────────────────
+#   MT_DEPLOY_LOCK_FILE   the shared lock (default /tmp/matchtime-autodeploy.lock).
+#                         Not taken in dry-run unless this is set.
 #   MT_SERVICE            systemd unit name (default matchtime-bot.service)
 #   MT_BOT_DIR            ownership root. Defaults to <this script>/../whatsapp-bot.
 #                         A process is OURS iff its cwd is this directory or
@@ -160,6 +170,36 @@ if [ "$DRY" != "1" ]; then
     echo "       of another user's process is unreadable, so every candidate would" >&2
     echo "       be UNKNOWN and the deploy would block anyway." >&2
     exit 3
+  fi
+fi
+
+# ── The lock shared with the auto-deploy (2026-11-29) ─────────────────
+# A run by hand and matchtime-autodeploy.timer must never overlap (two
+# restarts at once is the 2026-07-19 flood). The auto-deploy holds the
+# lock itself and passes --lock-held, so it never waits on itself.
+LOCK_HELD=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --lock-held) LOCK_HELD=1 ;;
+    *) echo "ERROR: unknown argument: $_arg (only --lock-held)" >&2; exit 64 ;;
+  esac
+done
+LOCK_FILE="${MT_DEPLOY_LOCK_FILE:-/tmp/matchtime-autodeploy.lock}"
+if [ "$LOCK_HELD" != "1" ] && { [ "$DRY" != "1" ] || [ -n "${MT_DEPLOY_LOCK_FILE:-}" ]; }; then
+  if command -v flock >/dev/null 2>&1; then
+    # Opened read-only: with fs.protected_regular an O_CREAT open of a /tmp
+    # file another user created (the auto-deploy runs as davidediz) is
+    # refused, even to root.
+    [ -e "$LOCK_FILE" ] || : >> "$LOCK_FILE"
+    exec 8<"$LOCK_FILE"
+    if ! flock -n 8; then
+      echo "ERROR: the auto-deploy (or another deploy) holds $LOCK_FILE right now." >&2
+      echo "       Wait a minute and re-run, or pause it first:" >&2
+      echo "         sudo systemctl stop matchtime-autodeploy.timer" >&2
+      exit 4
+    fi
+  else
+    echo "WARNING: flock not found; running without the shared auto-deploy lock." >&2
   fi
 fi
 
