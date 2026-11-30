@@ -25,7 +25,7 @@ const adminChannel = vi.hoisted(() => ({ sendAdminNotice: vi.fn() }));
 vi.mock("@/lib/admin-channel", () => adminChannel);
 const monthClose = vi.hoisted(() => ({ afterMatchesCancelled: vi.fn() }));
 vi.mock("@/lib/month-close", () => monthClose);
-const guests = vi.hoisted(() => ({ tellGuestsGameOff: vi.fn() }));
+const guests = vi.hoisted(() => ({ tellGuestsGameOff: vi.fn(), tellGuestsGameBackOn: vi.fn() }));
 vi.mock("@/lib/match-cancel-guests", () => guests);
 
 import { cancelMatchById, hqCancelOrRestore, notPlayedGameLabel, notPlayedReply, playersGroupCancelOrRestore, ratingsClosedLine, restoreMatchById } from "../match-cancel";
@@ -57,6 +57,7 @@ beforeEach(() => {
   platformJobs.cancelQueuedPlatformDms.mockResolvedValue({ cancelled: 0, alreadyClaimed: 0, byPurpose: {} });
   monthClose.afterMatchesCancelled.mockResolvedValue({ creditedGames: 0 });
   guests.tellGuestsGameOff.mockResolvedValue({ told: 0 });
+  guests.tellGuestsGameBackOn.mockResolvedValue({ told: 0 });
 });
 
 describe("cancelMatchById", () => {
@@ -137,10 +138,19 @@ describe("restoreMatchById", () => {
     expect(dbMock.guestPlace.updateMany).toHaveBeenCalledWith({ where: { matchId: "m1", settledAt: { not: null } }, data: { settledAt: null } });
   });
 
-  it("a game back on clears its guests' cancel claims, so a later cancel tells them again", async () => {
+  it("a game back on tells the guests who were told it was off (and clears their claims), after the status is written", async () => {
     dbMock.match.findUnique.mockResolvedValue(row("CANCELLED"));
     await restoreMatchById("m1", NOW);
-    expect(dbMock.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { matchId: "m1", kind: "game-off" } });
+    expect(guests.tellGuestsGameBackOn).toHaveBeenCalledWith("m1", NOW);
+    expect(dbMock.match.updateMany.mock.invocationCallOrder[0]).toBeLessThan(guests.tellGuestsGameBackOn.mock.invocationCallOrder[0]);
+  });
+
+  it("not put back on (not cancelled, or too old): no guest told", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("UPCOMING"));
+    await restoreMatchById("m1", NOW);
+    dbMock.match.findUnique.mockResolvedValue(row("CANCELLED"));
+    await restoreMatchById("m1", new Date("2026-10-31T00:00:00Z"));
+    expect(guests.tellGuestsGameBackOn).not.toHaveBeenCalled();
   });
 
   it("its kickoff is more than 7 days gone: not restored", async () => {

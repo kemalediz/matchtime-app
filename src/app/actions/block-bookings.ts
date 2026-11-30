@@ -390,6 +390,13 @@ export async function bulkRestoreMatches(input: {
       const { afterMatchesCancelled } = await import("@/lib/month-close");
       await afterMatchesCancelled(orgIds[0], []);
     }
+    // The guests told a game was off hear it is back on, and their claims
+    // are cleared so a later cancel tells them again (the cancel core's
+    // helper, as restoreMatchById). Only games still to come are restored
+    // here. "Always silent" is about the group; never throws.
+    const { tellGuestsGameBackOn } = await import("@/lib/match-cancel-guests");
+    const now = new Date();
+    for (const m of restorable) await tellGuestsGameBackOn(m.id, now);
   }
 
   revalidatePath("/admin/block-bookings");

@@ -507,24 +507,27 @@ export async function standDownVolunteers(askId: string, reason: string, now: Da
         where: { userId, orgId: ask.askerOrgId, guestMatchId: ask.matchId, leftAt: null },
         data: { leftAt: now },
       });
-      // The game is off: one message per person, claimed with the cancel
-      // core's key (`match-cancel-guests.ts`), which tells a guest holding a
-      // place at the cancel itself; here only whoever it has not told.
-      const tell = phone && (!gameOff || (await (await import("./match-cancel-guests")).claimGameOffNotice(ask.matchId, userId)));
-      if (phone && tell) {
-        const day = () => dayCommaTimeLabel(partner.language, ask.match.date);
+      // The game is off: one message per person, its claim (the cancel
+      // core's key, `match-cancel-guests.ts`, which tells a guest holding a
+      // place at the cancel itself) written with the DM in one transaction;
+      // here only whoever it has not told.
+      if (phone && gameOff) {
+        const day = dayCommaTimeLabel(partner.language, ask.match.date);
+        const { queueHomeClubGameOffDm } = await import("./match-cancel-guests");
+        await queueHomeClubGameOffDm({
+          matchId: ask.matchId,
+          userId,
+          orgId: partner.id,
+          phone,
+          text: holdsAPlace(status) ? ps.match_cancelled_guest_dm({ club: asker.name, day }) : ps.xask_game_off_dm({ asker: asker.name, day }),
+        });
+      } else if (phone) {
         await db.botJob.create({
           data: {
             orgId: partner.id,
             kind: "dm",
             phone: phone.replace(/^\+/, ""),
-            text: gameOff
-              ? holdsAPlace(status)
-                ? ps.match_cancelled_guest_dm({ club: asker.name, day: day() })
-                : ps.xask_game_off_dm({ asker: asker.name, day: day() })
-              : reason === "organiser-cancelled"
-                ? ps.xask_not_needed_dm({ asker: asker.name })
-                : ps.xask_thanks_dm({ asker: asker.name }),
+            text: reason === "organiser-cancelled" ? ps.xask_not_needed_dm({ asker: asker.name }) : ps.xask_thanks_dm({ asker: asker.name }),
           },
         });
       }

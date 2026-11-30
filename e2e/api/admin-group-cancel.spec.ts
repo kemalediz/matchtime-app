@@ -156,4 +156,15 @@ test("guests holding a place are DMed by the route that booked them; members are
   await say(request, CANCEL);
   expect(await db.count(`SELECT count(*) FROM "BotJob" WHERE kind = 'dm'`)).toBe(1);
   expect(await db.count(`SELECT count(*) FROM "PlatformJob"`)).toBe(1);
+
+  // Back on: each guest told it was off hears it is back on, by the same
+  // route; both still hold their rows, so both keep their place.
+  const back = await say(request, BACK_ON);
+  expect(back).toMatchObject({ outcome: "hq-match-restored" });
+  const dms2 = await db.all<{ orgId: string; text: string }>(`SELECT "orgId", text FROM "BotJob" WHERE kind = 'dm' ORDER BY "createdAt"`);
+  expect(dms2).toHaveLength(2);
+  expect(dms2[1]).toEqual({ orgId: HOME, text: expect.stringMatching(/^✅ Güzel haber, .+ yeniden yapılıyor ve yerin hâlâ duruyor\.$/) });
+  const platform2 = await db.all<{ purpose: string; text: string }>(`SELECT purpose, text FROM "PlatformJob" ORDER BY "createdAt"`);
+  expect(platform2).toHaveLength(2);
+  expect(platform2[1]).toEqual({ purpose: "pool-removed", text: expect.stringMatching(/is back on, and you still have your place\.$/) });
 });

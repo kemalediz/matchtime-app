@@ -20,6 +20,7 @@ const dbMock = vi.hoisted(() => ({
   match: { findMany: vi.fn() },
   botJob: { create: vi.fn() },
   sentNotification: { create: vi.fn() },
+  $transaction: vi.fn(),
 }));
 vi.mock("../db", () => ({ db: dbMock }));
 const att = vi.hoisted(() => ({ registerAttendance: vi.fn(), cancelAttendance: vi.fn() }));
@@ -64,6 +65,7 @@ beforeEach(() => {
   ]);
   dbMock.partnerAsk.count.mockResolvedValue(0);
   dbMock.sentNotification.create.mockResolvedValue({ id: "sn" });
+  dbMock.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(dbMock));
 });
 
 describe("standDownVolunteers: the ask has closed", () => {
@@ -113,6 +115,12 @@ describe("standDownVolunteers: the ask has closed", () => {
     expect(dbMock.sentNotification.create).toHaveBeenCalledWith({
       data: { key: gameOffKey("m-fnf", "ali"), kind: "game-off", matchId: "m-fnf", targetUser: "ali" },
     });
+  });
+
+  it("finding 3: the game is off: each claim and its DM are written in one transaction", async () => {
+    await standDownVolunteers("ask1", "match-cancelled", NOW);
+    expect(dbMock.$transaction).toHaveBeenCalledTimes(2);
+    expect(dbMock.botJob.create).toHaveBeenCalledTimes(2);
   });
 
   it("the game is off and the cancel core already told them: stood down, but no second message", async () => {

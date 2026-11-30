@@ -760,6 +760,12 @@ export const en = {
    *  (match-cancel-guests.ts, incident of 30 Nov 2026). */
   match_cancelled_guest_dm: (p: { club: string; day: string }): string =>
     `❌ Sorry, *${p.club}*'s game on ${p.day} has been cancelled, so you don't need to come. Nothing for you to do.`,
+  /** The same guest, when the game is put back on: his row still live. */
+  match_back_on_guest_dm_place_kept: (p: { club: string; day: string }): string =>
+    `✅ Good news, *${p.club}*'s game on ${p.day} is back on, and you still have your place.`,
+  /** ...and when his place went with the cancel (the partner sweep). */
+  match_back_on_guest_dm_place_released: (p: { club: string; day: string }): string =>
+    `✅ Good news, *${p.club}*'s game on ${p.day} is back on. Your place was released when it was cancelled, so ask the organiser if you'd still like to play.`,
 
   // ── rows 66, 134: team-ops-engine.ts and the balancer's reasons ────
 
