@@ -19,6 +19,7 @@
  * would have been billed.
  */
 import { spawn } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, expect, resetDb } from "../fixtures";
@@ -70,7 +71,7 @@ function spawnRun(cmd: string, args: string[], env: Record<string, string>): Pro
   });
 }
 
-const run = (args: string[], env: Record<string, string> = {}) => spawnRun("npx", ["tsx", "scripts/set-match-result.ts", "--match", MATCH_ID, ...args], env);
+const run = (args: string[], env: Record<string, string> = {}) => spawnRun(process.execPath, [TSX_CLI, "scripts/set-match-result.ts", "--match", MATCH_ID, ...args], env);
 
 /** The documented invocation the script prints for a re-run. */
 const DOCUMENTED = "node --env-file=.env ./node_modules/.bin/tsx scripts/set-match-result.ts ";
@@ -220,7 +221,7 @@ test("arguments are read strictly, before the database: a flag with no value, an
   ];
   for (const [args, message] of cases) refusedBeforeDb(await run(args), message);
   // The match id is a flag like any other: twice is refused too.
-  refusedBeforeDb(await spawnRun("npx", ["tsx", "scripts/set-match-result.ts", "--match", MATCH_ID, "--match", "other", ...score], {}), "--match is given twice");
+  refusedBeforeDb(await spawnRun(process.execPath, [TSX_CLI, "scripts/set-match-result.ts", "--match", MATCH_ID, "--match", "other", ...score], {}), "--match is given twice");
   await nothingWritten(db);
 });
 

@@ -8,6 +8,7 @@
  * transaction fails the merge at COMMIT. No model is involved.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -32,7 +33,7 @@ test.afterAll(async () => {
 
 test("merge one user into another: moves, conflicts, audit, idempotency (tsx, real Postgres)", async () => {
   test.setTimeout(120_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/user-merge-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/user-merge-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 110_000,

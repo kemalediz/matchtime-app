@@ -22,6 +22,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -865,7 +866,7 @@ test("a held club with no organiser on record: stamped, ONE ops event, and it st
 
 test("decideClub and the reading against Postgres: suspend cancels the waiting DM, a closed reading applies nothing (tsx)", async () => {
   test.setTimeout(420_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/setup-hold-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/setup-hold-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 400_000,

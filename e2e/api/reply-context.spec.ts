@@ -13,6 +13,7 @@
  *     then again (idempotent).
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -96,7 +97,7 @@ test("a handler that reads no chat context answers a quoted DM exactly as one wi
 
 test("the resolver and the backfill against real Postgres (tsx)", async () => {
   test.setTimeout(120_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/reply-context-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/reply-context-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 110_000,

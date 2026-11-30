@@ -19,6 +19,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import { Client } from "pg";
 import type { APIRequestContext } from "@playwright/test";
@@ -579,7 +580,7 @@ test.describe("review fix 2: in a live club AND a setting-up one, the setting-up
 test.describe("review fix 1: closing an unfinished reading at go-live", () => {
   test("closeUnfinishedSetupLearning against a real Postgres, inside a transaction (tsx)", async () => {
     test.setTimeout(120_000);
-    const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/club-setup-lib-tests.ts"], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/club-setup-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       timeout: 110_000,

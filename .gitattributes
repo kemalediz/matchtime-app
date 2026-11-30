@@ -1,0 +1,29 @@
+# Check text files out with LF on every OS, whatever core.autocrlf says.
+# Some tests compare or hash file contents byte for byte, and CRLF breaks them.
+# text=auto leaves files that git detects as binary alone.
+* text=auto eol=lf
+
+# Never convert these. Git detects most binary files by itself, but some, such
+# as a PDF with no NUL byte near the start, can look like text.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.doc   binary
+*.docx  binary
+*.xls   binary
+*.xlsx  binary
+*.ppt   binary
+*.pptx  binary
+*.zip   binary
+*.gz    binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.mp3   binary
+*.mp4   binary
+*.webm  binary

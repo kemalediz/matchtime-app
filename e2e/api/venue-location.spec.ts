@@ -21,6 +21,7 @@
  * Deterministic: no model and no real network anywhere in this flow.
  */
 import { execFileSync } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect, resetDb, signInAs } from "../fixtures";
 import { E2E_BASE_URL, REPO_ROOT } from "../helpers/env";
@@ -184,7 +185,7 @@ test("Google answers: the place is linked a moment after the club is created, an
 /** Run the backfill script against the test database. Never throws: the exit code is part of what is asserted. */
 function backfill(args: string[]): { code: number; out: string; err: string } {
   try {
-    const out = execFileSync("npx", ["tsx", "scripts/backfill-venue-locations.ts", ...args], {
+    const out = execFileSync(process.execPath, [TSX_CLI, "scripts/backfill-venue-locations.ts", ...args], {
       cwd: REPO_ROOT,
       env: process.env,
       encoding: "utf8",
@@ -365,7 +366,7 @@ test("the cap under real concurrency, the query cache and pin cleanup, against P
   test.setTimeout(180_000);
   let stdout = "";
   try {
-    stdout = execFileSync("npx", ["tsx", "e2e/helpers/venue-lib-tests.ts"], {
+    stdout = execFileSync(process.execPath, [TSX_CLI, "e2e/helpers/venue-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       encoding: "utf8",

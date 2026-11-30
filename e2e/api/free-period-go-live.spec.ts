@@ -34,6 +34,7 @@
  * Deterministic: no model, and no Stripe call (no month here is charged).
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -368,7 +369,7 @@ test("a held club's free months start when it goes LIVE: silent and unbilled whi
 
 test("the same rules on fixed dates, and the go-live transaction itself, against a real Postgres (tsx)", async () => {
   test.setTimeout(180_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/free-period-go-live-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/free-period-go-live-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 170_000,

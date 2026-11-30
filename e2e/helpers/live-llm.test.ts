@@ -35,6 +35,7 @@
  * 5. It is the drift test, not the count, that does the work.)
  */
 import { spawnSync } from "node:child_process";
+import { TSX_CLI } from "./node-cli";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -71,7 +72,7 @@ const REPO_ROOT = process.cwd();
  *  (`unit-model-guard.setup.ts`) is the second lock, and
  *  `unit-tests-never-call-the-model.test.ts` fails if this pin goes. */
 function runOrchestratorKeylessLive(): { status: number | null; output: string } {
-  const res = spawnSync("npx", ["tsx", "e2e/run.ts", "sim/corpus-live.spec.ts"], {
+  const res = spawnSync(process.execPath, [TSX_CLI, "e2e/run.ts", "sim/corpus-live.spec.ts"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
     timeout: 120_000,

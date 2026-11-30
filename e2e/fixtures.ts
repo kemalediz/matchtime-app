@@ -10,6 +10,7 @@
  */
 import { piBotMentioned } from "./helpers/pi-mention";
 import { execFileSync } from "node:child_process";
+import { TSX_CLI } from "./helpers/node-cli";
 import { test as base, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { signMagicLinkToken } from "@/lib/magic-link";
 import { testDb, TestDb } from "./helpers/test-db";
@@ -48,7 +49,7 @@ export { expect, U };
  * spec file makes, and the routes and facts ARE part of that world now.
  */
 export function resetDb(): void {
-  execFileSync("npx", ["tsx", "e2e/helpers/seed-cli.ts"], {
+  execFileSync(process.execPath, [TSX_CLI, "e2e/helpers/seed-cli.ts"], {
     cwd: REPO_ROOT,
     stdio: "pipe",
     env: process.env,

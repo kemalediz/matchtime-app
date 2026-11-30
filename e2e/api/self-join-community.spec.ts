@@ -20,6 +20,7 @@
  * Deterministic end to end: nothing here calls a model.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import { test, expect, resetDb } from "../fixtures";
 import { E2E, E2E_DB_URL, REPO_ROOT } from "../helpers/env";
@@ -209,7 +210,7 @@ const execFileAsync = promisify(execFile);
 /** scripts/relink-self-join.ts against the embedded test DB. */
 async function relinkScript(extra: string[], w: World, adderPhone: string = w.phone) {
   const argv = [
-    "tsx",
+    TSX_CLI,
     "scripts/relink-self-join.ts",
     "--connect",
     w.cc,
@@ -223,7 +224,7 @@ async function relinkScript(extra: string[], w: World, adderPhone: string = w.ph
     adderPhone,
     ...extra,
   ];
-  return execFileAsync("npx", argv, {
+  return execFileAsync(process.execPath, argv, {
     cwd: REPO_ROOT,
     env: { ...process.env, DATABASE_URL: E2E_DB_URL, SELF_JOIN_APPROVER_PHONES: E2E.APPROVER_PHONE },
     timeout: 120_000,
