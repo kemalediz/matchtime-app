@@ -802,8 +802,6 @@ const isOpenAsk = (status: string): boolean => (OPEN_ASK_STATUSES as readonly st
  */
 export async function sweepPartnerAsks(orgId: string, now: Date = new Date()): Promise<{ closed: number }> {
   let closed = 0;
-  // Guests whose match is over become past guests (S4). Never throws.
-  await retirePastGuests(orgId, now);
   // P4: one read of each round's fill per sweep.
   const fills = new Map<string, RoundFill>();
   try {
@@ -835,6 +833,11 @@ export async function sweepPartnerAsks(orgId: string, now: Date = new Date()): P
   } catch (err) {
     console.error(`[partner-ask] org ${orgId}: sweep failed:`, err instanceof Error ? err.message : "failed");
   }
+  // Guests whose match is over become past guests (S4). Never throws.
+  // AFTER the closes (incident of 30 Nov 2026): a cancelled match retires
+  // its guests at once, and the close's stand-down tells only this ask's
+  // guests still live, so retiring first silenced every one of them.
+  await retirePastGuests(orgId, now);
   return { closed };
 }
 

@@ -659,6 +659,12 @@ export const tr: Strings = {
   match_cancelled: (p) =>
     `❌ *Maç iptal*: ${p.activityName}, ${p.whenLabel} bu hafta yapılmayacak. Bir dahaki sefere görüşürüz!`,
   match_back_on: (p) => `✅ *Maç yeniden yapılıyor*: ${p.activityName}, ${p.whenLabel}. Plan aynen devam ediyor.`,
+  match_cancelled_guest_dm: (p) =>
+    `❌ Üzgünüz, *${p.club}* kulübünün ${p.day} maçı iptal edildi, gelmene gerek yok. Senin yapman gereken bir şey yok.`,
+  match_back_on_guest_dm_place_kept: (p) =>
+    `✅ Güzel haber, *${p.club}* kulübünün ${p.day} maçı yeniden yapılıyor ve yerin hâlâ duruyor.`,
+  match_back_on_guest_dm_place_released: (p) =>
+    `✅ Güzel haber, *${p.club}* kulübünün ${p.day} maçı yeniden yapılıyor. Maç iptal edildiğinde yerin boşaltıldı, hâlâ oynamak istersen organizatöre sor.`,
 
   // ── rows 66, 134: team-ops-engine.ts and the balancer's reasons ────
 

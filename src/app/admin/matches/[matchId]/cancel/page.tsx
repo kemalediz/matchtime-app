@@ -84,6 +84,7 @@ export default function CancelMatchPage() {
             <li>• Match status → <b>CANCELLED</b></li>
             <li>• MatchTime stops posting reminders, polls, and DMs for this match</li>
             <li>• MatchTime posts a cancellation announcement in the group</li>
+            <li>• Guests holding a place (from a partner club or the player pool) get a short DM, as they are not in the group</li>
             <li>• No scoring, no rating, no MoM announcement for this week</li>
           </ul>
         </div>

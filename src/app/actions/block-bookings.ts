@@ -325,6 +325,15 @@ export async function bulkCancelMatches(input: {
       data: { orgId: orgIds[0], kind: "group", text: announcement + creditLine },
     });
   }
+  // Guests holding a place on a cancelled game still to come are told by
+  // DM whether or not the group is (incident of 30 Nov 2026): "silent"
+  // is about the group post, and a guest is not in the group. The cancel
+  // core's own helper; never throws.
+  const upcoming = cancellable.filter((m) => m.date.getTime() > Date.now());
+  if (upcoming.length > 0) {
+    const { tellGuestsGameOff } = await import("@/lib/match-cancel-guests");
+    for (const m of upcoming) await tellGuestsGameOff(m.id);
+  }
 
   revalidatePath("/admin/block-bookings");
   revalidatePath("/matches");
@@ -381,6 +390,13 @@ export async function bulkRestoreMatches(input: {
       const { afterMatchesCancelled } = await import("@/lib/month-close");
       await afterMatchesCancelled(orgIds[0], []);
     }
+    // The guests told a game was off hear it is back on, and their claims
+    // are cleared so a later cancel tells them again (the cancel core's
+    // helper, as restoreMatchById). Only games still to come are restored
+    // here. "Always silent" is about the group; never throws.
+    const { tellGuestsGameBackOn } = await import("@/lib/match-cancel-guests");
+    const now = new Date();
+    for (const m of restorable) await tellGuestsGameBackOn(m.id, now);
   }
 
   revalidatePath("/admin/block-bookings");

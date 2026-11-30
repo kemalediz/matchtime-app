@@ -36,6 +36,8 @@ vi.mock("@/lib/email", () => ({ sendRatingEmails: vi.fn() }));
 vi.mock("@/lib/membership-elo", () => ({ applyMembershipEloDeltas: vi.fn(), loadMembershipEloInputs: vi.fn() }));
 vi.mock("@/lib/rolling-squad", () => ({ findCarryOverSource: vi.fn(), seedRollingSquad: vi.fn() }));
 vi.mock("@/lib/month-close", () => ({ afterMatchesCancelled: (...a: unknown[]) => afterMatchesCancelled(...a) }));
+const guests = vi.hoisted(() => ({ tellGuestsGameOff: vi.fn(), tellGuestsGameBackOn: vi.fn() }));
+vi.mock("@/lib/match-cancel-guests", () => guests);
 vi.mock("@/lib/db", () => ({
   db: {
     match: {
@@ -142,6 +144,13 @@ describe("bulkCancelMatches", () => {
     expect(botJobCreate.mock.calls[0][0].data.text).toBe(`${plain(r)}\nRegulars get a game credit for each of the 2 games.`);
   });
 
+  it("guests holding a place on each cancelled game still to come are told (announced or not)", async () => {
+    matchFindMany.mockResolvedValue(rows("weekly"));
+    orgFindUnique.mockResolvedValue({ language: "en", squadMode: "weekly" });
+    await bulkCancelMatches({ matchIds: ["m1", "m2"] });
+    expect(guests.tellGuestsGameOff.mock.calls.map((c) => c[0])).toEqual(["m1", "m2"]);
+  });
+
   it("a monthly club, not announced: the credits are still written, and nothing is posted", async () => {
     matchFindMany.mockResolvedValue(rows("monthly"));
     orgFindUnique.mockResolvedValue({ language: "en", squadMode: "monthly" });
@@ -172,5 +181,18 @@ describe("bulkRestoreMatches", () => {
     matchFindMany.mockResolvedValue(row("monthly"));
     await bulkRestoreMatches({ matchIds: ["m1"] });
     expect(botJobCreate).not.toHaveBeenCalled();
+  });
+
+  it("findings 1 and 2: a game back on tells the guests told it was off, and clears their claims (the cancel core's helper)", async () => {
+    matchFindMany.mockResolvedValue(row("weekly"));
+    await bulkRestoreMatches({ matchIds: ["m1"] });
+    expect(guests.tellGuestsGameBackOn).toHaveBeenCalledWith("m1", expect.any(Date));
+    expect(matchUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(guests.tellGuestsGameBackOn.mock.invocationCallOrder[0]);
+  });
+
+  it("nothing restorable (a past game): no guest told", async () => {
+    matchFindMany.mockResolvedValue([{ ...row("weekly")[0], date: new Date(Date.now() - 24 * 3600_000) }]);
+    await bulkRestoreMatches({ matchIds: ["m1"] });
+    expect(guests.tellGuestsGameBackOn).not.toHaveBeenCalled();
   });
 });

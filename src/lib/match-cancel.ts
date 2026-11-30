@@ -165,6 +165,11 @@ export async function cancelMatchById(
       text: buildMatchCancelledAnnouncement({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date), lang }) + creditLine,
     },
   });
+  // Its guests holding a place are not in the group (incident of 30 Nov
+  // 2026): each is told by DM, by the route that told him he was in.
+  // Imported here so a test of this core can stand it in. Never throws.
+  const { tellGuestsGameOff } = await import("./match-cancel-guests");
+  await tellGuestsGameOff(matchId, now);
   return { kind: "cancelled", activityName: match.activity.name, date: match.date };
 }
 
@@ -306,6 +311,11 @@ export async function restoreMatchById(matchId: string, now: Date): Promise<Rest
       text: t(lang).match_back_on({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date) }),
     },
   });
+  // The guests told it was off (incident of 30 Nov 2026) hear it is back
+  // on, by the same route, and their claims are cleared so a later cancel
+  // tells them again. Never throws.
+  const { tellGuestsGameBackOn } = await import("./match-cancel-guests");
+  await tellGuestsGameBackOn(matchId, now);
   return { kind: "restored", activityName: match.activity.name, date: match.date, past: false };
 }
 
