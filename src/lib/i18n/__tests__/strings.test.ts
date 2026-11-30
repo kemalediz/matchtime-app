@@ -171,6 +171,7 @@ const SAMPLES: SampleArgs = {
   format_switch_bench_header: null,
   match_cancelled: { activityName: "Tuesday 7-a-side", whenLabel: "Tue 22 Sep at 21:30" },
   match_back_on: { activityName: "Tuesday 7-a-side", whenLabel: "Tue 22 Sep at 21:30" },
+  match_cancelled_guest_dm: { club: "VETSCLUB", day: "DAYLABEL" },
   team_ops_no_match: null,
   balancer_refusal: { reason: "REASONCLAUSE" },
   team_gen_reason_not_found: null,

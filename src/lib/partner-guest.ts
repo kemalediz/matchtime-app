@@ -59,6 +59,7 @@ import { loadRoundFill, type RoundFill } from "./partner-ask-round";
 import { GUEST_MEMBER_WHERE, isGuestMembership } from "./guest-membership";
 import type { AttendanceEventContext } from "./attendance-events";
 import { normaliseBenchPickMode } from "./squad-capacity";
+import { holdsAPlace } from "./match-cancel-guests-rules";
 import { loadGuestStandings } from "./partner-guest-standing";
 import { standingPhrase } from "./partner-guest-standing-rules";
 
@@ -506,14 +507,21 @@ export async function standDownVolunteers(askId: string, reason: string, now: Da
         where: { userId, orgId: ask.askerOrgId, guestMatchId: ask.matchId, leftAt: null },
         data: { leftAt: now },
       });
-      if (phone) {
+      // The game is off: one message per person, claimed with the cancel
+      // core's key (`match-cancel-guests.ts`), which tells a guest holding a
+      // place at the cancel itself; here only whoever it has not told.
+      const tell = phone && (!gameOff || (await (await import("./match-cancel-guests")).claimGameOffNotice(ask.matchId, userId)));
+      if (phone && tell) {
+        const day = () => dayCommaTimeLabel(partner.language, ask.match.date);
         await db.botJob.create({
           data: {
             orgId: partner.id,
             kind: "dm",
             phone: phone.replace(/^\+/, ""),
             text: gameOff
-              ? ps.xask_game_off_dm({ asker: asker.name, day: dayCommaTimeLabel(partner.language, ask.match.date) })
+              ? holdsAPlace(status)
+                ? ps.match_cancelled_guest_dm({ club: asker.name, day: day() })
+                : ps.xask_game_off_dm({ asker: asker.name, day: day() })
               : reason === "organiser-cancelled"
                 ? ps.xask_not_needed_dm({ asker: asker.name })
                 : ps.xask_thanks_dm({ asker: asker.name }),

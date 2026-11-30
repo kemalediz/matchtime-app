@@ -19,6 +19,7 @@ const dbMock = vi.hoisted(() => ({
   membership: { findMany: vi.fn(), updateMany: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
   match: { findMany: vi.fn() },
   botJob: { create: vi.fn() },
+  sentNotification: { create: vi.fn() },
 }));
 vi.mock("../db", () => ({ db: dbMock }));
 const att = vi.hoisted(() => ({ registerAttendance: vi.fn(), cancelAttendance: vi.fn() }));
@@ -27,6 +28,9 @@ vi.mock("../admin-channel", () => ({ sendAdminNotice: vi.fn() }));
 
 import { keepGuestAsMember, retirePastGuests, standDownVolunteers } from "../partner-guest";
 import { isPastGuestDue, pastGuestAt } from "../partner-volunteer-rules";
+import { gameOffKey } from "../match-cancel-keys";
+import { dayCommaTimeLabel } from "../i18n/dates";
+import { t } from "../i18n/t";
 
 const NOW = new Date("2026-10-30T21:40:00Z");
 const KICKOFF = new Date("2026-10-30T20:30:00Z");
@@ -59,6 +63,7 @@ beforeEach(() => {
     { userId: "bob", guestFromOrgId: "sutton", guestMatchId: "m-fnf", leftAt: null },
   ]);
   dbMock.partnerAsk.count.mockResolvedValue(0);
+  dbMock.sentNotification.create.mockResolvedValue({ id: "sn" });
 });
 
 describe("standDownVolunteers: the ask has closed", () => {
@@ -79,9 +84,42 @@ describe("standDownVolunteers: the ask has closed", () => {
     expect(dbMock.partnerAsk.updateMany).toHaveBeenCalledWith({ where: { id: "ask1" }, data: { pickedUserIds: ["ali"] } });
   });
 
-  it("the game is off: everyone is stood down and told the game is off", async () => {
+  it("the game is off: everyone is stood down; one holding a place hears it is cancelled, one without a place that he is not needed", async () => {
+    dbMock.partnerAsk.findUnique.mockResolvedValue({
+      id: "ask1",
+      matchId: "m-fnf",
+      askerOrgId: "fnf",
+      partnerOrgId: "sutton",
+      volunteerUserIds: ["ali", "bob", "cem"],
+      match: { date: KICKOFF },
+    });
+    dbMock.user.findMany.mockResolvedValue([
+      { id: "ali", phoneNumber: "+447700900111" },
+      { id: "bob", phoneNumber: "+447700900222" },
+      { id: "cem", phoneNumber: "+447700900333" },
+    ]);
+    dbMock.membership.findMany.mockResolvedValue([
+      { userId: "ali", guestFromOrgId: "sutton", guestMatchId: "m-fnf", leftAt: null },
+      { userId: "bob", guestFromOrgId: "sutton", guestMatchId: "m-fnf", leftAt: null },
+      { userId: "cem", guestFromOrgId: "sutton", guestMatchId: "m-fnf", leftAt: null },
+    ]);
+    expect(await standDownVolunteers("ask1", "match-cancelled", NOW)).toEqual({ thanked: 3, picked: 0 });
+    const texts = Object.fromEntries(dbMock.botJob.create.mock.calls.map((c) => [c[0].data.phone, c[0].data.text]));
+    const cancelled = t("en").match_cancelled_guest_dm({ club: "FNF", day: dayCommaTimeLabel("en", KICKOFF) });
+    expect(texts["447700900111"]).toBe(cancelled);
+    expect(texts["447700900222"]).toBe(cancelled);
+    expect(texts["447700900333"]).toMatch(/is off now/);
+    // The same once-per-person claim the cancel core uses.
+    expect(dbMock.sentNotification.create).toHaveBeenCalledWith({
+      data: { key: gameOffKey("m-fnf", "ali"), kind: "game-off", matchId: "m-fnf", targetUser: "ali" },
+    });
+  });
+
+  it("the game is off and the cancel core already told them: stood down, but no second message", async () => {
+    dbMock.sentNotification.create.mockRejectedValue(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
     expect(await standDownVolunteers("ask1", "match-cancelled", NOW)).toEqual({ thanked: 2, picked: 0 });
-    expect(dbMock.botJob.create.mock.calls.every((c) => /is off now/.test(c[0].data.text))).toBe(true);
+    expect(dbMock.botJob.create).not.toHaveBeenCalled();
+    expect(att.cancelAttendance).toHaveBeenCalledWith("bob", "m-fnf", expect.objectContaining({ cause: "partner-ask" }));
   });
 
   it("no volunteers: nothing at all", async () => {

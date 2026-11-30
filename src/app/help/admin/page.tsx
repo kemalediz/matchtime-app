@@ -382,7 +382,9 @@ export default async function AdminGuidePage() {
         <em>What the group is told:</em>{" "}MatchTime posts
         &quot;❌ Match cancelled&quot; with the date and time, saying there
         aren&apos;t enough players this week. Reminders and DMs for that match stop, and
-        there are no ratings or Man of the Match that week.
+        there are no ratings or Man of the Match that week. Guests holding a
+        place (from a partner club or the player pool) are not in the group, so
+        each gets a short DM saying the game is cancelled.
       </p>
       <p>
         Before sign-ups close, the match page has no teams button. To cancel

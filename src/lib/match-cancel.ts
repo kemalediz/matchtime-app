@@ -64,7 +64,7 @@ export type CancelResult =
   | { kind: "completed" | "missing" | "too-old" };
 
 export { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
-import { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
+import { GAME_OFF_KIND, NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
 
 /**
  * Cancel a match. Still to come: CANCELLED and the players' group told, as
@@ -165,6 +165,11 @@ export async function cancelMatchById(
       text: buildMatchCancelledAnnouncement({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date), lang }) + creditLine,
     },
   });
+  // Its guests holding a place are not in the group (incident of 30 Nov
+  // 2026): each is told by DM, by the route that told him he was in.
+  // Imported here so a test of this core can stand it in. Never throws.
+  const { tellGuestsGameOff } = await import("./match-cancel-guests");
+  await tellGuestsGameOff(matchId, now);
   return { kind: "cancelled", activityName: match.activity.name, date: match.date };
 }
 
@@ -285,6 +290,9 @@ export async function restoreMatchById(matchId: string, now: Date): Promise<Rest
   const res = await db.match.updateMany({ where: { id: matchId, status: "CANCELLED" }, data: { status: past ? "COMPLETED" : "UPCOMING" } });
   if (res.count === 0) return { kind: "not-cancelled" };
   if (past) await db.sentNotification.deleteMany({ where: { key: notPlayedKey(matchId) } });
+  // Its guests' "cancelled" claims (incident of 30 Nov 2026): a later
+  // cancel of the game back on tells them again.
+  else await db.sentNotification.deleteMany({ where: { matchId, kind: GAME_OFF_KIND } });
   // Its guests' results (player pool, slice L7; review of #404, 2): a game
   // back on is played and marked as any other, so nothing stays settled.
   await db.guestPlace.updateMany({ where: { matchId, settledAt: { not: null } }, data: { settledAt: null } });

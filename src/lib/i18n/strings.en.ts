@@ -755,6 +755,11 @@ export const en = {
   /** The players' group: a cancelled match put back on (match-cancel.ts). */
   match_back_on: (p: { activityName: string; whenLabel: string }): string =>
     `✅ *Match back on*: ${p.activityName} on ${p.whenLabel}. It goes ahead as planned.`,
+  /** A guest holding a place (partner, pool, friend, organiser's guest) is
+   *  not in the club's group, so he is DMed when the match is cancelled
+   *  (match-cancel-guests.ts, incident of 30 Nov 2026). */
+  match_cancelled_guest_dm: (p: { club: string; day: string }): string =>
+    `❌ Sorry, *${p.club}*'s game on ${p.day} has been cancelled, so you don't need to come. Nothing for you to do.`,
 
   // ── rows 66, 134: team-ops-engine.ts and the balancer's reasons ────
 

@@ -325,6 +325,15 @@ export async function bulkCancelMatches(input: {
       data: { orgId: orgIds[0], kind: "group", text: announcement + creditLine },
     });
   }
+  // Guests holding a place on a cancelled game still to come are told by
+  // DM whether or not the group is (incident of 30 Nov 2026): "silent"
+  // is about the group post, and a guest is not in the group. The cancel
+  // core's own helper; never throws.
+  const upcoming = cancellable.filter((m) => m.date.getTime() > Date.now());
+  if (upcoming.length > 0) {
+    const { tellGuestsGameOff } = await import("@/lib/match-cancel-guests");
+    for (const m of upcoming) await tellGuestsGameOff(m.id);
+  }
 
   revalidatePath("/admin/block-bookings");
   revalidatePath("/matches");
