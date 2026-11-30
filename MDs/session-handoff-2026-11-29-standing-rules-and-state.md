@@ -164,3 +164,12 @@ git, on any branch (PA, 29 Nov). They travel in the secure Mac-to-VM copy with
 the `.env` files. If one is needed again, rewrite it to read numbers from the
 DB or `.env`; that version can go in git. The other one-off scripts are on
 `wip/2026-11-29-local-ops-scripts`.
+
+## 8. Move to CS2 (30 Nov)
+
+All five session crons were cancelled on the Mac before the move; no
+background shells, watchers or agents were running. On CS2, recreate all five
+from section 4. The Mon 30 Nov 17:07 one-shot is still due: if CS2 is up after
+17:07, run it once as soon as possible, but Merton & Sutton only before 19:00.
+Next due: Disk IO reading 08:13, PA catch-up 09:00 (bring 2 or 3 growth
+ideas), group expansion 10:13, nightly check 19:07 (a Monday, so no Nextdoor).
