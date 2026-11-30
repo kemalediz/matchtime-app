@@ -17,7 +17,9 @@ export function initdbFlagsFor(platform: NodeJS.Platform): string[] {
  *  A cluster created before the flag above keeps its old encoding, because
  *  initdb only runs once per data dir. */
 export function clusterEncodingProblem(encoding: string, dataDir: string): string | null {
-  if (encoding.toUpperCase() === "UTF8") return null;
+  // SQL_ASCII (a C-locale cluster on macOS or Linux) stores the bytes as
+  // given, so emoji save; only a real single-byte code page breaks.
+  if (["UTF8", "SQL_ASCII"].includes(encoding.toUpperCase())) return null;
   return (
     `e2e: the test database is encoded ${encoding}, not UTF8, so any text with an emoji ` +
     `in it fails to save.\n` +

@@ -26,6 +26,10 @@ describe("clusterEncodingProblem", () => {
     expect(clusterEncodingProblem("UTF8", "/x/.e2e/pgdata")).toBeNull();
   });
 
+  it("accepts SQL_ASCII, which a C-locale cluster on macOS or Linux gets and which stores emoji bytes as they are", () => {
+    expect(clusterEncodingProblem("SQL_ASCII", "/x/.e2e/pgdata")).toBeNull();
+  });
+
   it("refuses any other encoding, naming the data dir to delete", () => {
     const msg = clusterEncodingProblem("WIN1252", "/x/.e2e/pgdata");
     expect(msg).toContain("WIN1252");
