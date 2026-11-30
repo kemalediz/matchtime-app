@@ -862,5 +862,5 @@ RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the 
   - Wallington, Carshalton, Beddington and district (groups/Wallington, no rules): POSTED fb2, PENDING (participant review still pending).
   - The Longmead Estate Group (LEG) Epsom (650409875841627): POSTED fb1, LIVE (Published 1).
 - SKIPPED Wimbledon Local Group (groups/womble): rule 6 says Monday adverts only for businesses within 4 miles of Wimbledon Station, full postcode, "Provide professional business information, no WhatsApp". Our text is built on WhatsApp sign-up, and North Cheam is near the 4-mile edge. Not posted; asked PA.
-- Other no-rules groups: every other group in this ledger was posted within the last 7 days or has a day rule other than Monday; none added.
+- Other no-rules groups not posted in 7 days: NOT checked group by group tonight (only the six above plus Wimbledon). Next run should list them from this ledger first.
 - Running count tonight: 6 posts (3 LIVE, 3 PENDING), 1 skipped. $0.
