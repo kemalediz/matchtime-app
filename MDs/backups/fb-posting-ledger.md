@@ -851,3 +851,16 @@ JOINED or REQUESTED (8):
 SKIPPED: Everything Croydon (Croydon and very nearby only; consistent with the earlier Whats on in Croydon skip), St Helier Estate Residents (residents' issues only), Wallington surrey the ALTERNATIVE Group (no promotions), Walton and Tadworth Community Hub WATCH (contact admin before posting, no promotion), St.Helier Mens & Youth Football Club (a club, youth).
 Posts: none now; the 17:07 batch (Tue 8 Dec, g=727b3d0d) also covers Beddington Village and Grass Roots Players (Mondays), Wallington district and Longmead (no day rule). Walton/Tadworth Discussion: Thursday.
 RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the Sutton players' group (WhatsApp), Facebook batch at 17:07.
+## Mon 30 Nov 17:07 Facebook batch (Tue 8 Dec game, ~17:10 to 17:45, CS2)
+- Prod read only 17:07 UTC: Sutton Tue 1 Dec 14/14 FULL; Tue 8 Dec (cmtbrqkyc0005009k0gn1opod) 0/14, 14 places open, no fee set (no price in posts).
+- Text (no "tomorrow night", no phone, no price): "⚽ Players needed in Sutton / Tuesday 8 Dec, 9:30pm: friendly 7-a-side at Goals North Cheam (SM3 9BY). 14 places open. / All levels, 18 and over. Your first game is free. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=fb1|fb2&g=727b3d0d". Lines with shift+Enter; each read back in the composer before Post. Card is the generic MatchTime preview (1 Dec is the club's next game; by design).
+- Pending content checked before each post (none in any of these groups) and after:
+  - Merton & Sutton (723464804342065, Mon 5 to 7pm): POSTED ~17:15 fb1, LIVE (Published 3 -> 4).
+  - Beddington Village Neighbourhood Group (363316960829419, business Mondays, once a week, local): POSTED fb1, LIVE (Published 1).
+  - Grass Roots Players looking for Sat/Sun Football Clubs (1451658725118483, business Mondays): POSTED fb2, PENDING.
+  - Banstead, Kingswood & Nork Surrey (118343482062478, business once a week on Monday): POSTED fb1, PENDING.
+  - Wallington, Carshalton, Beddington and district (groups/Wallington, no rules): POSTED fb2, PENDING (participant review still pending).
+  - The Longmead Estate Group (LEG) Epsom (650409875841627): POSTED fb1, LIVE (Published 1).
+- SKIPPED Wimbledon Local Group (groups/womble): rule 6 says Monday adverts only for businesses within 4 miles of Wimbledon Station, full postcode, "Provide professional business information, no WhatsApp". Our text is built on WhatsApp sign-up, and North Cheam is near the 4-mile edge. Not posted; asked PA.
+- Other no-rules groups: every other group in this ledger was posted within the last 7 days or has a day rule other than Monday; none added.
+- Running count tonight: 6 posts (3 LIVE, 3 PENDING), 1 skipped. $0.
