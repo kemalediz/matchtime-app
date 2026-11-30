@@ -831,3 +831,7 @@ Running count (1 Dec game): posts LIVE 6; PENDING 13 (+3 today); declined 1. Gro
 - Sutton Tue 1 Dec 21:30: 14/14 FULL, bench 0. No posts (not short). Tue 8 Dec is outside the 8-day window; Nextdoor already posted for it tonight (~18:55).
 - FNF Fri 4 Dec 20:30: 18/18. Nothing (rule).
 - No Friday MT Community match. Sign-ups last 24h: 0 (pool 13). No admin chases (pending posts are for the full 1 Dec game).
+## Mon 30 Nov morning (CS2)
+- Catch-up sent to PA: pool 13 (0 new; no code 11, fb2 1, nd 1), /play visits last 4 days nd 1. Nextdoor: no replies.
+- PA approved growth ideas: (a) referral line in Sutton players' group, (b) Nextdoor Event for Tue 8 Dec on Wed 2 Dec, (c) favour football-specific player groups in Surrey and South London.
+- (a) DONE: Sutton FC group post queued as BotJob referralmx32r1b2 at 09:37 UTC, sentAt 09:37:54 UTC. Text: "Know someone who'd like a game on Tuesdays? Just say your friend is in for that match and MatchTime will DM you a link to send them. They sign up in a minute and get a place (or the bench if we're full). First game is free for new players."
