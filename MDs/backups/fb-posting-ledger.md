@@ -835,3 +835,19 @@ Running count (1 Dec game): posts LIVE 6; PENDING 13 (+3 today); declined 1. Gro
 - Catch-up sent to PA: pool 13 (0 new; no code 11, fb2 1, nd 1), /play visits last 4 days nd 1. Nextdoor: no replies.
 - PA approved growth ideas: (a) referral line in Sutton players' group, (b) Nextdoor Event for Tue 8 Dec on Wed 2 Dec, (c) favour football-specific player groups in Surrey and South London.
 - (a) DONE: Sutton FC group post queued as BotJob referralmx32r1b2 at 09:37 UTC, sentAt 09:37:54 UTC. Text: "Know someone who'd like a game on Tuesdays? Just say your friend is in for that match and MatchTime will DM you a link to send them. They sign up in a minute and get a place (or the bench if we're full). First game is free for new players."
+## Mon 30 Nov daily expansion (~10:50 to 11:40, CS2)
+Searched football-first (PA 30 Nov): 5-a-side Surrey, football players South London, 5-a-side London, Surrey adult players wanted, Wimbledon/Merton football, Epsom/Kingston kickabout. Local football player-finding groups in Surrey and South London are exhausted: every result is already in this ledger, a competitor (Footy Addicts), youth or girls only, or outside the area. Then local: St Helier/Rosehill, Beddington/Wallington, Tadworth/Walton, Epsom/Chessington.
+Morden News and Views: "Update responses" opened; our answer (Friday, rule 3) is still correct, nothing changed. Still pending.
+Approved since yesterday: Grass Roots Players looking for Sat/Sun Football Clubs (UK BASED) and Banstead, Kingswood & Nork Surrey now show as joined (both: business posts Mondays).
+JOINED or REQUESTED (8):
+- Beddington Village Neighbourhood Group (UK) (363316960829419, public 6.3K): business posts MONDAYS only, once a week, local only. JOINED.
+- Wallington, Carshalton, Beddington and district, Surrey, UK (groups/Wallington, public 2.1K): no rules; covers Sutton, Rosehill, Hackbridge, Banstead. JOINED.
+- The Longmead Estate Group (LEG) Epsom (650409875841627, public 1.4K): standard rules only, no advert ban. JOINED.
+- Walton On The Hill and Tadworth Discussion (861806336403073, public 982): free local business promotion once a week on THURSDAY. JOINED.
+- TADWORTH COMMUNITY GROUP (202577033199278, private 8.4K): local service adverts OK, no spamming. REQUESTED, no questions.
+- rosehill community UK sm1,sm4,sm5 (1222039754477880, private 948): no rules. REQUESTED.
+- Chessington Neighbourhood (4034544413510021, private 1.4K): no rules. REQUESTED.
+- Epsom, Ewell and Surrounding Areas Community Hub (680573526176014, private 7.8K): local business promotion welcomed. Q "Do you live in Epsom or the surrounding areas mentioned?" (list: Epsom, Ewell, Ashtead, Leatherhead, Banstead, Tadworth, Walton, Stoneleigh, Chessington; Sutton and Cheam not listed) answered "No" (true); rules agreed. REQUESTED.
+SKIPPED: Everything Croydon (Croydon and very nearby only; consistent with the earlier Whats on in Croydon skip), St Helier Estate Residents (residents' issues only), Wallington surrey the ALTERNATIVE Group (no promotions), Walton and Tadworth Community Hub WATCH (contact admin before posting, no promotion), St.Helier Mens & Youth Football Club (a club, youth).
+Posts: none now; the 17:07 batch (Tue 8 Dec, g=727b3d0d) also covers Beddington Village and Grass Roots Players (Mondays), Wallington district and Longmead (no day rule). Walton/Tadworth Discussion: Thursday.
+RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the Sutton players' group (WhatsApp), Facebook batch at 17:07.
