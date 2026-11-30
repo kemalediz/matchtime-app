@@ -866,7 +866,7 @@ RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the 
 - Running count tonight: 6 posts (3 LIVE, 3 PENDING), 1 skipped. $0.
 - PA 30 Nov ~17:50: DROP Wimbledon Local Group (rules exclude us: no WhatsApp, businesses within 4 miles only). No workaround post. Next run: check other no-rules groups not posted in 7 days.
 ## Mon 30 Nov nightly missing-players job (~19:45 to 20:15, CS2)
-- Prod read only, next 8 days (real clubs): Sutton Tue 1 Dec 21:30 7-a-side Goals North Cheam 14/14 FULL, bench 0; FNF Fri 4 Dec 20:30 9-a-side 18/18 (never post); Vets Mon 7 Dec 20:15 0/14, December SquadMonth not running yet (Nov closed 30 Nov 15:00), report only; Sutton Tue 8 Dec 21:30 0/14, 14 places, no fee. No Friday MT Community match.
+- Prod read only, next 8 days (real clubs): Sutton Tue 1 Dec 21:30 7-a-side Goals North Cheam 14/14 FULL, bench 0; FNF Fri 4 Dec 20:30 9-a-side 18/18 (never post); Vets Mon 7 Dec 20:15: December SquadMonth open, 14 regulars, 0 absent, 0 PAYG = 14/14 FULL (corrected after checking), report only; Sutton Tue 8 Dec 21:30 0/14, 14 places, no fee. No Friday MT Community match.
 - No-rules groups not posted in 7 days, checked from this ledger (PA 30 Nov): last posts 19 to 20 Nov. Groups posted 23 Nov late are 6 days 21 hours old: next run. Same Tue 8 Dec text as the 17:07 batch, pending content empty before each post:
   - Surrey and North East Hants Football (902674510801192): POSTED ~19:55 fb1&g=727b3d0d, LIVE (Published 1 -> 2), link card shown, pending still empty.
   - Whats On In Chessington, Hook, Tolworth & New Malden (968025613299386): POSTED ~20:00 fb2&g=727b3d0d, LIVE (Published 1 -> 2), card shown.
