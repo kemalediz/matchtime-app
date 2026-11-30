@@ -864,3 +864,4 @@ RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the 
 - SKIPPED Wimbledon Local Group (groups/womble): rule 6 says Monday adverts only for businesses within 4 miles of Wimbledon Station, full postcode, "Provide professional business information, no WhatsApp". Our text is built on WhatsApp sign-up, and North Cheam is near the 4-mile edge. Not posted; asked PA.
 - Other no-rules groups not posted in 7 days: NOT checked group by group tonight (only the six above plus Wimbledon). Next run should list them from this ledger first.
 - Running count tonight: 6 posts (3 LIVE, 3 PENDING), 1 skipped. $0.
+- PA 30 Nov ~17:50: DROP Wimbledon Local Group (rules exclude us: no WhatsApp, businesses within 4 miles only). No workaround post. Next run: check other no-rules groups not posted in 7 days.
