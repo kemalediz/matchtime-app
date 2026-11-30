@@ -17,6 +17,7 @@
  * Deterministic: no model is called by anything here.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -250,7 +251,7 @@ test.describe("every transition that changes the Pi's sets changes the stamp", (
 test.describe("through the production writers", () => {
   test("approval with the hold, removal and re-add, GO, the billing pause and resume, an old-flow approval, a suspension (tsx)", async () => {
     test.setTimeout(180_000);
-    const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/club-set-version-writers-lib-tests.ts"], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/club-set-version-writers-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       timeout: 170_000,
@@ -265,7 +266,7 @@ test.describe("through the production writers", () => {
 test.describe("its cost", () => {
   test("one small query per poll: measured against Postgres (tsx)", async () => {
     test.setTimeout(120_000);
-    const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/club-set-version-lib-tests.ts"], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/club-set-version-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       timeout: 110_000,

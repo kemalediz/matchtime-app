@@ -22,6 +22,7 @@
  * only under MT_TEST_MODE=1). Nothing here calls a model.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -788,7 +789,7 @@ test("FLAG OFF: an approval that does not hold the club never produces a reminde
 
 test("the follow-ups against Postgres: once under concurrent runs, the cancel, the race with go-live, the whole link path (tsx)", async () => {
   test.setTimeout(240_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/setup-followups-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/setup-followups-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 230_000,

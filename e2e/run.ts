@@ -85,6 +85,8 @@ import {
 } from "./helpers/env";
 import { describePorts } from "./helpers/ports";
 import { schemaPushArgs } from "./helpers/schema-push";
+import { nodeTool } from "./helpers/node-cli";
+import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
 import {
   E2EPreflightError,
   acquireRunLock,
@@ -194,7 +196,11 @@ async function applySql(file: string): Promise<void> {
   }
 }
 
-function run(cmd: string, args: string[], env: Record<string, string>): Promise<number> {
+/** Runs what `npx <argv>` would, but with this Node and the tool's own
+ *  script (helpers/node-cli.ts): npx is a .cmd file on Windows, which spawn
+ *  cannot start without a shell. */
+function run(argv: string[], env: Record<string, string>): Promise<number> {
+  const { cmd, args } = nodeTool(argv[0], argv.slice(1));
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
       cwd: REPO_ROOT,
@@ -264,6 +270,9 @@ async function runSuite(): Promise<number> {
     password: E2E.DB_PASSWORD,
     port: E2E.DB_PORT,
     persistent: true,
+    // UTF-8 on Windows too, whose locale would otherwise give WIN1252
+    // (helpers/pg-cluster.ts). An empty list elsewhere: nothing changes.
+    initdbFlags: initdbFlagsFor(process.platform),
     // MT_PG_LOG=<file>, for investigating a lock problem only: the server's
     // own log is appended to that file, with every lock wait of a second or
     // more reported (`log_lock_waits`: who holds, who waits, on which row,
@@ -313,6 +322,15 @@ async function runSuite(): Promise<number> {
       await client.query(`CREATE DATABASE ${E2E.DB_NAME}`);
       console.log(`[e2e] created database ${E2E.DB_NAME}`);
     }
+    const encRes = await client.query(
+      `SELECT pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = $1`,
+      [E2E.DB_NAME],
+    );
+    const encProblem = clusterEncodingProblem(String(encRes.rows[0]?.enc ?? ""), E2E.DATA_DIR);
+    if (encProblem) {
+      await client.end();
+      throw new E2EPreflightError(encProblem);
+    }
     await client.end();
 
     const dbEnv = { DATABASE_URL: E2E_DB_URL, DIRECT_URL: E2E_DB_URL };
@@ -320,14 +338,14 @@ async function runSuite(): Promise<number> {
     // Prisma client (src/generated/prisma) — generate if missing.
     if (!existsSync(path.join(REPO_ROOT, "src", "generated", "prisma"))) {
       console.log("[e2e] generating Prisma client…");
-      const gen = await run("npx", ["prisma", "generate"], dbEnv);
+      const gen = await run(["prisma", "generate"], dbEnv);
       if (gen !== 0) return gen;
     }
 
     // --accept-data-loss, via schemaPushArgs, which refuses any URL that
     // is not this checkout's loopback test DB. See the header, step 2.
     console.log("[e2e] applying schema (prisma db push --accept-data-loss, local test DB only)…");
-    const push = await run("npx", schemaPushArgs(E2E_DB_URL), dbEnv);
+    const push = await run(schemaPushArgs(E2E_DB_URL), dbEnv);
     if (push !== 0) return push;
 
     // `db push` creates tables and columns; it never creates TRIGGERS.
@@ -389,7 +407,7 @@ async function runSuite(): Promise<number> {
     await applySql(path.join(REPO_ROOT, "prisma", "sql", "cloud-api-check.sql"));
 
     console.log("[e2e] seeding fixture world…");
-    const seedCode = await run("npx", ["tsx", "e2e/helpers/seed-cli.ts"], {
+    const seedCode = await run(["tsx", "e2e/helpers/seed-cli.ts"], {
       MT_E2E_DATABASE_URL: E2E_DB_URL,
     });
     if (seedCode !== 0) return seedCode;
@@ -415,7 +433,7 @@ async function runSuite(): Promise<number> {
     console.log("[e2e] running Playwright…");
     const pwArgs = ["playwright", "test", ...process.argv.slice(2)];
     try {
-      const code = await run("npx", pwArgs, { ...buildTestEnv(), MT_E2E: "1" });
+      const code = await run(pwArgs, { ...buildTestEnv(), MT_E2E: "1" });
       if (meter) assertMeterSawTraffic(meter, code);
       return code;
     } finally {

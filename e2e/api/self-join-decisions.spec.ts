@@ -16,6 +16,7 @@
  * Deterministic end to end: nothing here calls a model.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import { test, expect, resetDb } from "../fixtures";
 import { ORG_ID } from "../helpers/constants";
@@ -135,7 +136,7 @@ test.afterAll(() => {
 
 test("decideClub against Postgres: races, the CHECK constraint, Sutton FC untouchable (tsx)", async () => {
   test.setTimeout(120_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/club-decisions-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/club-decisions-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 110_000,

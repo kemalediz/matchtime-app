@@ -13,6 +13,7 @@
  *    and stays uncovered by design.)
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -83,8 +84,8 @@ test("attendance verdicts can never register players when attendance is OFF (sta
 test("paste → squad built: diff attribution, alias learning, dedup reuse vs ambiguous→new (tsx)", async () => {
   test.setTimeout(120_000);
   const { stdout, stderr } = await execFileAsync(
-    "npx",
-    ["tsx", "e2e/sim/squad-from-list-lib.ts"],
+    process.execPath,
+    [TSX_CLI, "e2e/sim/squad-from-list-lib.ts"],
     { cwd: REPO_ROOT, env: process.env, timeout: 110_000 },
   ).catch((err: Error & { stdout?: string; stderr?: string }) => {
     throw new Error(`squad-from-list lib-tests failed:\n${err.stdout ?? ""}\n${err.stderr ?? ""}`);

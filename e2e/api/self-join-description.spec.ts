@@ -22,6 +22,7 @@ import { addOwnerDecisionRead } from "../helpers/stub";
 import { testDb, type TestDb } from "../helpers/test-db";
 import type { APIRequestContext } from "@playwright/test";
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -257,7 +258,7 @@ test("rejected: the description is deleted with the chat", async ({ request, db 
 
 test("the shared module against Postgres: a late write never lands on a cleared request (tsx)", async () => {
   test.setTimeout(120_000);
-  const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/captured-chat-lib-tests.ts"], {
+  const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/captured-chat-lib-tests.ts"], {
     cwd: REPO_ROOT,
     env: process.env,
     timeout: 110_000,

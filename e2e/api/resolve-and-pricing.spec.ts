@@ -10,6 +10,7 @@
  *      (single oracle, hardcoded expected values).
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import { test, expect, resetDb } from "../fixtures";
 import { REPO_ROOT } from "../helpers/env";
@@ -28,8 +29,8 @@ test.beforeAll(async () => {
 test("findExistingOrgMember + squad-from-list semantics (tsx)", async () => {
   test.setTimeout(120_000);
   const { stdout, stderr } = await execFileAsync(
-    "npx",
-    ["tsx", "e2e/helpers/lib-tests.ts"],
+    process.execPath,
+    [TSX_CLI, "e2e/helpers/lib-tests.ts"],
     { cwd: REPO_ROOT, env: process.env, timeout: 110_000 },
   ).catch((err: Error & { stdout?: string; stderr?: string }) => {
     throw new Error(`lib-tests failed:\n${err.stdout ?? ""}\n${err.stderr ?? ""}`);

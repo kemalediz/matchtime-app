@@ -16,6 +16,7 @@
  * Deterministic end to end: no real model is called by anything here.
  */
 import { execFile } from "node:child_process";
+import { TSX_CLI } from "../helpers/node-cli";
 import { promisify } from "node:util";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, resetDb } from "../fixtures";
@@ -634,7 +635,7 @@ test.describe("GO that is refused", () => {
 
   test("removed-while-setting-up against a real Postgres: the setup DM in each state, the owner's Go live now, re-adds (tsx)", async () => {
     test.setTimeout(180_000);
-    const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/setup-removal-lib-tests.ts"], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/setup-removal-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       timeout: 170_000,
@@ -735,7 +736,7 @@ test.describe("two GOs at once", () => {
 
   test("goLiveClub against a real Postgres: the transaction, the race, every refusal (tsx)", async () => {
     test.setTimeout(180_000);
-    const { stdout, stderr } = await execFileAsync("npx", ["tsx", "e2e/helpers/go-live-lib-tests.ts"], {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [TSX_CLI, "e2e/helpers/go-live-lib-tests.ts"], {
       cwd: REPO_ROOT,
       env: process.env,
       timeout: 170_000,

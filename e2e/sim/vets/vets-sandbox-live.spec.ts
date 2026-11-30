@@ -20,6 +20,7 @@
  * off the run's metering proxy.
  */
 import { spawnSync } from "node:child_process";
+import { TSX_CLI } from "../../helpers/node-cli";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { formatInTimeZone } from "date-fns-tz";
@@ -345,7 +346,7 @@ scenario.describe("the Vets sandbox", () => {
     const outFile = path.join(dir, "pi-out.json");
     writeFileSync(inFile, JSON.stringify({ apiUrl: E2E_BASE_URL, apiKey: E2E.WHATSAPP_API_KEY, groupId: v.club.group.groupId, botPhone: "447700900999", first, during }));
     pool.note("the Pi: the tick flushes 3 INs; 22 messages arrive while it runs, a tag among them");
-    const run = spawnSync("npx", ["tsx", "e2e/sim/vets/pi-batcher-driver.ts", inFile, outFile], { cwd: REPO_ROOT, encoding: "utf8", timeout: 300_000 });
+    const run = spawnSync(process.execPath, [TSX_CLI, "e2e/sim/vets/pi-batcher-driver.ts", inFile, outFile], { cwd: REPO_ROOT, encoding: "utf8", timeout: 300_000 });
     console.log(`[vets D] driver exit ${run.status}\n${(run.stdout ?? "").split("\n").filter((l) => /\[smart\]/.test(l)).join("\n")}\n${(run.stderr ?? "").slice(-3000)}`);
     expect(run.status).toBe(0);
     const out = JSON.parse(readFileSync(outFile, "utf8")) as {

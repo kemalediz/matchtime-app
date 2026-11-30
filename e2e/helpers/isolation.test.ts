@@ -13,6 +13,7 @@
  * arrived. That is the defect, reproduced.
  */
 import { spawn } from "node:child_process";
+import { nodeTool } from "./node-cli";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -45,7 +46,8 @@ function runNode(
   opts: { cwd: string; env?: Record<string, string>; timeoutMs?: number },
 ): Promise<Ran> {
   return new Promise((resolve, reject) => {
-    const child = spawn("npx", args, {
+    const { cmd, args: argv } = nodeTool(args[0], args.slice(1));
+    const child = spawn(cmd, argv, {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env },
       stdio: ["ignore", "pipe", "pipe"],
