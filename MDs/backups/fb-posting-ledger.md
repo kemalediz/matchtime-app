@@ -908,3 +908,4 @@ Next: Thu 3 Dec Walton/Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham 
 - T244 (8 university and workplace outreach emails): PA updated them with my Tuesday-only texts (Friday MT Community dropped) and sent them at 15:50.
 
 Running count today: joined 6, requested 2, 13 posts (11 LIVE, 2 PENDING).
+- 16:55: Sutton News Group post EDITED to link matchtime.ai/play?src=sng&g=727b3d0d (new code `sng`, made on the admin page; /play treats sng like fb2 since 8d7cb232). The post's sign-ups from 1 Dec 16:55 count under sng. Jenny Sturgess quoted £30 a month (weekly adverts, standing order or bank transfer); a holding reply was sent, Kemal decides after the Tue 8 Dec numbers.
