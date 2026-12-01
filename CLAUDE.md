@@ -77,3 +77,10 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 **Use the pipeline, or make the step automatic** (e.g. redraw the team sheet after a change instead of waiting for "update the graphic").
 
 **Why:** people never type the phrase you expect; "Make teams" and "replace X with Y" were missed in FNF HQ (2026-10-16).
+
+## RULE: fix fast and properly; no full e2e during the day (Kemal, 1 Dec 2026 12:06, via CressoftPA)
+
+- Fix issues as soon as they come up, with the best implementation. Never a rushed or duplicate patch.
+- During the day run only unit tests and the tests your change affects. NEVER run full end-to-end (Playwright) suites during the day.
+- Full e2e runs only in quiet hours: after 19:00 or overnight.
+- Paid live-model checks still follow the cost and approval rules above.
