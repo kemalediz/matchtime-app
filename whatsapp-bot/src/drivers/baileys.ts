@@ -141,6 +141,8 @@
  */
 import { createRosterRefreshLimiter } from "../baileys/roster-refresh.js";
 import makeWASocket, {
+  DEFAULT_CONNECTION_CONFIG,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   // Aliased: the repo's eslint runs React's rules-of-hooks over everything
   // and reads any `useX()` as a hook. See `baileys/main.ts`.
@@ -244,6 +246,7 @@ import { decodePollMessage, describeVia, encodePollMessage, mapPollVote, pollUpd
 import { createPollArchive, type PollArchive } from "../baileys/poll-store.js";
 import { createDebouncedWriter, jsonFileIO, type DebouncedWriter } from "../baileys/json-file.js";
 import { resolveBaileysConfig } from "../baileys/config.js";
+import { resolveWaVersion, shouldReresolveOnClose, type WaVersion } from "../baileys/wa-version.js";
 import { createPostabilityTracker, type PostabilityTracker } from "../group-postability.js";
 import { makeBaileysLogger } from "../baileys/logging.js";
 import {
@@ -2373,11 +2376,23 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
   // Once per process, not per socket: see baileys/retry-cache.ts.
   const msgRetryCounterCache = createRetryCounterCache();
 
+  // The WhatsApp Web version we announce (baileys/wa-version.ts). Looked
+  // up before the first socket, kept across reconnects, and looked up
+  // again after a 405 close (WhatsApp refusing the announced version).
+  let waVersion: Promise<WaVersion> | null = null;
+
   const connection = createBaileysConnection<BaileysSocketLike>({
     makeSocket: async () => {
       prepared ??= prepare();
       const { state, saveCreds, keys } = await prepared;
+      waVersion ??= resolveWaVersion({
+        env: env.WA_WEB_VERSION,
+        fetchLatest: (opts) => fetchLatestWaWebVersion(opts),
+        defaultVersion: DEFAULT_CONNECTION_CONFIG.version,
+      }).then((r) => r.version);
+      const version = await waVersion;
       const sock = makeWASocket({
+        version,
         auth: { creds: state.creds, keys },
         logger,
         // Default TRUE: the phone would stop getting push notifications.
@@ -2400,6 +2415,13 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
     pairPhone: config.pairPhone,
     ledger: createSessionLedger(fileLedgerIO(join(config.authDir, LEDGER_FILE))),
     printQr: (qr) => qrcode.generate(qr, { small: true }),
+  });
+  connection.on("connection.update", (update) => {
+    if (update.connection !== "close") return;
+    const err = update.lastDisconnect?.error as { output?: { statusCode?: unknown } } | undefined;
+    const code = err?.output?.statusCode;
+    const status = typeof code === "number" ? code : undefined;
+    if (shouldReresolveOnClose(status)) waVersion = null;
   });
 
   driver = makeBaileysDriver({
