@@ -38,7 +38,7 @@ import { PoolFunnelBeacon } from "./funnel-beacon";
  * `g` changes only the metadata: the page, the beacon and the sign-up's
  * source code are exactly as without it.
  *
- * A Facebook or Nextdoor link (`?src=fb`, `fb1`, `fb2`, `nd`) names the
+ * A Facebook or Nextdoor link (`?src=fb`, `fb1`, `fb2`, `nd`, `sng`) names the
  * game its post sells at the top, while that game has a place, with the
  * club's first-game-free offer under it when the club has one
  * (`campaign-game-line.ts`). Not while sign-ups are paused: then the game
