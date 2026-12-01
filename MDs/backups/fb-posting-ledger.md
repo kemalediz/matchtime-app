@@ -874,3 +874,28 @@ RUNNING COUNT (today): joined 4, requested 4. Posts today: referral line in the 
 - Sign-ups: pool 13 (none 11, nd 1, fb2 1), newest 21 Nov; 0 since last report.
 - Comments: not swept tonight (quiet hours from 21:00). Admin chases: none; the pending posts are for the full 1 Dec game.
 - Running count today: 9 posts for Tue 8 Dec (6 LIVE, 3 PENDING). $0.
+## Tue 1 Dec morning: 7 overdue groups, Surbiton 1st-of-month, daily expansion (~10:45 to 12:45, CS2)
+- Prod read only: Sutton Tue 1 Dec 14/14 FULL; Tue 8 Dec (cmtbrqkyc0005009k0gn1opod) 0/14, no fee. Same Tue 8 Dec text as 30 Nov 17:07 (g=727b3d0d, no phone, no price). my_pending_content empty before each post.
+- Groups last posted 23 Nov (over 7 days):
+  - Sutton Connected (fb1): LIVE (Published 3 -> 4).
+  - Sutton and Surrey News and information (fb2): LIVE.
+  - Wallington UK - News, Events (fb1): LIVE.
+  - Sutton, Surrey - United Kingdom 6.9K (fb2): LIVE.
+  - Players & Friendlies South London-North Kent (fb2): LIVE.
+  - WHATS ON IN SUTTON (fb1): LIVE.
+  - The Wallington News (fb2): its 23 Nov post had been approved (Published 3). New post PENDING admin approval.
+- Surbiton Neighbourhood (934358036924889, business posts 1st of the month only): welcome and rules dialog closed, POSTED fb2, LIVE (Published 1).
+Searched: Worcester Park, Sutton parents, Croydon community, Merton community, Cheam community, Kingston upon Thames, Old Malden. Rules read before each join.
+JOINED or REQUESTED (8):
+- Worcester Park, Stoneleigh and Cheam Parents (621064771682583, private 4.6K): About "advertise local businesses"; rule no selling personal items. Q "will you be selling personal items or tickets?" answered "No. I organise a weekly local amateur game and run a free local player list."; rules agreed. REQUESTED.
+- Sutton Local Info & Discussion Group (groups/SUTTONBOROUGH, private 10.6K): advertising once a week, varied, Sutton borough residents; events welcome. Q connection to the borough answered "I live in Sutton. I organise a weekly local amateur game at Goals North Cheam and run a free local player list."; rules agreed. REQUESTED.
+- Croydon's Best Events (411432218887097, public 3.6K, no rules): JOINED. POSTED fb1, LIVE (Published 1).
+- Richmond and Kingston Upon Thames Community and Business Group (groups/RichmondAndKingston, public 10.6K, "Promote your services, business, events"): JOINED. POSTED fb2, LIVE (Published 1).
+- We love Royal Borough Kingston upon Thames (1660710857835152, public 928): business posts Mondays and Fridays only, keep local, label posts e.g. [Event]. JOINED. Post Fri 4 Dec.
+- Kingston Upon Thames (2268960680, public 12.1K, memories group, no rules, feed carries local business posts): JOINED. POSTED fb2, PENDING (new participant review).
+- New Malden - It takes a village (2655003214767480, public 650, no rules): JOINED. POSTED fb2, LIVE (Published 1).
+- Old Malden Residents Group (220360915032196, public 11.4K): local business ads first weekend of the month only; participation Q asks full postcode or why non-local. Answered "I'm not local to Old Malden. I live in Sutton, organise a weekly local amateur game at Goals North Cheam nearby, and run a free local player list." (no postcode); rules agreed. Participation PENDING. Post Sat 5 or Sun 6 Dec if approved.
+SKIPPED: Worcester Park RA (no advertising), worcester park (dead, 0 posts a month), CR2 Community (keep it local; consistent with earlier Croydon skips), Croydon Community Group (business posts need a TrustDan profile), Merton local events and services (charity-run services board), Merton Kingdom Community (13 members), Kingston Upon Thames Surrey UK 33K (Kingston businesses only), Kingston Tolworth Feltham Hounslow (MLM-run), Kingston-Upon-Thames Community (youth programme), buy/sell, jobs, mums groups.
+Other platforms: none today (Nextdoor on Wed 2 Dec evening).
+RUNNING COUNT (today): joined 6 (1 participation pending), requested 2. Posts today 12: LIVE 10 (6 overdue groups, Surbiton, Croydon's Best Events, Richmond and Kingston, New Malden village), PENDING 2 (The Wallington News, Kingston Upon Thames). $0.
+Next: Thu 3 Dec Walton/Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham News & Views (first Friday), Merton & Sutton window; Sat 5 Dec Old Malden (if approved).
