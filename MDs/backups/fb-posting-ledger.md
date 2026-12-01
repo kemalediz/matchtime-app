@@ -899,3 +899,12 @@ SKIPPED: Worcester Park RA (no advertising), worcester park (dead, 0 posts a mon
 Other platforms: none today (Nextdoor on Wed 2 Dec evening).
 RUNNING COUNT (today): joined 6 (1 participation pending), requested 2. Posts today 12: LIVE 10 (6 overdue groups, Surbiton, Croydon's Best Events, Richmond and Kingston, New Malden village), PENDING 2 (The Wallington News, Kingston Upon Thames). $0.
 Next: Thu 3 Dec Walton/Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham News & Views (first Friday), Merton & Sutton window; Sat 5 Dec Old Malden (if approved).
+
+## Tue 1 Dec afternoon: T203 Sutton News Group (Kemal approved paid adverts)
+
+- Sutton News Group (149669045751159): POSTED the free first post at 15:51 (LIVE, "Just now"). Text: Tue 8 Dec, 9:30pm, 7-a-side at Goals North Cheam (SM3 9BY), 14 places, all levels 18+, first game free, matchtime.ai/play?src=fb2&g=727b3d0d.
+- Messenger to Jenny Sturgess (admin) at 15:52: thanked her, said the first post is up, and asked the price and payment method for ongoing weekly adverts. No price agreed and nothing paid; Kemal pays.
+- The Messenger PIN prompt was dismissed with "Don't restore messages" (no PIN typed). Jason Freeman and Robert Stern chats: only my own 24 Nov messages, nothing new.
+- T244 (8 university and workplace outreach emails): PA updated them with my Tuesday-only texts (Friday MT Community dropped) and sent them at 15:50.
+
+Running count today: joined 6, requested 2, 13 posts (11 LIVE, 2 PENDING).
