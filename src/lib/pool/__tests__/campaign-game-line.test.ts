@@ -2,7 +2,8 @@
  * The /play game line for a Facebook link (2026-11-11): fb, fb1 and fb2
  * sell Sutton FC's Tuesday game, so /play names that game at the top, but
  * only while it is real: the club's next upcoming match, within 8 days,
- * with a place free. Nextdoor (nd) sells the same game (2026-11-13), and
+ * with a place free. Nextdoor (nd, 2026-11-13) and the Sutton News Group post (sng,
+ * 2026-12-01) sell the same game, and
  * Sutton FC's "First game free for new players" offer shows under the line,
  * only with it, and only for a club whose entry carries the offer.
  * Pure; no clock, no database, no model: $0.
@@ -29,11 +30,11 @@ function match(over: Partial<CampaignGameMatch> = {}): CampaignGameMatch {
 }
 
 describe("which codes sell a game", () => {
-  it("fb, fb1, fb2 and nd are Sutton FC's, in Sutton, with the first game free", () => {
-    for (const code of ["fb", "fb1", "fb2", "nd"]) expect(campaignGameClub(code)).toEqual({ orgId: SUTTON_FC, area: "Sutton", firstGameFree: true });
+  it("fb, fb1, fb2, nd and sng are Sutton FC's, in Sutton, with the first game free", () => {
+    for (const code of ["fb", "fb1", "fb2", "nd", "sng"]) expect(campaignGameClub(code)).toEqual({ orgId: SUTTON_FC, area: "Sutton", firstGameFree: true });
   });
   it("every other code, and no code, sells none", () => {
-    for (const code of ["fb3", "fb4", "os", "lf", "ND", "club-sutton-fc", "site-hero", "FB1", "", null]) expect(campaignGameClub(code)).toBeNull();
+    for (const code of ["fb3", "fb4", "os", "lf", "ND", "SNG", "sng2", "club-sutton-fc", "site-hero", "FB1", "", null]) expect(campaignGameClub(code)).toBeNull();
   });
 });
 
@@ -46,8 +47,8 @@ describe("the line", () => {
   it("Turkish: the same game in Turkish", () => {
     expect(campaignGameLine({ code: "fb", match: match(), now: NOW, lang: "tr" })).toBe("Sutton, Salı 7'ye 7 maçı: 17 Kasım Salı, 21:30, Goals North Cheam");
   });
-  it("the same line for fb, fb1, fb2 and nd", () => {
-    const lines = ["fb", "fb1", "fb2", "nd"].map((code) => campaignGameLine({ code, match: match(), now: NOW, lang: "en" }));
+  it("the same line for fb, fb1, fb2, nd and sng", () => {
+    const lines = ["fb", "fb1", "fb2", "nd", "sng"].map((code) => campaignGameLine({ code, match: match(), now: NOW, lang: "en" }));
     expect(new Set(lines).size).toBe(1);
     expect(lines[0]).not.toBeNull();
   });
@@ -115,8 +116,8 @@ describe("London time, across the clock change", () => {
 describe("Sutton FC's first game free, under the line", () => {
   const OFFER = "First game free for new players";
 
-  it("English: the approved words, with the line, for fb, fb1, fb2 and nd", () => {
-    for (const code of ["fb", "fb1", "fb2", "nd"]) {
+  it("English: the approved words, with the line, for fb, fb1, fb2, nd and sng", () => {
+    for (const code of ["fb", "fb1", "fb2", "nd", "sng"]) {
       expect(campaignGame({ code, match: match(), now: NOW, lang: "en" })).toEqual({
         line: "Tuesday 7-a-side in Sutton: Tue 17 Nov, 9:30pm, Goals North Cheam",
         offer: OFFER,
