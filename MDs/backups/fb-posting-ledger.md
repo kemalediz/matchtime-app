@@ -909,3 +909,10 @@ Next: Thu 3 Dec Walton/Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham 
 
 Running count today: joined 6, requested 2, 13 posts (11 LIVE, 2 PENDING).
 - 16:55: Sutton News Group post EDITED to link matchtime.ai/play?src=sng&g=727b3d0d (new code `sng`, made on the admin page; /play treats sng like fb2 since 8d7cb232). The post's sign-ups from 1 Dec 16:55 count under sng. Jenny Sturgess quoted £30 a month (weekly adverts, standing order or bank transfer); a holding reply was sent, Kemal decides after the Tue 8 Dec numbers.
+
+## Tue 1 Dec nightly missing-players job (~19:20 to 19:45, CS2)
+- Prod read only, next 8 days (real clubs): Sutton Tue 1 Dec 21:30 7-a-side Goals North Cheam 14/14 FULL, teams made, bench 0; FNF Fri 4 Dec 20:30 9-a-side 18/18 (never post); Vets Mon 7 Dec 20:15: December SquadMonth open, 14 regulars, 0 absent, 0 PAYG = 14/14 FULL, report only; Sutton Tue 8 Dec 21:30 0/14, 14 places, no fee. No Friday MT Community match.
+- Posts tonight: none. Every Facebook group whose rules allow a post was used today or within the last 7 days (13 posts today); Nextdoor is Wed 2 Dec evening.
+- Facebook notifications: no comments on our posts. Approvals: Sutton News Group (the src=sng edit, ~19:30) and The Wallington News (~11:30). Old Malden Residents Group participation APPROVED (~13:30): post Sat 5 or Sun 6 Dec (first weekend rule). Woodmansterne and Banstead Neighbourhood: can post (planned Wed 2 Dec).
+- Sign-ups since 30 Nov 19:45: 0. Pool 13 (none 11, nd 1, fb2 1). PoolCampaignVisit has no rows for 1 Dec (not checked why).
+- Admin chases: none due (pending posts are 1 day old).
