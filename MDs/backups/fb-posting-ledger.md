@@ -916,3 +916,24 @@ Running count today: joined 6, requested 2, 13 posts (11 LIVE, 2 PENDING).
 - Facebook notifications: no comments on our posts. Approvals: Sutton News Group (the src=sng edit, ~19:30) and The Wallington News (~11:30). Old Malden Residents Group participation APPROVED (~13:30): post Sat 5 or Sun 6 Dec (first weekend rule). Woodmansterne and Banstead Neighbourhood: can post (planned Wed 2 Dec).
 - Sign-ups since 30 Nov 19:45: 0. Pool 13 (none 11, nd 1, fb2 1). PoolCampaignVisit has no rows for 1 Dec (not checked why).
 - Admin chases: none due (pending posts are 1 day old).
+
+## Wed 2 Dec daily expansion (~10:50 to 12:15, CS2)
+Sutton Tue 8 Dec 21:30 0/14, no fee. Text as the 17:07 batch (first game free, g=727b3d0d), my_pending_content empty before each post, card "Tuesday 7-a-side in Sutton, Tue 8 Dec" checked in the composer.
+Wednesday-rule groups:
+- Woodmansterne and Banstead Neighbourhood (889896118136420, rule 8 Wednesday adverts): POSTED ~10:55 fb1, PENDING admin approval.
+- Hackbridge Neighbourhood Community Forum (773719706336942, rule 8 Wednesday): POSTED ~11:00 fb1, LIVE ("Just now", no approval toast).
+- Coulsdon Community Hub: designated Wednesday post still not found (feed by new posts, search "wednesday"). Nothing posted; stop looking for it.
+Newly approved: Epsom, Ewell and Surrounding Areas Community Hub (680573526176014, rule 4 local business promotion welcomed): POSTED ~11:45 fb1 ("friendly football near Ewell" headline), LIVE.
+Searched: North Cheam, Stoneleigh Ewell community, Tolworth community, Ewell community, casual football London, players wanted Surrey, 5 a side Croydon, Sutton Surrey events, Morden Merton community. Rules read before each join.
+JOINED or REQUESTED (7):
+- Ewell Village (711026678918119, private 6.7K, "a place to advertise/buy/sell/promote", no rules): membership PENDING.
+- Play Football UK (1574804360413273, public 142, player-finding, no rules): JOINED (welcome dialog closed with Continue). POSTED fb2 ("Sutton, South London" headline), APPROVED, LIVE.
+- Small Businesses in Sutton, Surrey & surrounding areas (262708800603736, private 2.1K, local businesses promote): membership PENDING.
+- Surrey Events (445049858857824, public 4K, no rules): JOINED. POSTED fb1, LIVE.
+- Surrey what's on and events (1468598673944533, public 5.8K, events in Surrey only): Q "confirm you will only post about EVENTS in Surrey" answered "Yes. I organise a weekly local amateur football game at Goals North Cheam (Sutton, Surrey) and will only post about that event."; rules agreed. Participation PENDING.
+- Merton - Events; Fetes, Fairs... (826213754156196, public 2.1K, events only, admin approves posts): JOINED. POSTED fb2, APPROVED, LIVE.
+- Love Local Events UK - Surrey (lovelocaleventsuksurrey, public 3.5K, events with value): Q answered "I am organising/promoting an event in the area"; participation PENDING.
+SKIPPED: Nonsuch, Ewell, Stoneleigh, Epsom & Cheam (paused by admin since 25 Oct), Stoneleigh Broadway KT17 (adverts only by Broadway businesses), Epsom and Ewell Community Hub 44K (business promotion via admins only), Ewell Village Community Events (no promotions, Ewell events only), South of the borough 3.5K (no selling), Epsom and Ewell Business (5 members), Goals 5 a side team (Dartford, dead), We love Surrey (no business adverts), What is on in Sutton, Carshalton, Wallington And Nearby (no self-promotion or links), Morden & Merton Venues & Events (48 members), #ShopLocal Merton & Wandsworth (shopping campaign), Footy Addicts groups (competitor).
+Other platforms: Nextdoor this evening (post leads with first game free, PA approved idea a) plus Event for Tue 8 Dec.
+RUNNING COUNT (today): joined 7 (4 pending membership or participation, 3 member). Posts today 6: LIVE 5 (Hackbridge, Epsom Ewell hub, Play Football UK, Surrey Events, Merton Events), PENDING 1 (Woodmansterne and Banstead). $0.
+Next: Thu 3 Dec Walton and Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham News & Views, Merton & Sutton window; Sat 5 Dec Old Malden. Post in Ewell Village, Small Businesses Sutton, Surrey what's on, Love Local Events Surrey once approved.
