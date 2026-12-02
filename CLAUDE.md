@@ -1,5 +1,7 @@
 @AGENTS.md
 
+Bus name: CS2/Pro - Matchtime
+
 ## Use subagents for long-running work — do simple things yourself (Kemal's rule, 2026-06-12; refined 2026-06-18)
 
 Use subagents (the Agent/Task tool) for **long-running or substantial work** — multi-step builds, deploys, broad/multi-file investigations, data migrations, anything that takes a while or burns a lot of context. Run those in the background where possible so the main thread stays free to talk with Kemal and dispatch more work.
