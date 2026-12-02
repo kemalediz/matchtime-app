@@ -938,16 +938,16 @@ Other platforms: Nextdoor this evening (post leads with first game free, PA appr
 RUNNING COUNT (today): joined 7 (4 pending membership or participation, 3 member). Posts today 6: LIVE 5 (Hackbridge, Epsom Ewell hub, Play Football UK, Surrey Events, Merton Events), PENDING 1 (Woodmansterne and Banstead). $0.
 Next: Thu 3 Dec Walton and Tadworth Discussion; Fri 4 Dec We love Kingston, Mitcham News & Views, Merton & Sutton window; Sat 5 Dec Old Malden. Post in Ewell Village, Small Businesses Sutton, Surrey what's on, Love Local Events Surrey once approved.
 
-## Wed 2 Dec nightly missing-players job (~19:20 to 19:50, CS2)
+## Wed 2 Dec nightly missing-players job (~19:18 to 19:30, CS2)
 - Prod read only, next 7 days (real clubs): FNF Fri 4 Dec 20:30 9-a-side 18/18 (never post); Vets Mon 7 Dec 20:15: December SquadMonth open, 14 regulars, 0 absent, 0 PAYG = 14/14 FULL, report only; Sutton Tue 8 Dec 21:30 9/14 confirmed, 5 places, bench 0, no fee. (BenchTest test org ignored.)
 - BotHealth heartbeat 19:16 UTC, fresh.
 - Facebook notifications: Woodmansterne and Banstead post APPROVED (~18:20); Merton Events post approved; Surrey what's on and Love Local Events Surrey participation approved; no comments on our posts.
 - POSTED (text now says "5 places open"):
-  - Surrey what's on and events (1468598673944533, "post events in Surrey, no selling"): fb1, ~19:30, shown "Just now", no approval toast.
-  - Love Local Events UK - Surrey: fb2, ~19:35. "Wonderland Sutton" autocomplete on line 1 caught and retyped before posting. After Post a participation review reopened: same answer (organising an event in the area), rules agreed, submitted; toast "You joined". Post PENDING admin approval.
-  - Nextdoor post (Anyone), ~19:40, LIVE "Just now", leads with first game free (PA idea a): "⚽ Your first game is free: friendly 7-a-side in Sutton / Tuesday 8 Dec, 9:30pm at Goals North Cheam (SM3 9BY). 5 places open. / All levels, 18 and over. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=nd&g=727b3d0d". Link card shown.
-  - Nextdoor Event (idea b), ~19:45, LIVE: "Friendly 7-a-side football in Sutton, first game free", Tue 8 Dec 21:30, location Goals Sutton (Nextdoor's own place record), tags Sports and Fitness, details as the post with src=nd.
+  - Surrey what's on and events (1468598673944533, "post events in Surrey, no selling"): fb1, ~19:22, shown "Just now", no approval toast.
+  - Love Local Events UK - Surrey: fb2, ~19:24. "Wonderland Sutton" autocomplete on line 1 caught and retyped before posting. After Post a participation review reopened: same answer (organising an event in the area), rules agreed, submitted; toast "You joined". Post PENDING admin approval.
+  - Nextdoor post (Anyone), ~19:26, LIVE "Just now", leads with first game free (PA idea a): "⚽ Your first game is free: friendly 7-a-side in Sutton / Tuesday 8 Dec, 9:30pm at Goals North Cheam (SM3 9BY). 5 places open. / All levels, 18 and over. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=nd&g=727b3d0d". Link card shown.
+  - Nextdoor Event (idea b), ~19:29, LIVE: "Friendly 7-a-side football in Sutton, first game free", Tue 8 Dec 21:30, location Goals Sutton (Nextdoor's own place record), tags Sports and Fitness, details as the post with src=nd.
 - Merton & Sutton window (Wed 5 to 7pm): missed, it was past 7pm. Next Fri 4 Dec.
 - Sign-ups since 1 Dec 19:45: 0 new PoolProfile rows. Pool 13.
 - Still pending membership: Ewell Village, Small Businesses in Sutton Surrey.
-RUNNING COUNT (today): posts 10: LIVE 8, PENDING 2 (Love Local Events Surrey, and Woodmansterne now approved so 1 earlier pending cleared). $0.
+RUNNING COUNT (today): posts 10: LIVE 9, PENDING 1 (Love Local Events Surrey; Woodmansterne now approved). $0.
