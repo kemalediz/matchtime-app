@@ -84,3 +84,10 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - During the day run only unit tests and the tests your change affects. NEVER run full end-to-end (Playwright) suites during the day.
 - Full e2e runs only in quiet hours: after 19:00 or overnight.
 - Paid live-model checks still follow the cost and approval rules above.
+
+## RULE: quiet hours 22:00 to 08:00 UK, every day (Kemal, 2 Dec 2026, via CressoftPA)
+
+- At 22:00 UK stop the bus waiter and any event watchers (by pid, own `--as` name only). Do not relaunch them before 08:00.
+- At 08:00 relaunch the bus waiter and catch up on everything that queued overnight.
+- Scheduled night jobs Kemal set up himself still run, and so does work Kemal started with this session. Nothing urgent waits overnight: messages queue on the bus until 08:00.
+- Why: to save tokens.
