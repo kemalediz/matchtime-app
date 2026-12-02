@@ -85,9 +85,9 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - Full e2e runs only in quiet hours: after 19:00 or overnight.
 - Paid live-model checks still follow the cost and approval rules above.
 
-## RULE: quiet hours 22:00 to 08:00 UK, every day (Kemal, 2 Dec 2026, via CressoftPA)
+## RULE: quiet hours 22:00 to 08:00 UK, every day (Kemal, 2 Dec 2026, via CressoftPA; changed 2 Dec 22:13)
 
-- At 22:00 UK stop the bus waiter and any event watchers (by pid, own `--as` name only). Do not relaunch them before 08:00.
-- At 08:00 relaunch the bus waiter and catch up on everything that queued overnight.
-- Scheduled night jobs Kemal set up himself still run, and so does work Kemal started with this session. Nothing urgent waits overnight: messages queue on the bus until 08:00.
-- Why: to save tokens.
+- Never stop the bus waiter, including 22:00 to 08:00. Kemal uses My PA at night, and work he starts must still get done.
+- PA requests that arrive overnight are handled straight away.
+- Quiet hours only mean: don't act on Slack or Gmail events overnight; log them for the morning.
+- Scheduled night jobs Kemal set up still run, and so does work already running.
