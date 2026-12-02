@@ -951,3 +951,6 @@ Next: Thu 3 Dec Walton and Tadworth Discussion; Fri 4 Dec We love Kingston, Mitc
 - Sign-ups since 1 Dec 19:45: 0 new PoolProfile rows. Pool 13.
 - Still pending membership: Ewell Village, Small Businesses in Sutton Surrey.
 RUNNING COUNT (today): posts 10: LIVE 9, PENDING 1 (Love Local Events Surrey; Woodmansterne now approved). $0.
+- 19:40 recheck (scheduled nightly job, 8-day window): no change. Sutton Tue 8 Dec 9/14 (5 places), Vets 14/14, FNF 18/18; test orgs (BenchTest, MT Test) ignored; no Friday MT Community match. Pool 13, 0 new in 24h.
+- CORRECTION: Surrey what's on and events post is PENDING, not live (my_posted_content shows Pending 1, Published 0; participant review still pending). Tonight: LIVE 2 (Nextdoor post, Nextdoor Event), PENDING 2 (Surrey what's on, Love Local Events Surrey). Today in total: LIVE 8, PENDING 2.
+- Href read-back: Facebook pending posts render no anchors; text verified in the composer before posting (fb1 and fb2, &g=727b3d0d). Nextdoor posts dropped out of the top of the feed; not read back, src=nd verified in the composer.
