@@ -982,3 +982,9 @@ SKIPPED: Forestdale/Selsdon/Sanderstead/Warlingham News (no promotions), Thornto
 Other platforms: Nextdoor next on Sun 6 Dec (Event plus one post, PA 3 Dec). No new free noticeboards found.
 RUNNING COUNT (today): joined 7 (1 participation pending, 1 member who cannot post). Posts today 5: LIVE 2 (Ewell Village, Walton and Tadworth), PENDING 3 (Selsdon hub, Surrey Business Network, We Love Leatherhead). $0.
 Next: Fri 4 Dec We love Kingston, Mitcham News & Views, Merton & Sutton 5 to 7pm; Sat 5 Dec Old Malden; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD; Warlingham Caterham group once approved.
+
+## Thu 3 Dec nightly missing-players job (~19:40, CS2)
+- Prod read only, next 8 days (real clubs): FNF Fri 4 Dec 20:30 9-a-side Harris Merton 18/18, bench 1 (never post); Vets Mon 7 Dec 20:15 7-a-side Oaks Park High School: December SquadMonth open, 14 regulars, 0 absent, 0 PAYG = 14/14 FULL, report only; Sutton Tue 8 Dec 21:30 7-a-side Goals North Cheam 9/14, 5 places, bench 0, no fee. No Friday MT Community match. Test orgs ignored.
+- Posts tonight: none. Every group whose rules allow a Thursday post was used in the last 7 days (Mon 30 Nov batch, Tue to Thu this week); Nextdoor is Wed and Sun only.
+- Sign-ups since 3 Dec 09:00 UTC: 0. Pool 13.
+- Facebook notifications, comments and admin chases: NOT checked. Two Chrome browsers are connected and none is selected for this session, so the extension needs Kemal to pick one. Pending since 30 Nov (The Wallington News, Kingston Upon Thames) become chase-eligible once that is sorted.
