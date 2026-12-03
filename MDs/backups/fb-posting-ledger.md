@@ -954,3 +954,14 @@ RUNNING COUNT (today): posts 10: LIVE 9, PENDING 1 (Love Local Events Surrey; Wo
 - 19:40 recheck (scheduled nightly job, 8-day window): no change. Sutton Tue 8 Dec 9/14 (5 places), Vets 14/14, FNF 18/18; test orgs (BenchTest, MT Test) ignored; no Friday MT Community match. Pool 13, 0 new in 24h.
 - CORRECTION: Surrey what's on and events post is PENDING, not live (my_posted_content shows Pending 1, Published 0; participant review still pending). Tonight: LIVE 2 (Nextdoor post, Nextdoor Event), PENDING 2 (Surrey what's on, Love Local Events Surrey). Today in total: LIVE 8, PENDING 2.
 - Href read-back: Facebook pending posts render no anchors; text verified in the composer before posting (fb1 and fb2, &g=727b3d0d). Nextdoor posts dropped out of the top of the feed; not read back, src=nd verified in the composer.
+
+## Thu 3 Dec morning catch-up and posts (~09:10 to 09:50, CS2)
+- Prod read only: Sutton Tue 8 Dec 21:30 9/14 (5 places, bench 0); Vets Mon 7 Dec December squad 14 regulars, 0 absent = 14/14; FNF Fri 4 Dec 18/18. Pool 13 active, 0 new in 24h (web 7, profile 4, nd 1, fb2 1; newest 21 Nov).
+- Facebook: Love Local Events UK Surrey post now PUBLISHED. Surrey what's on and events still PENDING (participant review). Ewell Village membership APPROVED overnight. Small Businesses in Sutton Surrey: request still pending. Vanguard Sporting tagged Kemal in a photo in Play Football UK (not opened).
+- POSTED, both LIVE (my_posted_content Published), fb1, first game free, Tue 8 Dec 5 places, link card checked in the composer:
+  - Ewell Village (711026678918119), ~09:35.
+  - Walton On The Hill and Tadworth Discussion (861806336403073, Thursday free business promotion, About re-read), ~09:40.
+- Nextdoor insights: 2 Dec post 443 views, 2 Dec Event post 436, 29 Nov post 969 total. No comments or reactions.
+- Nextdoor strips "src=" from links in posts (verified twice by editing the 29 Nov post: typed src=nd, saved as bare nd). /play already reads a bare ?nd as src=nd (page-source.test.ts), so attribution works. 29 Nov post edited (PA approved): "14 places" to "5 places", link now ?g=727b3d0d&nd.
+- PA (3 Dec): from now on lead with the match as a Nextdoor Event plus one post.
+RUNNING COUNT (today): posts 2, LIVE 2. $0.
