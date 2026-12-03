@@ -965,3 +965,20 @@ RUNNING COUNT (today): posts 10: LIVE 9, PENDING 1 (Love Local Events Surrey; Wo
 - Nextdoor strips "src=" from links in posts (verified twice by editing the 29 Nov post: typed src=nd, saved as bare nd). /play already reads a bare ?nd as src=nd (page-source.test.ts), so attribution works. 29 Nov post edited (PA approved): "14 places" to "5 places", link now ?g=727b3d0d&nd.
 - PA (3 Dec): from now on lead with the match as a Nextdoor Event plus one post.
 RUNNING COUNT (today): posts 2, LIVE 2. $0.
+
+## Thu 3 Dec daily expansion (~10:45 to 11:45, CS2)
+Sutton Tue 8 Dec 21:30, 5 places, no fee. Same text as the morning (first game free, g=727b3d0d), link card checked in each composer.
+Searched: Sanderstead/Selsdon, Thornton Heath/Norbury, Leatherhead/Ashtead, Streatham, Caterham/Whyteleafe/Kenley, Kingston/Surbiton what's on. About and rules read before each join.
+JOINED or REQUESTED (7):
+- Selsdon and forestdale information hub (2201739413394060, public 2.6K, "used to advertise events in the community", no rules): JOINED. POSTED fb2 ~10:55, PENDING admin approval (one missing line break fixed in the composer before posting).
+- Riddlesdown Community (3074351726213935, public 4.1K, rule 4: business promotions Monday only, one post): JOINED. Post due Mon 7 Dec.
+- Surrey Business Network (selsdon, sanderstead, croydon, purley, kenley) (282855765163567, public 5.8K, no rules): JOINED. POSTED fb1 ~11:05, PENDING.
+- I LIVE IN LEATHERHEAD (337171911238250, public 23.1K, "Business posts Mondays only"): JOINED. Post due Mon 7 Dec.
+- We Love Leatherhead (801312133913736, public 11.6K, "people who live in, are moving to or are interested in Leatherhead", no rules shown): JOINED. POSTED fb1 ~11:15, PENDING.
+- Warlingham, Caterham, Sanderstead Whyteleafe and Woldingham (surreysquailtybusinesses, public 35.6K, "ALL business, advertise EVERY DAY"): JOINED. Participation questions answered honestly ("Not quite, I'm in Sutton, a few miles away." / "I organise a weekly local amateur game and run a free local player list."), rules agreed. Participation PENDING; post once approved.
+- The NEW Kingston Neighbourhood (2788449964804683, public 15.1K, adverts permitted): JOINED as member, but participation asks for a postcode, so left unanswered (Not Now). Cannot post there.
+WITHDRAWN: Sanderstead Community Board (448223242184861): join question asks for postcode digits; request cancelled.
+SKIPPED: Forestdale/Selsdon/Sanderstead/Warlingham News (no promotions), Thornton heath and surrounding area (no promotions), Thornton Heath Local (CR7 only, proof of address), Ashtead Advertising UK (businesses serving Ashtead), Local To Leatherhead & Fetcham (residents), Streatham Community Page (links must relate to Streatham), West Norwood And Streatham (buying and selling), Streatham (dead), Kenley (adverts local to Kenley only), Whyteleafe and Kenley Community Page (services within a few miles of Whyteleafe), Kingston and Surrounding Area News & Events (Kingston, Ontario; no promotions), What's On Teddington (music events only).
+Other platforms: Nextdoor next on Sun 6 Dec (Event plus one post, PA 3 Dec). No new free noticeboards found.
+RUNNING COUNT (today): joined 7 (1 participation pending, 1 member who cannot post). Posts today 5: LIVE 2 (Ewell Village, Walton and Tadworth), PENDING 3 (Selsdon hub, Surrey Business Network, We Love Leatherhead). $0.
+Next: Fri 4 Dec We love Kingston, Mitcham News & Views, Merton & Sutton 5 to 7pm; Sat 5 Dec Old Malden; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD; Warlingham Caterham group once approved.
