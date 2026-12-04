@@ -7,18 +7,23 @@
  * server. Deciding the server from the argument's spelling put such a run
  * on the production server; it is decided from the resolved files now.
  */
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  PLAYWRIGHT_VALUE_FLAGS,
   allSpecFiles,
+  forwardedFlagsProblem,
   exactSpecFilter,
   folderFilter,
   partPlaywrightArgs,
   planFullSuite,
   resolveBatchPaths,
+  resolveFilters,
   selectSpecs,
   splitPlaywrightArgs,
   unbatchedWebRefusal,
+  withPartOutputDir,
 } from "./selection";
 import { needsDevServer, serverModeForRun } from "./server-mode";
 
@@ -166,5 +171,105 @@ describe("resolveBatchPaths", () => {
 
   it("refuses a path that selects nothing", () => {
     expect(() => resolveBatchPaths(E2E_ROOT, ["web/no-such-thing"])).toThrow(/no spec/);
+  });
+});
+
+describe("splitPlaywrightArgs knows every Playwright 1.60 flag that takes a value", () => {
+  it("-u changed keeps its value: 'changed' is not a spec filter (all 405 specs once ran on one dev server)", () => {
+    expect(splitPlaywrightArgs(["-u", "changed", "web/pay.spec.ts"])).toEqual({ filters: ["web/pay.spec.ts"], flags: ["-u", "changed"] });
+    expect(splitPlaywrightArgs(["--update-snapshots", "all"]).filters).toEqual([]);
+  });
+
+  it("an optional value is taken only when it is one of the flag's choices", () => {
+    expect(splitPlaywrightArgs(["-u", "web/pay.spec.ts"])).toEqual({ filters: ["web/pay.spec.ts"], flags: ["-u"] });
+    expect(splitPlaywrightArgs(["--debug", "cli", "web/a"]).filters).toEqual(["web/a"]);
+    expect(splitPlaywrightArgs(["--debug", "web/a"]).filters).toEqual(["web/a"]);
+  });
+
+  it("--only-changed takes any ref that is not a flag", () => {
+    expect(splitPlaywrightArgs(["--only-changed", "main", "web/a"])).toEqual({ filters: ["web/a"], flags: ["--only-changed", "main"] });
+    expect(splitPlaywrightArgs(["--only-changed", "--headed"]).flags).toEqual(["--only-changed", "--headed"]);
+  });
+
+  it("the value flags that a filter could hide behind", () => {
+    for (const f of ["--output", "--shard", "--test-list", "--test-list-invert", "--ui-host", "--ui-port", "--update-source-method", "--run-agents", "--max-failures", "--global-timeout"]) {
+      expect(splitPlaywrightArgs([f, "x", "web/a"]).filters, f).toEqual(["web/a"]);
+    }
+  });
+
+  it("--project is variadic, as in Playwright: it takes every word up to the next flag", () => {
+    expect(splitPlaywrightArgs(["--project", "a", "b", "--headed", "web/a"])).toEqual({ filters: ["web/a"], flags: ["--project", "a", "b", "--headed"] });
+  });
+
+  it("everything after -- is a filter, as Playwright reads it", () => {
+    expect(splitPlaywrightArgs(["--headed", "--", "web/a", "-weird"])).toEqual({ filters: ["web/a", "-weird"], flags: ["--headed"] });
+  });
+
+  it("the table matches the options Playwright's own CLI declares (node_modules/playwright/lib/program.js)", () => {
+    const src = readFileSync(path.join(process.cwd(), "node_modules", "playwright", "lib", "program.js"), "utf8");
+    const block = src.slice(src.indexOf("const testOptions = ["), src.indexOf("];", src.indexOf("const testOptions = [")));
+    const declared = new Map<string, string>();
+    for (const m of block.matchAll(/\["((?:-\w, )?--?[\w-]+)(?: ([<[][^\]>]+[\]>]))?"/g)) {
+      const kind = !m[2] ? "none" : m[2].endsWith("...>") ? "variadic" : m[2].startsWith("<") ? "required" : "optional";
+      for (const name of m[1].split(", ")) declared.set(name, kind);
+    }
+    expect(declared.size).toBeGreaterThan(30);
+    for (const [name, kind] of declared) {
+      expect(PLAYWRIGHT_VALUE_FLAGS.get(name)?.kind ?? "none", name).toBe(kind);
+    }
+    for (const name of PLAYWRIGHT_VALUE_FLAGS.keys()) expect(declared.has(name), name).toBe(true);
+  });
+});
+
+describe("resolveFilters: a filter that selects nothing is refused", () => {
+  const all = allSpecFiles(E2E_ROOT);
+
+  it("returns the files the filters select", () => {
+    expect(resolveFilters(E2E_ROOT, all, ["web/pool-offer.spec.ts"])).toEqual(["web/pool-offer.spec.ts"]);
+  });
+
+  it("names every filter that matches no spec file", () => {
+    const run = () => resolveFilters(E2E_ROOT, all, ["web/pool-offer.spec.ts", "no-such-spec-zzz", "nor-this-zzz"]);
+    expect(run).toThrow(/"no-such-spec-zzz", "nor-this-zzz" match no spec file/);
+  });
+});
+
+describe("forwardedFlagsProblem", () => {
+  it("refuses --last-failed in batch or full-suite mode (each part has its own output folder)", () => {
+    expect(forwardedFlagsProblem(["--last-failed"], "batch")).toMatch(/--last-failed/);
+    expect(forwardedFlagsProblem(["--headed", "--last-failed"], "full")).toMatch(/--last-failed/);
+  });
+
+  it("refuses a filter after -- in batch mode: it would add specs to every batch", () => {
+    expect(forwardedFlagsProblem(["--grep", "pay", "web/other"], "batch")).toMatch(/web\/other/);
+    expect(forwardedFlagsProblem(["-u", "changed"], "batch")).toBeNull();
+  });
+
+  it("lets ordinary flags through", () => {
+    expect(forwardedFlagsProblem(["--grep", "pay", "--headed", "-j", "1"], "batch")).toBeNull();
+    expect(forwardedFlagsProblem(["--headed"], "full")).toBeNull();
+  });
+});
+
+describe("withPartOutputDir: each part its own output folder", () => {
+  it("adds --output under .e2e/test-results named after the part", () => {
+    expect(withPartOutputDir(["--grep", "pay"], "web batch 3/12")).toEqual(["--grep", "pay", "--output", ".e2e/test-results/web-batch-3-of-12"]);
+  });
+
+  it("puts the part's folder under the --output the caller gave, in either spelling, and drops the original", () => {
+    expect(withPartOutputDir(["--output", "out", "--headed"], "api/")).toEqual(["--headed", "--output", "out/api"]);
+    expect(withPartOutputDir(["--output=out/x"], "batch 1/2")).toEqual(["--output", "out/x/batch-1-of-2"]);
+  });
+
+  it("gives two parts two folders", () => {
+    const a = withPartOutputDir([], "web batch 1/2");
+    const b = withPartOutputDir([], "web batch 2/2");
+    expect(a.at(-1)).not.toBe(b.at(-1));
+  });
+});
+
+describe("resolveBatchPaths names files as they are on disk", () => {
+  it("a differently-cased path resolves to the real spec name", () => {
+    expect(resolveBatchPaths(E2E_ROOT, ["WEB/Pool-Offer.spec.ts"])).toEqual(["web/pool-offer.spec.ts"]);
   });
 });

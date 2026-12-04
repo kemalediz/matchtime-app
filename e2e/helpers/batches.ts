@@ -157,3 +157,37 @@ export function memoryVerdict(freeBytes: number, floorBytes: number): { ok: true
       `  Free some memory and resume with --start <batch>, or set ${MIN_FREE_GB_ENV} to change the floor.`,
   };
 }
+
+export type PartStatus = "passed" | "failed" | "stopped" | "errored" | "not run";
+
+export interface PartOutcome {
+  label: string;
+  status: PartStatus;
+  /** Playwright's exit code, for a failed part. */
+  code?: number;
+  /** Why a part stopped or errored, one line. */
+  detail?: string;
+}
+
+const STATUS_TEXT: Record<PartStatus, (o: PartOutcome) => string> = {
+  passed: () => "passed",
+  failed: (o) => `FAILED (exit ${o.code ?? 1})`,
+  stopped: () => "STOPPED",
+  errored: () => "ERRORED",
+  "not run": () => "not run",
+};
+
+/**
+ * The end-of-run summary of a batched or full-suite run: every part, the
+ * ones a memory stop or an error never reached included, so a run that
+ * stopped halfway still says what passed, what failed and where to resume.
+ */
+export function formatRunSummary(title: string, outcomes: PartOutcome[], hint?: string): string {
+  const texts = outcomes.map((o) => STATUS_TEXT[o.status](o));
+  const width = Math.max(0, ...texts.map((t) => t.length));
+  const lines = outcomes.map((o, i) => `  ${texts[i].padEnd(width)}  ${o.label}${o.detail ? `  (${o.detail})` : ""}`);
+  const count = (s: PartStatus) => outcomes.filter((o) => o.status === s).length;
+  const rest = (["failed", "stopped", "errored", "not run"] as const).filter((s) => count(s) > 0).map((s) => `${count(s)} ${s}`);
+  const tally = `${count("passed")}/${outcomes.length} passed${rest.length ? `, ${rest.join(", ")}` : ""}.`;
+  return [`[e2e] ${title} summary:`, ...lines, `[e2e] ${title}: ${tally}${hint ? ` ${hint}` : ""}`].join("\n");
+}

@@ -19,38 +19,74 @@ export { exactSpecFilter };
 /** playwright.config.ts's testMatch. */
 const TEST_MATCH = /(api|web|sim|rehearsal)\/.*\.spec\.ts/;
 
-/** Playwright flags that take a separate value (`--grep pay`, `-j 1`). */
-const VALUE_FLAGS = new Set([
-  "--grep",
-  "-g",
-  "--grep-invert",
-  "--project",
-  "--reporter",
-  "--workers",
-  "-j",
-  "--timeout",
-  "--retries",
-  "--repeat-each",
-  "--max-failures",
-  "--output",
-  "--config",
-  "-c",
-  "--shard",
-  "--global-timeout",
-  "--trace",
-  "--tsconfig",
-  "--browser",
+type FlagValue = { kind: "required" | "optional" | "variadic"; choices?: readonly string[] };
+
+/**
+ * Every `playwright test` option that takes a value, as Playwright 1.60
+ * declares them (node_modules/playwright/lib/program.js, testOptions;
+ * selection.test.ts fails if the two drift apart). A value flag missing
+ * here once let `-u changed` read "changed" as a spec filter. Commander's
+ * rules: a required value is the next word; an optional one is the next
+ * word unless it starts with "-" (for a flag with choices, only when it is
+ * one of them; any other word is then the filter it looks like); a
+ * variadic one is every word up to the next flag.
+ */
+export const PLAYWRIGHT_VALUE_FLAGS: ReadonlyMap<string, FlagValue> = new Map<string, FlagValue>([
+  ["--browser", { kind: "required" }],
+  ["-c", { kind: "required" }],
+  ["--config", { kind: "required" }],
+  ["--debug", { kind: "optional", choices: ["inspector", "cli"] }],
+  ["--global-timeout", { kind: "required" }],
+  ["-g", { kind: "required" }],
+  ["--grep", { kind: "required" }],
+  ["--grep-invert", { kind: "required" }],
+  ["--max-failures", { kind: "required" }],
+  ["--output", { kind: "required" }],
+  ["--only-changed", { kind: "optional" }],
+  ["--project", { kind: "variadic" }],
+  ["--repeat-each", { kind: "required" }],
+  ["--reporter", { kind: "required" }],
+  ["--retries", { kind: "required" }],
+  ["--run-agents", { kind: "required" }],
+  ["--shard", { kind: "required" }],
+  ["--test-list", { kind: "required" }],
+  ["--test-list-invert", { kind: "required" }],
+  ["--timeout", { kind: "required" }],
+  ["--trace", { kind: "required" }],
+  ["--tsconfig", { kind: "required" }],
+  ["--ui-host", { kind: "required" }],
+  ["--ui-port", { kind: "required" }],
+  ["-u", { kind: "optional", choices: ["all", "changed", "missing", "none"] }],
+  ["--update-snapshots", { kind: "optional", choices: ["all", "changed", "missing", "none"] }],
+  ["--update-source-method", { kind: "required" }],
+  ["-j", { kind: "required" }],
+  ["--workers", { kind: "required" }],
 ]);
 
+/** Positional words are spec filters; everything after `--` is a filter too. */
 export function splitPlaywrightArgs(argv: string[]): { filters: string[]; flags: string[] } {
   const filters: string[] = [];
   const flags: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!a.startsWith("-")) filters.push(a);
-    else {
-      flags.push(a);
-      if (VALUE_FLAGS.has(a) && i + 1 < argv.length) flags.push(argv[++i]);
+    if (a === "--") {
+      filters.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!a.startsWith("-")) {
+      filters.push(a);
+      continue;
+    }
+    flags.push(a);
+    const spec = PLAYWRIGHT_VALUE_FLAGS.get(a);
+    if (!spec) continue;
+    const next = argv[i + 1];
+    if (spec.kind === "required") {
+      if (next !== undefined) flags.push(argv[++i]);
+    } else if (spec.kind === "optional") {
+      if (next !== undefined && !next.startsWith("-") && (!spec.choices || spec.choices.includes(next))) flags.push(argv[++i]);
+    } else {
+      while (argv[i + 1] !== undefined && !argv[i + 1].startsWith("-")) flags.push(argv[++i]);
     }
   }
   return { filters, flags };
@@ -77,6 +113,75 @@ export function selectSpecs(e2eRoot: string, specs: string[], filters: string[])
     const abs = path.join(e2eRoot, ...rel.split("/"));
     return filters.some((f) => playwrightMatches(f, abs));
   });
+}
+
+/**
+ * The specs the filters select, refusing any filter that selects none: a
+ * word that is really a flag's value (`-u changed`), or a typo, must stop
+ * the run, never quietly widen or empty it.
+ */
+export function resolveFilters(e2eRoot: string, specs: string[], filters: string[]): string[] {
+  const dead = filters.filter((f) => selectSpecs(e2eRoot, specs, [f]).length === 0);
+  if (dead.length) {
+    throw new Error(
+      `e2e: REFUSING: ${dead.map((f) => `"${f}"`).join(", ")} ${dead.length === 1 ? "matches" : "match"} no spec file.\n` +
+        `  Each word that is not a flag is read as a spec filter. If it is a flag's value, put it straight after ` +
+        `that flag (\`-u changed\`, \`--grep pay\`), or use the --flag=value form.`,
+    );
+  }
+  return selectSpecs(e2eRoot, specs, filters);
+}
+
+/**
+ * The flags a batched or full-suite run forwards to every part, checked:
+ *   - `--last-failed` reads the last run's record from ONE output folder,
+ *     and every part has its own, so it would re-run the wrong thing;
+ *   - in batch mode a word after `--` is a filter Playwright adds to every
+ *     batch's exact file list, which puts other specs on that batch's server.
+ */
+export function forwardedFlagsProblem(flags: string[], mode: "batch" | "full"): string | null {
+  const { filters, flags: own } = splitPlaywrightArgs(flags);
+  if (own.includes("--last-failed")) {
+    return (
+      `e2e: REFUSING --last-failed in ${mode === "batch" ? "a batched" : "the full-suite"} run: each part has its own ` +
+      `output folder, so there is no single last run to read.\n  Re-run the failed part instead (the summary names it), ` +
+      `or run --last-failed on a filtered run: \`npm run test:e2e -- web/pay.spec.ts --last-failed\`.`
+    );
+  }
+  if (mode === "batch" && filters.length) {
+    return (
+      `e2e: REFUSING ${filters.map((f) => `"${f}"`).join(", ")} after -- in a batched run: Playwright would add ` +
+      `${filters.length === 1 ? "that filter" : "those filters"} to every batch. Name spec paths before --: ` +
+      `\`tsx e2e/run.ts --batch web/play api -- --grep pay\`.`
+    );
+  }
+  return null;
+}
+
+/** Where a batched or full-suite run's parts write, unless --output says. */
+export const PART_OUTPUT_BASE = ".e2e/test-results";
+
+/** A folder name from a part's label: `web batch 3/12` → `web-batch-3-of-12`. */
+const partSlug = (label: string) =>
+  label
+    .replace(/\//g, " of ")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-of$/, "");
+
+/** A part's flags with its own output folder: `<--output or .e2e/test-results>/<part>`,
+ *  so one part's artifacts and last-run record never overwrite another's. */
+export function withPartOutputDir(flags: string[], label: string): string[] {
+  let base = PART_OUTPUT_BASE;
+  const out: string[] = [];
+  for (let i = 0; i < flags.length; i++) {
+    const a = flags[i];
+    if (a === "--output" && i + 1 < flags.length) base = flags[++i];
+    else if (a.startsWith("--output=")) base = a.slice("--output=".length);
+    else out.push(a);
+  }
+  return [...out, "--output", `${base.replace(/[\\/]+$/, "")}/${partSlug(label)}`];
 }
 
 /**
@@ -143,14 +248,17 @@ export function partPlaywrightArgs(part: SuitePart, flags: string[]): string[] {
 }
 
 /** `--batch` paths: a folder or spec file that exists is listed; anything
- *  else is a Playwright-style filter over every spec. */
+ *  else is a Playwright-style filter over every spec. Files come back named
+ *  as they are on disk, however the path was typed (Windows paths ignore
+ *  case, and the server choice and batch folders compare names). */
 export function resolveBatchPaths(e2eRoot: string, paths: string[]): string[] {
   const out = new Set<string>();
-  let all: string[] | null = null;
+  const all = allSpecFiles(e2eRoot);
+  const real = new Map(all.map((f) => [f.toLowerCase(), f] as const));
   for (const p of paths) {
     const hits = existsSync(path.join(e2eRoot, p))
-      ? listSpecFiles(e2eRoot, [p])
-      : selectSpecs(e2eRoot, (all ??= allSpecFiles(e2eRoot)), [p]);
+      ? listSpecFiles(e2eRoot, [p]).map((f) => real.get(f.toLowerCase()) ?? f)
+      : selectSpecs(e2eRoot, all, [p]);
     if (hits.length === 0) throw new Error(`e2e: --batch ${p} selects no spec file`);
     for (const h of hits) out.add(h);
   }

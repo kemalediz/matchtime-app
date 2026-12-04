@@ -117,9 +117,11 @@ import {
 } from "./helpers/server-mode";
 import {
   DEFAULT_BATCH_SIZE,
+  type PartOutcome,
   UNBATCHED_ENV,
   batchPlaywrightArgs,
   fmtGb,
+  formatRunSummary,
   memoryVerdict,
   minFreeBytes,
   parseBatchArgs,
@@ -128,12 +130,14 @@ import {
 import {
   type SuitePart,
   allSpecFiles,
+  forwardedFlagsProblem,
   partPlaywrightArgs,
   planFullSuite,
   resolveBatchPaths,
-  selectSpecs,
+  resolveFilters,
   splitPlaywrightArgs,
   unbatchedWebRefusal,
+  withPartOutputDir,
 } from "./helpers/selection";
 import {
   type PostmasterRecord,
@@ -578,13 +582,15 @@ async function main(): Promise<number> {
   // An unbatched run's selection, RESOLVED to the spec files Playwright
   // will run (helpers/selection.ts): `web/play` also selects play-signup,
   // which needs the dev server, so the argument's spelling decides nothing.
-  const { filters } = splitPlaywrightArgs(argv);
+  // A filter that selects no spec file is refused: it is a typo, or a flag's
+  // value read as a filter (`-u changed` once ran all 405 specs on one server).
+  const { filters, flags } = splitPlaywrightArgs(argv);
   let resolved: string[] = [];
   try {
     explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
     MIN_FREE = minFreeBytes();
     if (!batchMode) {
-      resolved = filters.length ? selectSpecs(e2eRoot, allSpecFiles(e2eRoot), filters) : [];
+      resolved = filters.length ? resolveFilters(e2eRoot, allSpecFiles(e2eRoot), filters) : [];
       singleMode = serverModeForRun({ files: resolved });
     }
   } catch (err) {
@@ -605,6 +611,8 @@ async function main(): Promise<number> {
     } catch (err) {
       throw new E2EPreflightError((err as Error).message);
     }
+    const flagProblem = forwardedFlagsProblem(batchArgs.passthrough, "batch");
+    if (flagProblem) throw new E2EPreflightError(flagProblem);
     try {
       batches = planBatches(resolveBatchPaths(e2eRoot, batchArgs.dirs), batchArgs.size, needsDevServer);
     } catch (err) {
@@ -631,6 +639,10 @@ async function main(): Promise<number> {
     !batchMode && filters.length === 0 && !argv.includes("--list") && !argv.includes("--ui")
       ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer)
       : null;
+  if (fullSuite) {
+    const flagProblem = forwardedFlagsProblem(flags, "full");
+    if (flagProblem) throw new E2EPreflightError(flagProblem);
+  }
   if (!batchMode && filters.length === 0 && argv.includes("--ui")) {
     console.warn(
       `[e2e] note: UI mode serves every spec you run from one next dev server. ` +
@@ -656,7 +668,7 @@ async function main(): Promise<number> {
     dbPort: E2E.DB_PORT,
   });
   try {
-    if (fullSuite) return await runFullSuite(fullSuite, splitPlaywrightArgs(argv).flags);
+    if (fullSuite) return await runFullSuite(fullSuite, flags);
     if (!batchMode) return await runSuite(argv, "the run", singleMode);
     return await runBatches(batches, batchArgs!);
   } finally {
@@ -664,12 +676,65 @@ async function main(): Promise<number> {
   }
 }
 
+/** One part of a batched or full-suite run, ready to go. */
+interface PlannedPart {
+  label: string;
+  mode: ServerMode;
+  /** The part's `playwright test` arguments, its own --output included. */
+  args: string[];
+  /** The line printed as the part starts. */
+  heading: string;
+  /** How to run this part again on its own. */
+  rerun: string;
+  /** How to carry on from this part after a stop. */
+  resume: string;
+}
+
+const firstLine = (err: unknown) => (err instanceof Error ? err.message : String(err)).split("\n")[0].slice(0, 200);
+
 /**
- * The whole suite, part by part. Each part gets its own server and
- * Postgres, stopped by pid (and pg_ctl) before the next starts; the memory
- * floor is checked before each part and sampled throughout it. A failed
- * part does not stop the rest; one summary at the end, exit 1 if any
- * part failed (a memory stop still exits 3, as everywhere).
+ * Run the parts in order, each on its own server and Postgres (runSuite).
+ * A failed part does not stop the rest. A memory stop or an error does: the
+ * summary is printed first, listing what passed, what failed and what never
+ * ran, with where to resume, and then the stop is rethrown (a memory stop
+ * still exits 3).
+ */
+async function runParts(title: string, parts: PlannedPart[]): Promise<number> {
+  const outcomes: PartOutcome[] = parts.map((p) => ({ label: p.label, status: "not run" }));
+  const hint = () => {
+    const out: string[] = [];
+    const halted = outcomes.findIndex((o) => o.status === "stopped" || o.status === "errored");
+    const failed = parts.filter((_, i) => outcomes[i].status === "failed");
+    if (failed.length) out.push(`Re-run a failed part: ${failed.map((p) => `\`${p.rerun}\``).join(", ")}.`);
+    if (halted >= 0) out.push(`Resume from ${parts[halted].label}: \`${parts[halted].resume}\`.`);
+    return out.join(" ") || undefined;
+  };
+  for (const [i, part] of parts.entries()) {
+    console.log(`\n[e2e] ── ${part.heading}`);
+    try {
+      assertMemoryFloor(`before ${part.label}`);
+      const code = await runSuite(part.args, part.label, part.mode);
+      outcomes[i] = { label: part.label, status: code === 0 ? "passed" : "failed", code };
+      console.log(`[e2e] ── ${part.label} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
+    } catch (err) {
+      const memory = err instanceof MemoryFloorError;
+      outcomes[i] = {
+        label: part.label,
+        status: memory ? "stopped" : "errored",
+        detail: memory ? "free memory under the floor" : firstLine(err),
+      };
+      console.log(`\n${formatRunSummary(title, outcomes, hint())}`);
+      throw err;
+    }
+  }
+  console.log(`\n${formatRunSummary(title, outcomes, hint())}`);
+  return outcomes.every((o) => o.status === "passed") ? 0 : 1;
+}
+
+/**
+ * The whole suite, part by part: api/, rehearsal/ and sim/ one folder per
+ * run, then web/ in the same batches as `npm run test:e2e:web`. Each part
+ * gets its own server, Postgres and output folder.
  */
 async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number> {
   const folders = parts.filter((p) => p.kind === "folder").map((p) => p.label);
@@ -679,31 +744,25 @@ async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number
       `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE}. ` +
       `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
-  const results: { part: SuitePart; code: number }[] = [];
-  for (const [i, part] of parts.entries()) {
+  let web = 0;
+  const planned = parts.map((part, i): PlannedPart => {
     const mode = serverModeForRun({ files: part.files });
-    const n = `${i + 1}/${parts.length}`;
-    console.log(
-      `\n[e2e] ── part ${n}: ${part.label} (${mode === "prod" ? "production server" : "next dev"}, ${part.files.length} spec file(s))`,
-    );
-    assertMemoryFloor(`before part ${n} (${part.label})`);
-    const code = await runSuite(partPlaywrightArgs(part, flags), part.label, mode);
-    console.log(`[e2e] ── part ${n}: ${part.label} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
-    results.push({ part, code });
-  }
-  const failed = results.filter((r) => r.code !== 0);
-  console.log(`\n[e2e] full suite summary:`);
-  for (const { part, code } of results) {
-    console.log(`  ${code === 0 ? "passed" : `FAILED (exit ${code})`}  ${part.label}`);
-  }
-  console.log(
-    `[e2e] full suite: ${results.length - failed.length}/${results.length} part(s) passed` +
-      (failed.length
-        ? `; failed: ${failed.map((r) => r.part.label).join(", ")}. Re-run a folder with \`npm run test:e2e -- e2e/<folder>/\`, ` +
-          `web batches with \`npm run test:e2e:web -- --start <n> --end <n>\`.`
-        : "."),
-  );
-  return failed.length ? 1 : 0;
+    const k = part.kind === "web-batch" ? ++web : 0;
+    return {
+      label: part.label,
+      mode,
+      args: partPlaywrightArgs(part, withPartOutputDir(flags, part.label)),
+      heading:
+        `part ${i + 1}/${parts.length}: ${part.label} ` +
+        `(${mode === "prod" ? "production server" : "next dev"}, ${part.files.length} spec file(s))`,
+      rerun: part.kind === "folder" ? `npm run test:e2e -- e2e/${part.dir}/` : `npm run test:e2e:web -- --start ${k} --end ${k}`,
+      resume:
+        part.kind === "folder"
+          ? `npm run test:e2e -- e2e/${part.dir}/, then the folders after it and npm run test:e2e:web`
+          : `npm run test:e2e:web -- --start ${k}`,
+    };
+  });
+  return runParts("full suite", planned);
 }
 
 async function runBatches(batches: string[][], args: ReturnType<typeof parseBatchArgs>): Promise<number> {
@@ -714,22 +773,21 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
       (args.start > 1 || last < total ? `; running ${args.start} to ${last}` : "") +
       `. Each gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
-  const failed: number[] = [];
+  const planned: PlannedPart[] = [];
   for (let i = args.start; i <= last; i++) {
     const files = batches[i - 1];
     const mode = serverModeForRun({ files });
-    console.log(`\n[e2e] ── batch ${i}/${total} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`);
-    assertMemoryFloor(`before batch ${i}/${total}; resume with --start ${i}`);
-    const code = await runSuite(batchPlaywrightArgs(files, args.passthrough), `batch ${i}/${total}`, mode);
-    console.log(`[e2e] ── batch ${i}/${total} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
-    if (code !== 0) failed.push(i);
+    const label = `batch ${i}/${total}`;
+    planned.push({
+      label,
+      mode,
+      args: batchPlaywrightArgs(files, withPartOutputDir(args.passthrough, label)),
+      heading: `${label} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`,
+      rerun: `--start ${i} --end ${i}`,
+      resume: `--start ${i}`,
+    });
   }
-  const ran = last - args.start + 1;
-  console.log(
-    `\n[e2e] batches done: ${ran - failed.length}/${ran} passed` +
-      (failed.length ? `; failed: ${failed.map((n) => `#${n}`).join(", ")} (re-run one with --start <n>).` : "."),
-  );
-  return failed.length ? 1 : 0;
+  return runParts("batches", planned);
 }
 
 async function runSuite(pwSelection: string[], label: string, mode: ServerMode): Promise<number> {

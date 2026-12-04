@@ -10,6 +10,7 @@ import {
   listSpecFiles,
   MIN_FREE_GB_ENV,
   batchPlaywrightArgs,
+  formatRunSummary,
   memoryVerdict,
   minFreeBytes,
   parseBatchArgs,
@@ -127,5 +128,37 @@ describe("the memory floor", () => {
       expect(v.message).toContain("7.5 GB");
       expect(v.message).toContain("8.0 GB");
     }
+  });
+});
+
+describe("formatRunSummary", () => {
+  it("lists every part, the stopped and not-run ones too, with the counts and the resume hint", () => {
+    const text = formatRunSummary(
+      "batches",
+      [
+        { label: "batch 1/4", status: "passed" },
+        { label: "batch 2/4", status: "failed", code: 1 },
+        { label: "batch 3/4", status: "stopped", detail: "free memory under the floor" },
+        { label: "batch 4/4", status: "not run" },
+      ],
+      "resume with --start 3",
+    );
+    expect(text).toContain("batch 1/4");
+    expect(text).toMatch(/FAILED \(exit 1\)\s+batch 2\/4/);
+    expect(text).toMatch(/STOPPED\s+batch 3\/4.*free memory under the floor/);
+    expect(text).toMatch(/not run\s+batch 4\/4/);
+    expect(text).toMatch(/1\/4 passed/);
+    expect(text).toMatch(/1 failed/);
+    expect(text).toMatch(/1 stopped/);
+    expect(text).toMatch(/1 not run/);
+    expect(text).toContain("resume with --start 3");
+  });
+
+  it("an errored part says so", () => {
+    expect(formatRunSummary("full suite", [{ label: "api/", status: "errored", detail: "port taken" }])).toMatch(/ERRORED\s+api\/.*port taken/);
+  });
+
+  it("all passed reads as such, with no hint", () => {
+    expect(formatRunSummary("batches", [{ label: "batch 1/1", status: "passed" }])).toMatch(/1\/1 passed\.$/m);
   });
 });
