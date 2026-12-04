@@ -397,12 +397,12 @@ describe("the commands", () => {
     expect(await cmd("move Bilal")).toEqual({ outcome: "teams-no-teams", replyText: "There are no teams yet. Tag me and ask for them (for example *@Match Time make the teams*) and I'll build them." });
   });
 
-  it("a change after approval keeps the teams final and updates what the group was told", async () => {
+  it("a change after approval keeps the teams in force and updates what the group was told", async () => {
     seedSheet();
     await cmd("teams");
     await yes();
     const r = await cmd("move Bilal");
-    expect(r?.replyText).toContain("✅ *Final teams*");
+    expect(r?.replyText).toContain("📋 *Current teams*");
     expect(proposal()).toMatchObject({ state: "approved" });
     expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
     expect(proposal()?.toldSheet).toEqual(expect.arrayContaining([expect.objectContaining({ userId: "u-bilal", team: "YELLOW" })]));
@@ -636,7 +636,7 @@ describe("after approval: a squad change is told to the admin group", () => {
     expect(await tick(new Date("2026-10-16T13:00:00.000Z"))).toBe(1);
     const text = adminJobs().at(-1)?.text as string;
     expect(text.startsWith("🔄 *Team change*: Zara Zest replaces Bilal Ahmed on Red.")).toBe(true);
-    expect(text).toContain("✅ *Final teams*");
+    expect(text).toContain("📋 *Current teams*");
     // Told once.
     expect(await tick(new Date("2026-10-16T13:01:00.000Z"))).toBe(0);
     expect(groupJobs()).toEqual([]);
@@ -1111,6 +1111,21 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       expect(groupJobs()).toEqual([]);
     });
 
+    it("'show me the teams' after a sheet: the current teams, nothing about final or approving", async () => {
+      await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] });
+      const r = await cmd("teams");
+      expect(r.outcome).toBe("teams-shown");
+      expect(r.replyText?.startsWith("📋 *Current teams*: ")).toBe(true);
+      expect(r.replyText).not.toMatch(/final|YES|approv/i);
+    });
+
+    it("'show me the teams' where MatchTime announces: final teams, as before", async () => {
+      seedSheet("TEAMS_PUBLISHED");
+      const r = await cmd("teams", loud);
+      expect(r.replyText?.startsWith("✅ *Final teams*: ")).toBe(true);
+      expect(r.replyText).toContain("These are final.");
+    });
+
     it("a sheet after a YES made MatchTime's teams final: still replaces them", async () => {
       seedSheet();
       await cmd("teams");
@@ -1517,12 +1532,12 @@ describe("a team change after kickoff fixes the game just played", () => {
     handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-late", now, deps: quiet });
   const noPosts = () => expect(store.tables.botJob ?? []).toEqual([]);
 
-  it("a swap: made on the game just played, said as its final teams, nothing posted anywhere", async () => {
+  it("a swap: made on the game just played, said as its teams, nothing posted anywhere", async () => {
     seedPlayed();
     const r = await run(change({ moves: ["Bilal", "Tom"] }));
     expect(r.outcome).toBe("teams-swapped");
     expect([teamOf("u-bilal"), teamOf("u-tom")]).toEqual(["YELLOW", "RED"]);
-    expect(r.replyText).toMatch(/^This is today's game at 20:00, already played\. Nothing is posted in the players' group\.\n\n✅ \*Final teams\*: 20:00 at Goals Sutton/);
+    expect(r.replyText).toMatch(/^This is today's game at 20:00, already played\. Nothing is posted in the players' group\.\n\n📋 \*Current teams\*: 20:00 at Goals Sutton/);
     // Not a proposal: no YES asked, and the approved row stays approved.
     expect(r.replyText).not.toContain("YES");
     expect(proposal()).toMatchObject({ state: "approved" });
@@ -1588,7 +1603,7 @@ describe("a team change after kickoff fixes the game just played", () => {
       seedPlayed();
       const r = (await replace()) as TeamReply;
       expect(r.outcome).toBe("teams-replaced");
-      expect(r.replyText).toMatch(/^This is today's game at 20:00, already played\. Nothing is posted in the players' group\.\n\nZara Zest replaces Shehryar Malik on Yellow\n\n✅ \*Final teams\*/);
+      expect(r.replyText).toMatch(/^This is today's game at 20:00, already played\. Nothing is posted in the players' group\.\n\nZara Zest replaces Shehryar Malik on Yellow\n\n📋 \*Current teams\*/);
       expect(store.tables.teamAssignment.find((x) => x.id === "ta-4")?.userId).toBe("u-zara");
       expect(statusOf("u-zara")).toBe("CONFIRMED");
       expect(statusOf("u-sheh")).toBe("DROPPED");

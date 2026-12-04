@@ -93,7 +93,7 @@ test("a swap after kickoff: the game just played changes, nothing for the player
   test.skip(!SAME_DAY, "needs the game an hour ago to be today in London");
   const out = await say(request, "@Match Time swap Pat and Colin");
   expect(out).toMatchObject({ handled: true, outcome: "teams-swapped" });
-  expect(out.replyText).toMatch(/^This is today's game at \d\d:\d\d, already played\. Nothing is posted in the players' group\.\n\n✅ \*Final teams\*/);
+  expect(out.replyText).toMatch(/^This is today's game at \d\d:\d\d, already played\. Nothing is posted in the players' group\.\n\n📋 \*Current teams\*/);
   expect(await teamOf(db, PLAYED, U.player)).toBe("RED");
   expect(await teamOf(db, PLAYED, U.collector)).toBe("YELLOW");
   expect(await db.count(`SELECT count(*) FROM "TeamAssignment" WHERE "matchId" = $1`, [NEXT])).toBe(0);

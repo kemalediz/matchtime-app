@@ -182,21 +182,31 @@ test("'These are the final teams' replying to an EARLIER sheet: those teams back
 // organiser's tagged whole sheet replaces the teams in force, no YES and
 // no word about final; a later sheet replaces it again.
 test("pasted sheets, tagged by the owner: each replaces the teams, the latest wins", async ({ request, db }) => {
-  const first = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Tom\nBibs\n1. Colin\n2. Pat", { botMentioned: true });
-  expect(first.outcome).toBe("teams-updated");
-  // The teams the earlier test left may already be these.
-  expect(["Teams updated.", "Those are the teams as they stand."]).toContain(first.replyText);
+  // The earlier tests left the balancer's own teams, so the first sheet
+  // pairs Alex with whoever is NOT his partner now: it always changes them.
+  const NAME = { [U.third]: "Tom", [U.collector]: "Colin", [U.player]: "Pat" } as Record<string, string>;
+  const adminTeam = await teamOf(db, U.admin);
+  const partnerNow = (await sheet(db)).find((r) => r.userId !== U.admin && r.team === adminTeam)?.userId;
+  const [firstMate, secondMate] = [U.third, U.collector, U.player].filter((id) => id !== partnerNow);
+  const paste = (mate: string) => {
+    const others = [U.third, U.collector, U.player].filter((id) => id !== mate).map((id) => NAME[id]);
+    return `Use these\nNon Bibs\n1. Alex\n2. ${NAME[mate]}\nBibs\n1. ${others[0]}\n2. ${others[1]}`;
+  };
+
+  const first = await say(request, paste(firstMate), { botMentioned: true });
+  expect(first).toMatchObject({ outcome: "teams-updated", replyText: "Teams updated." });
   expect(await teamOf(db, U.admin)).toBe("RED");
-  expect(await teamOf(db, U.third)).toBe("RED");
-  expect(await teamOf(db, U.collector)).toBe("YELLOW");
-  expect(await teamOf(db, U.player)).toBe("YELLOW");
+  expect(await teamOf(db, firstMate)).toBe("RED");
   expect(await status(db)).toBe("TEAMS_PUBLISHED");
 
-  const second = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Colin\nBibs\n1. Tom\n2. Pat", { botMentioned: true });
+  const second = await say(request, paste(secondMate), { botMentioned: true });
   expect(second).toMatchObject({ outcome: "teams-updated", replyText: "Teams updated." });
   expect(await teamOf(db, U.admin)).toBe("RED");
-  expect(await teamOf(db, U.collector)).toBe("RED");
-  expect(await teamOf(db, U.third)).toBe("YELLOW");
-  expect(await teamOf(db, U.player)).toBe("YELLOW");
+  expect(await teamOf(db, secondMate)).toBe("RED");
+  expect(await teamOf(db, firstMate)).toBe("YELLOW");
   expect(await status(db)).toBe("TEAMS_PUBLISHED");
+
+  // The same sheet again: said as it stands, nothing rewritten.
+  const again = await say(request, paste(secondMate), { botMentioned: true });
+  expect(again).toMatchObject({ outcome: "teams-updated", replyText: "Those are the teams as they stand." });
 });

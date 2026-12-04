@@ -569,7 +569,8 @@ export async function handleTeamCommand(args: {
   body?: string;
   senderName?: string | null;
   /** The organisers' own teams posted untagged in HQ (2026-11-27,
-   *  `setPostedTeams`): a "set" only, final at once, nothing said. */
+   *  `setPostedTeams`): a "set" only; it replaces the teams in force,
+   *  nothing said. */
   posted?: boolean;
   deps?: TeamProposalDeps;
 }): Promise<TeamReply> {
@@ -1156,9 +1157,12 @@ export async function compareQuotedSheet(orgId: string, quoted: StoredTeamSheet,
  * two sides the teams extractor read from a pasted sheet, each name placed
  * on a confirmed player by the model's pick (`people`). Either way, only when
  * every fact holds (every player on it is in the squad, every confirmed
- * player has a side, the sides are even), and then as a proposal needing
- * YES, saying when it is an earlier sheet. The current proposal is never
- * approved by this. A YES then approves exactly these teams.
+ * player has a side, the sides are even). An organiser's own sheet (posted
+ * untagged, or a tagged SET where the organisers announce, inside the
+ * posted-sheet window) replaces the teams in force at once; the latest
+ * sheet wins (T452, `setPostedSheet`). Otherwise a proposal needing YES,
+ * saying when it is an earlier sheet, and a YES then approves exactly
+ * these teams.
  */
 async function setWholeSheet(a: {
   orgId: string;
@@ -1172,8 +1176,8 @@ async function setWholeSheet(a: {
   people: PersonPicks | undefined;
   clubNameOf: ReadonlyMap<string, string>;
   announce: boolean;
-  /** The organisers' own teams posted untagged (2026-11-27): final at
-   *  once, no proposal, no sheet kept, nothing said. */
+  /** The organisers' own teams posted untagged (2026-11-27): they
+   *  replace the teams in force, no proposal, no sheet kept, nothing said. */
   posted?: boolean;
   senderUserId?: string;
 }): Promise<TeamReply> {
@@ -1335,7 +1339,7 @@ async function setPostedSheet(a: {
     return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_game_closed : null };
   }
   console.log(
-    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, ${a.tagged ? "confirmed in HQ" : "nothing said"}`,
+    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, in force, ${a.tagged ? "told in HQ" : "nothing said"}`,
   );
   if (a.tagged) return { outcome: "teams-updated", replyText: done.same ? s.tp_restore_same : s.tp_teams_updated };
   return { outcome: done.same ? "teams-posted-same" : "teams-posted", replyText: null };

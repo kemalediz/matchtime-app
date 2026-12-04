@@ -431,8 +431,11 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
  * The teams as the admin group sees them: a proposal (how to change them,
- * then YES) or the final teams. `announce`: the organisers announce the
- * teams themselves, so the YES line says MatchTime will not post them.
+ * then YES) or the teams in force. `announce`: the organisers announce the
+ * teams themselves, so the YES line says MatchTime will not post them, and
+ * the teams in force are just the current ones (T452, Kemal 4 Dec: they
+ * can change until the last moment), with no word about final. Where
+ * MatchTime announces, they are the final teams.
  */
 export function buildTeamsText(p: {
   lang: string | null | undefined;
@@ -450,13 +453,12 @@ export function buildTeamsText(p: {
   const s = t(p.lang);
   const list = (arr: Array<{ name: string; out?: boolean }>) =>
     arr.map((x, i) => `${i + 1}. ${x.name}${x.out ? `  (${s.tp_note_out})` : ""}`).join("\n");
-  const header = p.final
-    ? s.tp_header_final({ kickoff: p.kickoff, venue: p.venue })
-    : s.tp_header_proposed({ kickoff: p.kickoff, venue: p.venue });
+  const where = { kickoff: p.kickoff, venue: p.venue };
+  const header = !p.final ? s.tp_header_proposed(where) : p.announce ? s.tp_header_current(where) : s.tp_header_final(where);
   const blocks = [header, `*${p.redLabel}*:\n${list(p.red)}`, `*${p.yellowLabel}*:\n${list(p.yellow)}`];
   if (p.unseated.length > 0) blocks.push(s.tp_unseated({ names: p.unseated.join(", ") }));
   if (p.final) {
-    blocks.push(s.tp_final_footer);
+    if (!p.announce) blocks.push(s.tp_final_footer);
   } else {
     const red = p.red.filter((x) => !x.out).length;
     const yellow = p.yellow.filter((x) => !x.out).length;
