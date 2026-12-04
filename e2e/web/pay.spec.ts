@@ -62,12 +62,18 @@ test("card/bank click reaches the Stripe boundary (external — not driven)", as
 
   // The test org has stripeChargesEnabled but no Connect account and the
   // server runs with STRIPE_SECRET_KEY unset — the server action must
-  // fail loudly AT the Stripe boundary, surfaced as a toast, never a
+  // refuse before the Stripe boundary, surfaced as a toast, never a
   // silent success or a crash.
+  //
+  // The toast is the REASON, word for word (2026-12-04): the action
+  // returns its refusal instead of throwing it, because a production
+  // build replaces a thrown server action message with "An error
+  // occurred in the Server Components render" (lib/action-result.ts).
   await page.getByRole("button", { name: /Card, Apple or Google Pay/ }).click();
   await expect(
-    page.locator("[data-sonner-toast]").filter({ hasText: /bank|stripe|couldn't start payment/i }).first(),
+    page.locator("[data-sonner-toast]").filter({ hasText: "The organiser hasn't finished connecting their bank yet" }).first(),
   ).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Server Components render/ })).toHaveCount(0);
 });
 
 const collectorDmCount = (db: TestDb) =>

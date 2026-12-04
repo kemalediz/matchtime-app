@@ -11,8 +11,19 @@ import {
 } from "@/lib/group-membership-gate";
 import { announceOutOfBandAttendance } from "@/lib/out-of-band-announce";
 import { revalidatePath } from "next/cache";
+import { isRefusal, refusal, refusalsReturned, type Refusal } from "@/lib/action-result";
 
-export async function attendMatch(matchId: string) {
+/**
+ * The web app's "I'm in" and "Drop out" buttons. A refusal the player can
+ * meet (the group-membership gate, an earlier game not yet completed, not
+ * in the squad) is RETURNED as `{ ok: false, error }` and the button
+ * toasts it: Next hides the message of a thrown server action error in a
+ * production build (lib/action-result.ts). Not being signed in, and any
+ * internal failure, is still thrown.
+ */
+export async function attendMatch(
+  matchId: string,
+): Promise<{ ok: true; status: "CONFIRMED" | "BENCH"; organiser: boolean } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -95,7 +106,7 @@ export async function attendMatch(matchId: string) {
   }
 
   if (!decision.allowed) {
-    throw new Error(selfMarkInDenialMessage(decision.reason, match.activity.org.name));
+    return refusal(selfMarkInDenialMessage(decision.reason, match.activity.org.name));
   }
 
   // Capture the PRIOR state: registerAttendance is idempotent, so an
@@ -112,16 +123,20 @@ export async function attendMatch(matchId: string) {
       ? priorRow.status
       : null;
 
-  const result = await registerAttendance(session.user.id, matchId, {
-    // The signed-in player tapping "I'm in" on the web app. Same cause
-    // as an IN in the group — the channel is `sourceRef`, not the cause.
-    event: {
-      cause: "self-attendance",
-      actorKind: "player",
-      actorUserId: session.user.id,
-      sourceRef: "web:attendMatch",
-    },
-  });
+  const userId = session.user.id;
+  const result = await refusalsReturned(() =>
+    registerAttendance(userId, matchId, {
+      // The signed-in player tapping "I'm in" on the web app. Same cause
+      // as an IN in the group — the channel is `sourceRef`, not the cause.
+      event: {
+        cause: "self-attendance",
+        actorKind: "player",
+        actorUserId: userId,
+        sourceRef: "web:attendMatch",
+      },
+    }),
+  );
+  if (isRefusal(result)) return result;
 
   // OUT-OF-BAND announcement (owner, 2026-08-31): a player marking
   // themselves in on the web app is invisible to the group, so the others
@@ -144,23 +159,29 @@ export async function attendMatch(matchId: string) {
   // What the write did, so the button's toast never says "you're in" of a
   // BENCH row (2026-10-16, the FNF tentative follow-up incident's class).
   return {
-    status: (result.status === "BENCH" ? "BENCH" : "CONFIRMED") as "CONFIRMED" | "BENCH",
+    ok: true,
+    status: result.status === "BENCH" ? "BENCH" : "CONFIRMED",
     organiser: match.activity.org.benchPickMode === "organiser",
   };
 }
 
-export async function dropFromMatch(matchId: string) {
+export async function dropFromMatch(matchId: string): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
+  const userId = session.user.id;
 
-  await cancelAttendance(session.user.id, matchId, {
-    cause: "self-attendance",
-    actorKind: "player",
-    actorUserId: session.user.id,
-    sourceRef: "web:dropFromMatch",
-  });
+  const dropped = await refusalsReturned(() =>
+    cancelAttendance(userId, matchId, {
+      cause: "self-attendance",
+      actorKind: "player",
+      actorUserId: userId,
+      sourceRef: "web:dropFromMatch",
+    }),
+  );
+  if (isRefusal(dropped)) return dropped;
 
   revalidatePath(`/matches/${matchId}`);
   revalidatePath("/matches");
   revalidatePath("/");
+  return { ok: true };
 }

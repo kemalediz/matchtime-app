@@ -42,13 +42,13 @@ beforeEach(() => {
 describe("submitMoMVote and the vote window", () => {
   it("inside the window the vote is written", async () => {
     kickoff = new Date(Date.now() - 10 * H);
-    await expect(submitMoMVote("m-1", { playerId: "u-player" })).resolves.toEqual({ saved: true });
+    await expect(submitMoMVote("m-1", { playerId: "u-player" })).resolves.toEqual({ ok: true, saved: true });
     expect(upsert).toHaveBeenCalledTimes(1);
   });
 
-  it("after the window it is refused and nothing is written", async () => {
+  it("after the window it is refused (returned, not thrown) and nothing is written", async () => {
     kickoff = new Date(Date.now() - 73 * H);
-    await expect(submitMoMVote("m-1", { playerId: "u-player" })).rejects.toThrow("Rating window has closed");
+    await expect(submitMoMVote("m-1", { playerId: "u-player" })).resolves.toEqual({ ok: false, error: "Rating window has closed" });
     expect(upsert).not.toHaveBeenCalled();
   });
 });
