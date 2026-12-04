@@ -780,6 +780,7 @@ const SAMPLES: SampleArgs = {
   carry_over_hint: { dateLabel: "Fri 2 Oct" },
   carry_over_done: { count: 16 },
   carry_over_nothing: null,
+  carry_over_failed: null,
   // Weekly deadlines (2026-09-30, slice 3)
   list_published_head: { activityName: "Friday 9-a-side", dateLabel: "Friday 9 October at 20:30", venue: "Powerleague Shoreditch" },
   list_published_playing_header: { confirmed: 16, maxPlayers: 18 },

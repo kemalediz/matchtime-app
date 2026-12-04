@@ -2436,6 +2436,7 @@ export const tr: Strings = {
   carry_over_hint: (p) => `${p.dateLabel} maçında oynayan herkesi bu maça ekler. Yine de YOKUM diyebilirler.`,
   carry_over_done: (p) => `${p.count} oyuncu aktarıldı`,
   carry_over_nothing: "Aktarılacak kimse yok",
+  carry_over_failed: "Kadro aktarılamadı. Lütfen tekrar deneyin.",
 
   // ── Haftalık saatler (2026-09-30) ──
   list_published_head: (p) => `📋 *${p.activityName}* listesi, *${p.dateLabel}*, ${p.venue}`,

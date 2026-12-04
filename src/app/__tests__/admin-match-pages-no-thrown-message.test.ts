@@ -40,4 +40,10 @@ describe("admin match-day pages", () => {
     const src = read(rel);
     expect(src).toMatch(/import \{[^}]*\bcallAction\b[^}]*\} from "@\/lib\/action-result"/);
   });
+
+  it("carry over: a failure says it failed, not 'Nobody to carry over'", () => {
+    const src = read("src/components/match/carry-over-squad-button.tsx");
+    expect(src).toMatch(/callAction\(\(\) => carryOverLastSquad\(matchId\), labels\.failed\)/);
+    expect(src).toMatch(/failed: s\.carry_over_failed/);
+  });
 });

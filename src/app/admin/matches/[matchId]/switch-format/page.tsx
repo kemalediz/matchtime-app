@@ -93,7 +93,7 @@ export default function SwitchFormatPage() {
   async function handleConfirm() {
     if (!targetId) return toast.error("Pick a target format");
     setSubmitting(true);
-    // A refusal (a size the game doesn't allow, too late) is toasted as
+    // A refusal (the target format is a different sport) is toasted as
     // written; a thrown error shows the fallback, because Next hides its
     // message in production (lib/action-result.ts).
     const r = await callAction(() => switchMatchFormat(matchId, targetId), "Failed to switch");
@@ -109,6 +109,8 @@ export default function SwitchFormatPage() {
   async function handleResize() {
     if (!perSide) return;
     setSubmitting(true);
+    // A refusal (a size the game doesn't allow, too late) is toasted as
+    // written; a thrown error shows the fallback.
     const r = await callAction(() => resizeMatchFormat(matchId, perSide), "Failed to switch");
     if (!r.ok) {
       toast.error(r.message);

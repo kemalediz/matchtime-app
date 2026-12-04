@@ -28,6 +28,7 @@ export function CarryOverSquadButton({
     hint: s.carry_over_hint({ dateLabel: sourceDateLabel }),
     done: (count: number) => s.carry_over_done({ count }),
     nothing: s.carry_over_nothing,
+    failed: s.carry_over_failed,
   };
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export function CarryOverSquadButton({
     // A refusal (the rolling squad is off) is toasted as written; a thrown
     // error shows the fallback, because Next hides its message in
     // production (lib/action-result.ts).
-    const r = await callAction(() => carryOverLastSquad(matchId), labels.nothing);
+    const r = await callAction(() => carryOverLastSquad(matchId), labels.failed);
     if (r.ok) {
       if (r.value.carried > 0) toast.success(labels.done(r.value.carried));
       else toast(labels.nothing);

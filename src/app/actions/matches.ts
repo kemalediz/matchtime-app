@@ -194,8 +194,8 @@ export async function updateMatchScore(
     return refusal(t(normaliseLang(match.activity.org?.language)).score_entry_err_not_played);
   }
 
-  // A score that isn't a whole number of 0 or more (the teams page's empty
-  // box sends NaN): the score panel's own sentence, before any write.
+  // A score the schema rejects (not a number, or below 0; the teams page's
+  // empty box sends NaN): the score panel's own sentence, before any write.
   const checked = matchScoreSchema.safeParse(formData);
   if (!checked.success) return refusal(t(normaliseLang(match.activity.org?.language)).score_panel_err_invalid);
   const parsed = checked.data;
