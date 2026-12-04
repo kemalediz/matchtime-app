@@ -32,6 +32,15 @@ import {
 } from "@/lib/block-booking";
 import { isSameSlot } from "@/lib/match-slot";
 import { formatLondon } from "@/lib/london-time";
+import { isRefusal, refusal, refusalsReturned, type Refusal } from "@/lib/action-result";
+
+// REFUSALS ARE RETURNED (2026-12-04): a refusal the organiser can meet
+// (a date range typed wrong or holding no game day, a cost below zero,
+// nothing ticked) comes back as `{ ok: false, error }` and the page toasts
+// it: Next hides the message of a thrown server action error in a
+// production build (lib/action-result.ts). Not signed in, not an admin, a
+// missing activity / block / matches, and matches of two clubs (no page
+// offers that) are still thrown. Every refusal comes before the first write.
 
 // Wide-open range used when the caller has already picked explicit match
 // ids — selection is then by id, and the pure selectors only enforce
@@ -84,16 +93,19 @@ async function computeBlockPlan(input: BlockBookingInput) {
   await requireOrgAdmin(session.user.id, activity.orgId);
 
   const time = input.time?.trim() || activity.time;
-  const occurrences = generateBlockOccurrences({
-    startDate: input.startDate,
-    endDate: input.endDate,
-    count: input.count,
-    dayOfWeek: activity.dayOfWeek,
-    time,
-    deadlineHours: activity.deadlineHours,
-  });
+  const occurrences = await refusalsReturned(async () =>
+    generateBlockOccurrences({
+      startDate: input.startDate,
+      endDate: input.endDate,
+      count: input.count,
+      dayOfWeek: activity.dayOfWeek,
+      time,
+      deadlineHours: activity.deadlineHours,
+    }),
+  );
+  if (isRefusal(occurrences)) return occurrences;
   if (occurrences.length === 0) {
-    throw new Error("No matches fall inside that date range");
+    return refusal("No matches fall inside that date range");
   }
 
   // Existing matches anywhere near the block's span, org-wide (same query
@@ -143,16 +155,23 @@ function toPreviewRow(occ: BlockOccurrence, alreadyExists: boolean): BlockPrevie
  * create, so an admin can eyeball the DST boundary before confirming.
  * No writes.
  */
-export async function previewBlockBooking(input: BlockBookingInput): Promise<{
-  activityName: string;
-  venue: string;
-  time: string;
-  maxPlayers: number;
-  rows: BlockPreviewRow[];
-}> {
-  const { activity, time, occurrences, plan } = await computeBlockPlan(input);
+export async function previewBlockBooking(input: BlockBookingInput): Promise<
+  | {
+      ok: true;
+      activityName: string;
+      venue: string;
+      time: string;
+      maxPlayers: number;
+      rows: BlockPreviewRow[];
+    }
+  | Refusal
+> {
+  const computed = await computeBlockPlan(input);
+  if (isRefusal(computed)) return computed;
+  const { activity, time, occurrences, plan } = computed;
   const dupDates = new Set(plan.duplicates.map((o) => o.date));
   return {
+    ok: true,
     activityName: activity.name,
     venue: activity.venue,
     time,
@@ -167,19 +186,24 @@ export async function previewBlockBooking(input: BlockBookingInput): Promise<{
  * NOT duplicated — instead, existing block-less matches in those slots are
  * ADOPTED into the block so the set is complete. Queues NO group post.
  */
-export async function createBlockBooking(input: BlockBookingInput): Promise<{
-  blockBookingId: string;
-  created: number;
-  adopted: number;
-}> {
-  const { activity, time, occurrences, existing, fixture, plan } =
-    await computeBlockPlan(input);
+export async function createBlockBooking(input: BlockBookingInput): Promise<
+  | {
+      ok: true;
+      blockBookingId: string;
+      created: number;
+      adopted: number;
+    }
+  | Refusal
+> {
+  const computed = await computeBlockPlan(input);
+  if (isRefusal(computed)) return computed;
+  const { activity, time, occurrences, existing, fixture, plan } = computed;
 
   if (
     input.costPerMatch !== undefined &&
     (!Number.isFinite(input.costPerMatch) || input.costPerMatch < 0)
   ) {
-    throw new Error("costPerMatch must be a non-negative number");
+    return refusal("costPerMatch must be a non-negative number");
   }
 
   // Existing block-less matches sitting in duplicate slots get adopted so
@@ -243,6 +267,7 @@ export async function createBlockBooking(input: BlockBookingInput): Promise<{
   revalidatePath("/admin/block-bookings");
   revalidatePath("/matches");
   return {
+    ok: true,
     blockBookingId: block.id,
     created: plan.toCreate.length,
     adopted: adoptIds.length,
@@ -259,11 +284,11 @@ export async function createBlockBooking(input: BlockBookingInput): Promise<{
 export async function bulkCancelMatches(input: {
   matchIds: string[];
   announce?: boolean;
-}): Promise<{ cancelled: number; skipped: number; announced: boolean }> {
+}): Promise<{ ok: true; cancelled: number; skipped: number; announced: boolean } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const ids = [...new Set(input.matchIds)];
-  if (ids.length === 0) throw new Error("No matches selected");
+  if (ids.length === 0) return refusal("No matches selected");
 
   const matches = await db.match.findMany({
     where: { id: { in: ids } },
@@ -338,6 +363,7 @@ export async function bulkCancelMatches(input: {
   revalidatePath("/admin/block-bookings");
   revalidatePath("/matches");
   return {
+    ok: true,
     cancelled: cancellable.length,
     skipped: matches.length - cancellable.length,
     announced: announcement !== null,
@@ -351,11 +377,11 @@ export async function bulkCancelMatches(input: {
  */
 export async function bulkRestoreMatches(input: {
   matchIds: string[];
-}): Promise<{ restored: number; skipped: number }> {
+}): Promise<{ ok: true; restored: number; skipped: number } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const ids = [...new Set(input.matchIds)];
-  if (ids.length === 0) throw new Error("No matches selected");
+  if (ids.length === 0) return refusal("No matches selected");
 
   const matches = await db.match.findMany({
     where: { id: { in: ids } },
@@ -402,6 +428,7 @@ export async function bulkRestoreMatches(input: {
   revalidatePath("/admin/block-bookings");
   revalidatePath("/matches");
   return {
+    ok: true,
     restored: restorable.length,
     skipped: matches.length - restorable.length,
   };

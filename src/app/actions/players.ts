@@ -25,6 +25,17 @@ import { t, type Strings } from "@/lib/i18n/t";
 import { DEFAULT_LANG } from "@/lib/i18n/lang";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+// Imported under another name: `refusal` is already the name the
+// player-edit guard (playerEditContext) gives its own answer below.
+import { refusal as refuseWith, type Refusal } from "@/lib/action-result";
+
+// The admin players, positions and ratings pages: a refusal the organiser
+// can meet (a seed outside 1 to 10, a player who has left, an empty name,
+// the same player twice in a merge, somebody else's alias) is RETURNED as
+// `{ ok: false, error }` and the page shows it, because Next hides the
+// message of a thrown server action error in a production build
+// (lib/action-result.ts). Not signed in, not an admin and missing rows are
+// still thrown. Every refusal comes before the first write.
 
 /* A NEW PLAYER CARRIES NO RATING (2026-09-19).
  *
@@ -146,7 +157,7 @@ export async function setPlayerPositions(
   userId: string,
   activityId: string,
   positions: string[],
-) {
+): Promise<{ ok: true; positions: string[] } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -161,11 +172,11 @@ export async function setPlayerPositions(
   const targetMembership = await db.membership.findUnique({
     where: { userId_orgId: { userId, orgId: activity.orgId } },
   });
-  if (!targetMembership) throw new Error("Player is not a member of this organisation");
+  if (!targetMembership) return refuseWith("Player is not a member of this organisation");
 
   const valid = new Set(activity.sport.positions);
   const cleaned = positions.filter((p) => valid.has(p));
-  if (cleaned.length === 0) throw new Error("No valid positions picked");
+  if (cleaned.length === 0) return refuseWith("No valid positions picked");
 
   // Find every activity in this org with the same sport — positions apply
   // to all of them, not just the one the admin clicked on.
@@ -186,7 +197,7 @@ export async function setPlayerPositions(
 
   revalidatePath("/admin/players");
   revalidatePath("/admin/players/positions");
-  return { positions: cleaned };
+  return { ok: true, positions: cleaned };
 }
 
 /**
@@ -234,7 +245,7 @@ export async function makeOwner(userId: string, orgId: string): Promise<Transfer
   return res;
 }
 
-export async function seedPlayerRating(userId: string, orgId: string, rating: number) {
+export async function seedPlayerRating(userId: string, orgId: string, rating: number): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -243,7 +254,7 @@ export async function seedPlayerRating(userId: string, orgId: string, rating: nu
   // Written exactly as given, whole number or decimal: a seed is never
   // rounded (Kemal, 2026-11-09). NaN fails both comparisons, so it is
   // refused by name.
-  if (!Number.isFinite(rating) || rating < 1 || rating > 10) throw new Error("Rating must be between 1 and 10");
+  if (!Number.isFinite(rating) || rating < 1 || rating > 10) return refuseWith("Rating must be between 1 and 10");
 
   // The seed is THIS club's opinion, so it lives on THIS club's
   // membership. It used to be written to `User.seedRating`, one global
@@ -262,9 +273,10 @@ export async function seedPlayerRating(userId: string, orgId: string, rating: nu
     where: { userId, orgId },
     data: { seedRating: rating },
   });
-  if (count === 0) throw new Error("That player is not a member of this club");
+  if (count === 0) return refuseWith("That player is not a member of this club");
 
   revalidatePath("/admin/players");
+  return { ok: true };
 }
 
 /**
@@ -295,7 +307,7 @@ export async function mergePlayers(
   const { s, refusal } = await playerEditContext(session.user.id, orgId);
   if (refusal) return { ok: false, error: refusal.error };
 
-  if (keepUserId === dropUserId) throw new Error("Pick two different players");
+  if (keepUserId === dropUserId) return refuseWith("Pick two different players");
 
   // Both must be members of THIS org so the merge can't reach across
   // orgs the admin doesn't run.
@@ -304,7 +316,7 @@ export async function mergePlayers(
     db.membership.findUnique({ where: { userId_orgId: { userId: dropUserId, orgId } } }),
   ]);
   if (!keepMembership || !dropMembership) {
-    throw new Error("Both players must be members of this organisation");
+    return refuseWith("Both players must be members of this organisation");
   }
 
   // Account safety (player-account-guard.ts). The dropped record is
@@ -366,15 +378,15 @@ export async function updatePlayerName(
   if (refusal) return { ok: false, error: refusal.error };
 
   const trimmed = name.trim();
-  if (trimmed.length < 1) throw new Error("Name can't be empty");
-  if (trimmed.length > 100) throw new Error("Name too long");
+  if (trimmed.length < 1) return refuseWith("Name can't be empty");
+  if (trimmed.length > 100) return refuseWith("Name too long");
 
   // Confirm the player is in this org (stops cross-org renames).
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId, orgId } },
     select: { userId: true },
   });
-  if (!membership) throw new Error("Player is not a member of this organisation");
+  if (!membership) return refuseWith("Player is not a member of this organisation");
   // `User.name` is global: a rename shows at every club they play at. Only
   // a record this club owns (player-account-guard.ts).
   if (!(await isClubOwnedUser(userId, orgId))) return { ok: false, error: s.pg_err_player_owns_account };
@@ -983,7 +995,11 @@ export async function addPlayerAlias(
   return { ok: true, alias, alreadyExisted: false };
 }
 
-export async function removePlayerAlias(userId: string, orgId: string, rawAlias: string) {
+export async function removePlayerAlias(
+  userId: string,
+  orgId: string,
+  rawAlias: string,
+): Promise<{ ok: true; removed: boolean } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, orgId);
@@ -996,13 +1012,13 @@ export async function removePlayerAlias(userId: string, orgId: string, rawAlias:
     where: { orgId_alias: { orgId, alias } },
     select: { id: true, userId: true },
   });
-  if (!row) return { removed: false };
+  if (!row) return { ok: true, removed: false };
   if (row.userId !== userId) {
-    throw new Error("Alias belongs to a different player");
+    return refuseWith("Alias belongs to a different player");
   }
   await db.userAlias.delete({ where: { id: row.id } });
   revalidatePath("/admin/players");
-  return { removed: true };
+  return { ok: true, removed: true };
 }
 
 // ─── Add a player directly to a match (2026-06-05) ──────────────────────

@@ -24,6 +24,7 @@ import { activityTimingsPatch, type ActivityTimings } from "@/lib/activity-timin
 import { parsePlayersInput } from "@/lib/min-players";
 import { PLAYERS_CEILING, checkPlayerRange, playerRange, sidesInRange } from "@/lib/flex-format-rules";
 import { flexFormatCopy, type RangeRefusal } from "@/lib/i18n/flex-format";
+import { callAction } from "@/lib/action-result";
 
 interface Sport {
   id: string;
@@ -191,36 +192,38 @@ export default function ActivitiesPage() {
     e.preventDefault();
     if (!orgId) return;
     if (!sportId) return toast.error("Pick a sport");
-    try {
-      await createActivity({
-        orgId,
-        sportId,
-        name,
-        dayOfWeek: parseInt(dayOfWeek),
-        time,
-        venue,
-        venuePick: pickForSubmit(venuePick, venue),
-        deadlineHours: parseInt(deadlineHours),
-        matchDurationMins: parseInt(matchDurationMins),
-      });
-      toast.success("Activity created!");
-      setDialogOpen(false);
-      setName("");
-      setVenue("");
-      setVenuePick(null);
-      reloadAfterSave();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create");
-    }
+    // A refusal (a box filled in wrong, a sport not offered) comes back as
+    // `{ ok: false, error }` and is toasted as written; a thrown error
+    // shows the fallback, because Next hides its message in production
+    // (lib/action-result.ts).
+    const r = await callAction(
+      () =>
+        createActivity({
+          orgId,
+          sportId,
+          name,
+          dayOfWeek: parseInt(dayOfWeek),
+          time,
+          venue,
+          venuePick: pickForSubmit(venuePick, venue),
+          deadlineHours: parseInt(deadlineHours),
+          matchDurationMins: parseInt(matchDurationMins),
+        }),
+      "Failed to create",
+    );
+    if (!r.ok) return toast.error(r.message);
+    toast.success("Activity created!");
+    setDialogOpen(false);
+    setName("");
+    setVenue("");
+    setVenuePick(null);
+    reloadAfterSave();
   }
 
   async function handleGenerateMatch(id: string) {
-    try {
-      await generateMatchesForActivity(id);
-      toast.success("Match generated for next week!");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to generate");
-    }
+    const r = await callAction(() => generateMatchesForActivity(id), "Failed to generate");
+    if (r.ok) toast.success("Match generated for next week!");
+    else toast.error(r.message);
   }
 
   function openEdit(a: Activity) {
@@ -273,40 +276,49 @@ export default function ActivitiesPage() {
     // An open squad's minimum is any whole number from 2: the server checks it.
     if (!openSquad && !checked.ok) return toast.error(rangeError(checked.error, checked.field));
     setESaving(true);
-    try {
-      await updateActivity(editId, {
-        name: eName,
-        dayOfWeek: parseInt(eDay),
-        time: eTime,
-        venue: eVenue,
-        venuePick: pickForSubmit(eVenuePick, eVenue),
-        ...(feeChanged ? { feePerPlayer: eFee } : {}),
-        ...timings.patch,
-      });
-      if ((minChanged && min.ok) || (maxChanged && max.ok)) {
-        await setActivityPlayerRange(editId, {
-          ...(minChanged && min.ok ? { min: min.value } : {}),
-          ...(maxChanged && max.ok ? { max: max.value } : {}),
-        });
-      }
-      toast.success("Activity updated");
-      setEditId(null);
-      reloadAfterSave();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update");
-    } finally {
+    const id = editId;
+    const saved = await callAction(
+      () =>
+        updateActivity(id, {
+          name: eName,
+          dayOfWeek: parseInt(eDay),
+          time: eTime,
+          venue: eVenue,
+          venuePick: pickForSubmit(eVenuePick, eVenue),
+          ...(feeChanged ? { feePerPlayer: eFee } : {}),
+          ...timings.patch,
+        }),
+      "Failed to update",
+    );
+    if (!saved.ok) {
       setESaving(false);
+      return toast.error(saved.message);
     }
+    if ((minChanged && min.ok) || (maxChanged && max.ok)) {
+      const ranged = await callAction(
+        () =>
+          setActivityPlayerRange(id, {
+            ...(minChanged && min.ok ? { min: min.value } : {}),
+            ...(maxChanged && max.ok ? { max: max.value } : {}),
+          }),
+        "Failed to update",
+      );
+      if (!ranged.ok) {
+        setESaving(false);
+        return toast.error(ranged.message);
+      }
+    }
+    setESaving(false);
+    toast.success("Activity updated");
+    setEditId(null);
+    reloadAfterSave();
   }
 
   async function handleToggleActive(a: Activity) {
-    try {
-      await updateActivity(a.id, { isActive: !a.isActive });
-      toast.success(a.isActive ? "Deactivated" : "Activated");
-      loadActivities();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update");
-    }
+    const r = await callAction(() => updateActivity(a.id, { isActive: !a.isActive }), "Failed to update");
+    if (!r.ok) return toast.error(r.message);
+    toast.success(a.isActive ? "Deactivated" : "Activated");
+    loadActivities();
   }
 
   if (loading) return <div className="p-10 text-center text-slate-400">Loading…</div>;

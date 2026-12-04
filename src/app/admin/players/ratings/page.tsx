@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { seedPlayerRating } from "@/app/actions/players";
+import { callAction } from "@/lib/action-result";
 import { isUnchangedSeed, parseSeedBox, seedBoxValue } from "@/lib/default-seed";
 import { t } from "@/lib/i18n/t";
 import { DEFAULT_LANG, type Lang } from "@/lib/i18n/lang";
@@ -108,17 +109,22 @@ export default function BulkRatingsPage() {
       return;
     }
     setStates((s) => ({ ...s, [userId]: "saving" }));
-    try {
-      await seedPlayerRating(userId, orgId, num);
-      setStates((s) => ({ ...s, [userId]: "saved" }));
-      setPlayers((prev) => prev.map((p) => (p.id === userId ? { ...p, seedRating: num } : p)));
-      setTimeout(() => {
-        setStates((s) => (s[userId] === "saved" ? { ...s, [userId]: "idle" } : s));
-      }, 2000);
-    } catch (err) {
+    // A refusal (outside 1 to 10, the player has left) comes back as
+    // `{ ok: false, error }` and is shown as written; a thrown error shows
+    // the fallback, because Next hides its message in production
+    // (lib/action-result.ts).
+    const club = orgId;
+    const r = await callAction(() => seedPlayerRating(userId, club, num), "Save failed");
+    if (!r.ok) {
       setStates((s) => ({ ...s, [userId]: "error" }));
-      setErrors((e) => ({ ...e, [userId]: err instanceof Error ? err.message : "Save failed" }));
+      setErrors((e) => ({ ...e, [userId]: r.message }));
+      return;
     }
+    setStates((s) => ({ ...s, [userId]: "saved" }));
+    setPlayers((prev) => prev.map((p) => (p.id === userId ? { ...p, seedRating: num } : p)));
+    setTimeout(() => {
+      setStates((s) => (s[userId] === "saved" ? { ...s, [userId]: "idle" } : s));
+    }, 2000);
   }
 
   const filtered = useMemo(() => {

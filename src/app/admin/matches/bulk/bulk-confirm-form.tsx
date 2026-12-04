@@ -15,6 +15,7 @@ import {
   bulkCancelMatches,
   bulkRestoreMatches,
 } from "@/app/actions/block-bookings";
+import { callAction } from "@/lib/action-result";
 
 interface Row {
   id: string;
@@ -61,25 +62,28 @@ export function BulkConfirmForm({
     const ids = [...checked];
     if (ids.length === 0) return toast.error("Nothing selected");
     setSubmitting(true);
-    try {
-      if (mode === "cancel") {
-        const res = await bulkCancelMatches({ matchIds: ids, announce });
-        toast.success(
-          `${res.cancelled} matches cancelled` +
-            (res.announced
-              ? ", one announcement queued for the group."
-              : " silently, no group message."),
-        );
-      } else {
-        const res = await bulkRestoreMatches({ matchIds: ids });
-        toast.success(`${res.restored} matches restored (no group message).`);
-      }
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
-    } finally {
-      setSubmitting(false);
+    // A refusal comes back as `{ ok: false, error }` and is toasted as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts).
+    let done: string | null = null;
+    let failed: string | null = null;
+    if (mode === "cancel") {
+      const r = await callAction(() => bulkCancelMatches({ matchIds: ids, announce }), "Action failed");
+      if (r.ok) {
+        done =
+          `${r.value.cancelled} matches cancelled` +
+          (r.value.announced ? ", one announcement queued for the group." : " silently, no group message.");
+      } else failed = r.message;
+    } else {
+      const r = await callAction(() => bulkRestoreMatches({ matchIds: ids }), "Action failed");
+      if (r.ok) done = `${r.value.restored} matches restored (no group message).`;
+      else failed = r.message;
     }
+    if (done) {
+      toast.success(done);
+      router.refresh();
+    } else if (failed) toast.error(failed);
+    setSubmitting(false);
   }
 
   const verb = mode === "cancel" ? "Cancel" : "Restore";
