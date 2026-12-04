@@ -79,7 +79,14 @@ export function treeRss(procs: Proc[], rootPid: number): number {
 }
 
 /** Lower-cased, forward slashes, so Windows paths compare however they were spelled. */
-const norm = (s: string) => s.replace(/\\/g, "/").toLowerCase();
+const norm = (s: string) =>
+  s
+    .replace(/\\/g, "/")
+    .toLowerCase()
+    .replace(/\/{2,}/g, "/")
+    // npx on Windows runs `node_modules/.bin/next.cmd`, which starts
+    // `node_modules/.bin\\..\next/dist/bin/next`: the same file.
+    .replace(/\/\.bin\/\.\.\//g, "/");
 const under = (repo: string, ...parts: string[]) => `${norm(repo).replace(/\/+$/, "")}/${parts.join("/")}/`;
 
 /** Every postgres started from THIS checkout's embedded-postgres binaries,

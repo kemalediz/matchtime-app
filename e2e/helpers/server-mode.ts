@@ -1,14 +1,16 @@
 /**
  * Which Next server the e2e suite runs against.
  *
- * DEFAULT: a PRODUCTION BUILD (`next build`, then `next start`). Owner's
+ * WEB SPECS: a PRODUCTION BUILD (`next build`, then `next start`). Owner's
  * decision, 4 Dec 2026: `next dev` grew past 10 to 12 GB on Windows
  * during the web specs and starved every other session on the machine,
  * and `NODE_OPTIONS=--max-old-space-size` did not hold it (the dev
  * server's memory is mostly the bundler's, outside the V8 heap).
  *
- * The dev server is still there for the cases that need it, but only on
- * an explicit `MT_E2E_SERVER=dev`.
+ * api/ and sim/ keep `next dev`, and so do the web specs on
+ * NEEDS_DEV_SERVER below (the production server refuses a test stub they
+ * need). `serverModeForRun` is the one rule; `MT_E2E_SERVER=dev|prod`
+ * overrides it for everything but NEEDS_DEV_SERVER.
  *
  * The production build goes to its own folder, `.e2e/next`, never `.next`,
  * so a run cannot clobber a developer's own build or dev cache. next.config.ts
@@ -39,14 +41,75 @@ export const E2E_DIST_DIR = ".e2e/next";
 /** `MT_E2E_FORCE_BUILD=1` rebuilds even when the stamp says current. */
 export const FORCE_BUILD_ENV = "MT_E2E_FORCE_BUILD";
 
-export function resolveServerMode(env: Record<string, string | undefined> = process.env): ServerMode {
+/**
+ * WEB SPECS THAT STAY ON THE DEV SERVER, in one place.
+ *
+ * Why: `next start` runs with NODE_ENV=production, and
+ * `stubSeamAllowed()` (src/lib/pipeline/who-is-who.ts) refuses the
+ * who-is-who person-picker stub under production. So on the production
+ * server `personPickerFor` would call the real model, with the suite's
+ * empty key, for any name a message quotes. Product code is not changed
+ * for the harness, so these specs run on `next dev`, in their own batch,
+ * with the same memory floor and per-batch cleanup as every other batch.
+ *
+ * Which: every web spec that reaches `/api/whatsapp/analyze` or
+ * `/api/whatsapp/dm-reply` (directly, through `postAnalyze`, through the
+ * sim worlds, or by feeding the monthly reader's legacy stub). Both routes
+ * can reach `personPickerFor` (analyze through the engines and HQ readers;
+ * dm-reply through inbound-dm and month-newcomers). The list is deliberately
+ * the conservative one: a spec can leave it once it is shown to pass on
+ * the production server. server-mode.test.ts fails if a web spec reaching
+ * either route is missing from it.
+ */
+export const NEEDS_DEV_SERVER: readonly string[] = [
+  "web/admin-players-remove-bench.spec.ts",
+  "web/month-payment.spec.ts",
+  "web/month-setup.spec.ts",
+  "web/monthly-squad.spec.ts",
+  "web/play-elsewhere.spec.ts",
+  "web/play-friend-link.spec.ts",
+  "web/play-manage.spec.ts",
+  "web/play-pending-reminder.spec.ts",
+  "web/play-short-form.spec.ts",
+  "web/play-signup.spec.ts",
+  "web/pool-offer.spec.ts",
+];
+
+/** A spec path as a Playwright filter relative to e2e/, forward slashes. */
+export const normSpec = (f: string) => f.replace(/\\/g, "/").replace(/^\.?\/?e2e\//, "").replace(/\/+$/, "");
+
+export function needsDevServer(file: string): boolean {
+  return NEEDS_DEV_SERVER.includes(normSpec(file));
+}
+
+/** What MT_E2E_SERVER names, or null when it is unset. */
+export function explicitServerMode(env: Record<string, string | undefined> = process.env): ServerMode | null {
   const v = env[SERVER_MODE_ENV];
-  if (v === undefined || v === "" || v === "prod") return "prod";
-  if (v === "dev") return "dev";
+  if (v === undefined || v === "") return null;
+  if (v === "dev" || v === "prod") return v;
   throw new Error(
-    `e2e: ${SERVER_MODE_ENV}="${v}" is not a server mode. Leave it unset for the production ` +
-      `build (the default), or set ${SERVER_MODE_ENV}=dev to run against \`next dev\`.`,
+    `e2e: ${SERVER_MODE_ENV}="${v}" is not a server mode. Leave it unset for the default ` +
+      `(production build for web specs, next dev for the rest), or set it to dev or prod.`,
   );
+}
+
+/**
+ * The server one run (or one batch) gets:
+ *   1. a spec on NEEDS_DEV_SERVER in the selection → dev, always (it cannot
+ *      pass on the production server; batching keeps those apart);
+ *   2. otherwise MT_E2E_SERVER, when set;
+ *   3. otherwise the production build when every selected spec is under
+ *      web/ (the web batches, or a web file run on its own);
+ *   4. otherwise dev: api/, sim/, a mixed selection and the unscoped run
+ *      keep the dev server they always had.
+ */
+export function serverModeForRun(opts: { env?: Record<string, string | undefined>; files: string[] }): ServerMode {
+  const files = opts.files.map(normSpec);
+  if (files.some(needsDevServer)) return "dev";
+  const explicit = explicitServerMode(opts.env ?? process.env);
+  if (explicit) return explicit;
+  if (files.length > 0 && files.every((f) => f === "web" || f.startsWith("web/"))) return "prod";
+  return "dev";
 }
 
 /** The shell command Playwright's webServer runs. Production uses this

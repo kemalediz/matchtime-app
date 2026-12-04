@@ -30,8 +30,10 @@ export const UNBATCHED_ENV = "MT_E2E_UNBATCHED";
 const GB = 1024 ** 3;
 
 /** Spec files grouped by folder, each folder in name order, cut into
- *  chunks of `size`. A batch never spans two folders. */
-export function planBatches(files: string[], size: number): string[][] {
+ *  chunks of `size`. A batch never spans two folders. Files `isolate`
+ *  picks (the web specs that need the dev server) go in batches of their
+ *  own after the rest of their folder, so no batch mixes the two servers. */
+export function planBatches(files: string[], size: number, isolate: (file: string) => boolean = () => false): string[][] {
   if (!Number.isInteger(size) || size < 1) throw new Error(`e2e: batch size must be a whole number of at least 1, got ${size}`);
   const byDir = new Map<string, string[]>();
   for (const f of files) {
@@ -39,17 +41,26 @@ export function planBatches(files: string[], size: number): string[][] {
     byDir.set(dir, [...(byDir.get(dir) ?? []), f]);
   }
   const batches: string[][] = [];
+  const chunk = (list: string[]) => {
+    for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
+  };
   for (const dir of [...byDir.keys()].sort()) {
     const list = byDir.get(dir)!.sort();
-    for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
+    chunk(list.filter((f) => !isolate(f)));
+    chunk(list.filter(isolate));
   }
   return batches;
 }
 
-/** Every `*.spec.ts` under e2e/<dir>, as Playwright filters relative to e2e/. */
+/** Every `*.spec.ts` under e2e/<dir> (or that one spec file), as Playwright
+ *  filters relative to e2e/. */
 export function listSpecFiles(e2eRoot: string, dirs: string[]): string[] {
   const out: string[] = [];
   const walk = (abs: string) => {
+    if (!statSync(abs).isDirectory()) {
+      if (abs.endsWith(".spec.ts")) out.push(path.relative(e2eRoot, abs).split(path.sep).join("/"));
+      return;
+    }
     for (const name of readdirSync(abs)) {
       const p = path.join(abs, name);
       if (statSync(p).isDirectory()) walk(p);

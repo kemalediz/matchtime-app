@@ -5,29 +5,81 @@
  * 10 GB on Windows during the web specs and starved every other session.
  * The dev server is still reachable, but only by asking for it by name.
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   E2E_DIST_DIR,
   E2E_DIST_DIR_ENV,
+  NEEDS_DEV_SERVER,
   SERVER_MODE_ENV,
   buildFingerprint,
-  resolveServerMode,
+  explicitServerMode,
+  needsDevServer,
+  serverModeForRun,
   selectionStartsServer,
   serverEnvFor,
   webServerCommand,
 } from "./server-mode";
 
-describe("resolveServerMode", () => {
-  it("is the production build unless the dev server is asked for by name", () => {
-    expect(resolveServerMode({})).toBe("prod");
-    expect(resolveServerMode({ [SERVER_MODE_ENV]: "" })).toBe("prod");
-    expect(resolveServerMode({ [SERVER_MODE_ENV]: "prod" })).toBe("prod");
-    expect(resolveServerMode({ [SERVER_MODE_ENV]: "dev" })).toBe("dev");
+describe("explicitServerMode", () => {
+  it("is what MT_E2E_SERVER names, or nothing when it is unset", () => {
+    expect(explicitServerMode({})).toBeNull();
+    expect(explicitServerMode({ [SERVER_MODE_ENV]: "" })).toBeNull();
+    expect(explicitServerMode({ [SERVER_MODE_ENV]: "prod" })).toBe("prod");
+    expect(explicitServerMode({ [SERVER_MODE_ENV]: "dev" })).toBe("dev");
   });
 
   it("refuses a value it does not know rather than guessing", () => {
-    expect(() => resolveServerMode({ [SERVER_MODE_ENV]: "1" })).toThrow(/MT_E2E_SERVER/);
-    expect(() => resolveServerMode({ [SERVER_MODE_ENV]: "development" })).toThrow(/dev/);
+    expect(() => explicitServerMode({ [SERVER_MODE_ENV]: "1" })).toThrow(/MT_E2E_SERVER/);
+    expect(() => explicitServerMode({ [SERVER_MODE_ENV]: "development" })).toThrow(/dev/);
+  });
+});
+
+describe("serverModeForRun", () => {
+  const mode = (files: string[], env: Record<string, string> = {}) => serverModeForRun({ env, files });
+
+  it("serves web specs from the production build", () => {
+    expect(mode(["web/pay.spec.ts", "web/rate.spec.ts"])).toBe("prod");
+    expect(mode(["e2e/web/pay.spec.ts"])).toBe("prod");
+    expect(mode(["e2e\\web\\pay.spec.ts"])).toBe("prod");
+  });
+
+  it("keeps the dev server for api/ and sim/, and for an unscoped run", () => {
+    expect(mode(["api/admin-group-teams-by-fact.spec.ts"])).toBe("dev");
+    expect(mode(["sim/"])).toBe("dev");
+    expect(mode([])).toBe("dev");
+    // A mixed selection is not a web run.
+    expect(mode(["web/pay.spec.ts", "api/x.spec.ts"])).toBe("dev");
+  });
+
+  it("puts a web spec that needs the who-is-who stub on the dev server, whatever the env says", () => {
+    expect(mode(["web/pool-offer.spec.ts"])).toBe("dev");
+    expect(mode(["web/month-payment.spec.ts", "web/play-signup.spec.ts"])).toBe("dev");
+    expect(mode(["web/pool-offer.spec.ts"], { [SERVER_MODE_ENV]: "prod" })).toBe("dev");
+  });
+
+  it("lets MT_E2E_SERVER choose for everything else", () => {
+    expect(mode(["web/pay.spec.ts"], { [SERVER_MODE_ENV]: "dev" })).toBe("dev");
+    expect(mode(["api/x.spec.ts"], { [SERVER_MODE_ENV]: "prod" })).toBe("prod");
+  });
+});
+
+describe("NEEDS_DEV_SERVER", () => {
+  const webDir = path.join(process.cwd(), "e2e", "web");
+
+  it("names only spec files that exist", () => {
+    for (const f of NEEDS_DEV_SERVER) expect(existsSync(path.join(process.cwd(), "e2e", f)), f).toBe(true);
+  });
+
+  it("holds every web spec that reaches the analyze or dm-reply route (both can reach personPickerFor)", () => {
+    const reaches = /api\/whatsapp\/(analyze|dm-reply)|postAnalyze|from "\.\.\/sim\/|monthly-reader-legacy/;
+    const missing = readdirSync(webDir)
+      .filter((f) => f.endsWith(".spec.ts"))
+      .filter((f) => reaches.test(readFileSync(path.join(webDir, f), "utf8")))
+      .map((f) => `web/${f}`)
+      .filter((f) => !needsDevServer(f));
+    expect(missing).toEqual([]);
   });
 });
 

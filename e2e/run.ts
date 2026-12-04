@@ -37,11 +37,13 @@
  *      and schema-push.test.ts fails if any other harness file names it.
  *   3. Seeds the fixture world (e2e/helpers/seed.ts).
  *   4. Writes .env.e2e (gitignored) documenting the test DB URL + ports.
- *   5. Makes the PRODUCTION build in .e2e/next if the one there is stale
- *      (helpers/server-mode.ts), then runs `playwright test` with the full
- *      test env (helpers/env.ts); Playwright's webServer boots `next start`
- *      (`next dev` only on MT_E2E_SERVER=dev) on this checkout's app port
- *      with that env, and never reuses a server it did not start.
+ *   5. Picks the server (helpers/server-mode.ts serverModeForRun): web
+ *      specs get the PRODUCTION build, made in .e2e/next if the one there
+ *      is stale; api/, sim/ and the web specs on NEEDS_DEV_SERVER keep
+ *      `next dev`. Then runs `playwright test` with the full test env
+ *      (helpers/env.ts); Playwright's webServer boots that server on this
+ *      checkout's app port with that env, and never reuses a server it
+ *      did not start.
  *   6. Kills whatever of this checkout's server is still alive, by pid,
  *      and stops the embedded Postgres with `pg_ctl stop`, then sweeps its
  *      processes by pid (data dir persists for fast re-runs).
@@ -104,7 +106,9 @@ import {
   buildIsCurrent,
   collectBuildInputs,
   distDirAbs,
-  resolveServerMode,
+  explicitServerMode,
+  needsDevServer,
+  serverModeForRun,
   selectionStartsServer,
   serverEnvFor,
   writeBuildStamp,
@@ -282,7 +286,6 @@ class BuildFailedError extends Error {
   }
 }
 
-let SERVER_MODE: ServerMode = "prod";
 let MIN_FREE = 0;
 
 function assertMemoryFloor(when: string): void {
@@ -525,23 +528,24 @@ async function main(): Promise<number> {
   // and pasted scoreboard can be traced back to the world it came from.
   console.log(`[e2e] ${describePorts(E2E_PORTS)}`);
 
+  // Batch mode: `--batch <folder or spec>...`; everything else is one run.
+  const argv = process.argv.slice(2);
+  const batchMode = argv[0] === "--batch";
+  let singleMode: ServerMode = "dev";
   try {
-    SERVER_MODE = resolveServerMode();
+    explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
     MIN_FREE = minFreeBytes();
+    if (!batchMode) singleMode = serverModeForRun({ files: argv.filter((a) => !a.startsWith("-")) });
   } catch (err) {
     throw new E2EPreflightError((err as Error).message);
   }
   console.log(
-    SERVER_MODE === "prod"
-      ? `[e2e] server: PRODUCTION build (next build into .e2e/next, then next start). ` +
-          `${SERVER_MODE_ENV}=dev runs next dev instead.`
-      : `[e2e] server: next dev (${SERVER_MODE_ENV}=dev). The default is the production build.`,
+    `[e2e] server: web specs on the PRODUCTION build (next build into .e2e/next, then next start); ` +
+      `api/, sim/ and the web specs that need the who-is-who stub on next dev ` +
+      `(helpers/server-mode.ts). ${SERVER_MODE_ENV}=dev|prod overrides.`,
   );
   console.log(`[e2e] memory floor: stops if free system memory drops under ${fmtGb(MIN_FREE)} (now ${fmtGb(os.freemem())} free).`);
 
-  // Batch mode: `--batch <folder>...`; everything else is one run.
-  const argv = process.argv.slice(2);
-  const batchMode = argv[0] === "--batch";
   let batches: string[][] = [];
   let batchArgs: ReturnType<typeof parseBatchArgs> | null = null;
   if (batchMode) {
@@ -550,7 +554,7 @@ async function main(): Promise<number> {
     } catch (err) {
       throw new E2EPreflightError((err as Error).message);
     }
-    batches = planBatches(listSpecFiles(path.join(REPO_ROOT, "e2e"), batchArgs.dirs), batchArgs.size);
+    batches = planBatches(listSpecFiles(path.join(REPO_ROOT, "e2e"), batchArgs.dirs), batchArgs.size, needsDevServer);
     if (batchArgs.start > batches.length) {
       throw new E2EPreflightError(`e2e: --start ${batchArgs.start} is past the last batch (${batches.length}).`);
     }
@@ -581,7 +585,7 @@ async function main(): Promise<number> {
     dbPort: E2E.DB_PORT,
   });
   try {
-    if (!batchMode) return await runSuite(argv);
+    if (!batchMode) return await runSuite(argv, "the run", singleMode);
     return await runBatches(batches, batchArgs!);
   } finally {
     releaseLock();
@@ -599,9 +603,10 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
   const failed: number[] = [];
   for (let i = args.start; i <= last; i++) {
     const files = batches[i - 1];
-    console.log(`\n[e2e] ── batch ${i}/${total}: ${files.join(" ")}`);
+    const mode = serverModeForRun({ files });
+    console.log(`\n[e2e] ── batch ${i}/${total} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`);
     assertMemoryFloor(`before batch ${i}/${total}; resume with --start ${i}`);
-    const code = await runSuite([...files, ...args.passthrough], `batch ${i}/${total}`);
+    const code = await runSuite([...files, ...args.passthrough], `batch ${i}/${total}`, mode);
     console.log(`[e2e] ── batch ${i}/${total} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
     if (code !== 0) failed.push(i);
   }
@@ -613,7 +618,10 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
   return failed.length ? 1 : 0;
 }
 
-async function runSuite(pwSelection: string[], label = "the run"): Promise<number> {
+async function runSuite(pwSelection: string[], label: string, mode: ServerMode): Promise<number> {
+  if (selectionStartsServer(pwSelection)) {
+    console.log(`[e2e] server for ${label}: ${mode === "prod" ? "production build (next start)" : "next dev"}.`);
+  }
   await reapOrphanedPostgres();
   await assertAppPortAvailable(E2E.APP_PORT);
   const dbPort = await inspectDbPort({
@@ -805,15 +813,24 @@ async function runSuite(pwSelection: string[], label = "the run"): Promise<numbe
 
     // The production build, made once and reused while its inputs hold.
     // After the seed, so the database it may read at build time is up.
-    if (SERVER_MODE === "prod" && selectionStartsServer(pwSelection)) await ensureProductionBuild();
+    if (mode === "prod" && selectionStartsServer(pwSelection)) await ensureProductionBuild();
 
     console.log("[e2e] running Playwright…");
     const { cmd, args } = nodeTool("playwright", ["test", ...pwSelection]);
     try {
-      const r = await runGuarded(cmd, args, { ...buildTestEnv(), MT_E2E: "1" }, { label, sample: "server" });
+      // MT_E2E_SERVER carries this run's resolved mode to playwright.config.ts.
+      const r = await runGuarded(
+        cmd,
+        args,
+        { ...buildTestEnv(), MT_E2E: "1", [SERVER_MODE_ENV]: mode },
+        { label, sample: "server" },
+      );
       if (r.stopped) throw new MemoryFloorError(r.stopped);
       if (selectionStartsServer(pwSelection)) {
-        console.log(`[e2e] server: peak memory of the Next server during ${label}: ${fmtGb(r.peakRss)} (sampled every 5 s).`);
+        console.log(
+          `[e2e] server: peak memory of the Next server (${mode === "prod" ? "next start" : "next dev"}) during ${label}: ` +
+            `${fmtGb(r.peakRss)} (sampled every 5 s).`,
+        );
       }
       if (meter) assertMeterSawTraffic(meter, r.code);
       return r.code;

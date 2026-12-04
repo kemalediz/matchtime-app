@@ -3,9 +3,11 @@
  * files at a time, a fresh server per batch, and a batch stops when the
  * machine's free memory drops under 8 GB.
  */
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BATCH_SIZE,
+  listSpecFiles,
   MIN_FREE_GB_ENV,
   isWholeFolderSelection,
   memoryVerdict,
@@ -31,9 +33,27 @@ describe("planBatches", () => {
     expect(plan).toEqual([["sim/b.spec.ts"], ["sim/vets/a.spec.ts", "sim/vets/c.spec.ts"]]);
   });
 
+  it("puts isolated files in their own batch after the folder's others, never beside them", () => {
+    const files = ["web/a.spec.ts", "web/dev1.spec.ts", "web/b.spec.ts", "web/dev2.spec.ts", "web/c.spec.ts"];
+    const isolate = (f: string) => f.includes("dev");
+    expect(planBatches(files, 2, isolate)).toEqual([
+      ["web/a.spec.ts", "web/b.spec.ts"],
+      ["web/c.spec.ts"],
+      ["web/dev1.spec.ts", "web/dev2.spec.ts"],
+    ]);
+  });
+
   it("refuses a batch size that is not a positive whole number", () => {
     expect(() => planBatches(["web/a.spec.ts"], 0)).toThrow();
     expect(() => planBatches(["web/a.spec.ts"], 1.5)).toThrow();
+  });
+});
+
+describe("listSpecFiles", () => {
+  const e2e = path.join(process.cwd(), "e2e");
+  it("takes a single spec file as well as a folder", () => {
+    expect(listSpecFiles(e2e, ["web/pool-offer.spec.ts"])).toEqual(["web/pool-offer.spec.ts"]);
+    expect(listSpecFiles(e2e, ["web"])).toContain("web/pool-offer.spec.ts");
   });
 });
 

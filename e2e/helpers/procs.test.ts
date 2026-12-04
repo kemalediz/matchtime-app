@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Proc,
   appServerLeftovers,
+  appServerRoots,
   clusterProcesses,
   descendantsOf,
   orphanedPostgresChildren,
@@ -116,6 +117,21 @@ describe("appServerLeftovers", () => {
       p(601, 600, "node start-server.js", "node.exe"),
     ];
     expect(appServerLeftovers(procs, [601], REPO).ours.map((x) => x.pid)).toEqual([601]);
+  });
+
+  it("finds the dev server npx started through node_modules/.bin (its path has a /.bin/../ in it)", () => {
+    const viaBin = `${REPO}\\node_modules\\.bin\\..\\next\\dist\\bin\\next`;
+    const procs = [
+      p(800, 1, `"node.exe" "${viaBin}" dev --port 3361`, "C:\\node\\node.exe"),
+      p(801, 800, `"node.exe" "${REPO}\\node_modules\\next\\dist\\server\\lib\\start-server.js"`, "C:\\node\\node.exe"),
+    ];
+    expect(appServerRoots(procs, REPO, 3361).map((x) => x.pid)).toEqual([800]);
+    expect(appServerLeftovers(procs, [801], REPO).ours.map((x) => x.pid)).toEqual([801]);
+  });
+
+  it("copes with the doubled backslash next.cmd really writes (`.bin\\\\..\\next`), as seen on this machine", () => {
+    const real = `"C:\\Program Files\\nodejs\\node.exe"  "${REPO}\\node_modules\\.bin\\\\..\\next\\dist\\bin\\next" dev --port 3361`;
+    expect(appServerRoots([p(900, 1, real, "C:\\Program Files\\nodejs\\node.exe")], REPO, 3361).map((x) => x.pid)).toEqual([900]);
   });
 
   it("refuses to call a listener ours when nothing ties it to this checkout", () => {

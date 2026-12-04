@@ -9,7 +9,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { E2E, E2E_BASE_URL, assertSafeTestDbUrl, buildTestEnv, rehearsalServerEnv } from "./e2e/helpers/env";
 import { binPath } from "./e2e/helpers/node-cli";
-import { resolveServerMode, serverEnvFor, webServerCommand } from "./e2e/helpers/server-mode";
+import { explicitServerMode, serverEnvFor, webServerCommand } from "./e2e/helpers/server-mode";
 
 if (process.env.MT_E2E !== "1") {
   throw new Error(
@@ -21,7 +21,9 @@ if (process.env.MT_E2E !== "1") {
 
 const testEnv = buildTestEnv();
 assertSafeTestDbUrl(testEnv.DATABASE_URL);
-const serverMode = resolveServerMode();
+// run.ts resolves the mode for each run or batch (serverModeForRun) and
+// always passes it in MT_E2E_SERVER; dev is what an unset value has always meant.
+const serverMode = explicitServerMode() ?? "dev";
 
 // Make the SAME safe env visible to the Playwright worker processes —
 // fixtures import src/lib/magic-link (needs AUTH_SECRET) and helpers
@@ -46,9 +48,9 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
   },
   webServer: {
-    // The PRODUCTION build by default (`next start` on the build run.ts made
-    // in .e2e/next); `next dev` only on MT_E2E_SERVER=dev. See
-    // e2e/helpers/server-mode.ts for why (the dev server grew past 10 GB).
+    // Web specs: the PRODUCTION build (`next start` on the build run.ts made
+    // in .e2e/next). api/, sim/ and the web specs on NEEDS_DEV_SERVER:
+    // `next dev`. See e2e/helpers/server-mode.ts for why.
     command: webServerCommand(serverMode, E2E.APP_PORT, { node: process.execPath, nextBin: binPath("next") }),
     url: `${E2E_BASE_URL}/login`,
     // NEVER adopt a server this run did not start. `reuseExistingServer:
