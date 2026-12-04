@@ -9,9 +9,10 @@
  * own pids or descends from one (the Next server), or when it serves THIS
  * checkout's data dir or descends from that postmaster (Postgres).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type Proc,
+  MemoryStopKiller,
   RunPids,
   appServerLeftovers,
   clusterProcesses,
@@ -363,5 +364,70 @@ describe("listener parsers", () => {
       { port: 54661, pid: 201 },
       { port: 3361, pid: 300 },
     ]);
+  });
+});
+
+describe("final review of 8333610a", () => {
+  describe("RunPids never owns a browser that is not Playwright's own", () => {
+    const tree = [
+      p(5000, 1, "node playwright test", "node.exe"),
+      p(5001, 5000, "pw chromium", "C:\\Users\\dev\\AppData\\Local\\ms-playwright\\chromium-1200\\chrome-win\\chrome.exe"),
+      p(5002, 5000, "open report", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
+      p(5003, 5002, "renderer", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
+      p(5004, 5002, "crashpad", "C:\\Program Files\\Google\\Chrome\\Application\\chrome_crashpad_handler.exe"),
+      p(5005, 5000, "edge", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"),
+      p(5006, 5000, "firefox", "C:\\Program Files\\Mozilla Firefox\\firefox.exe"),
+    ];
+
+    it("keeps Playwright's bundled browser, drops the user's Chrome, Edge and Firefox and everything under them", () => {
+      const run = new RunPids(5000);
+      expect(run.liveTree(tree).map((x) => x.pid).sort()).toEqual([5000, 5001]);
+    });
+  });
+
+  describe("MemoryStopKiller retries until the child is gone", () => {
+    it("falls back to the direct child's handle when the tree kill found nothing, and retries on later ticks", async () => {
+      let alive = true;
+      const killTree = vi.fn(async () => [] as number[]);
+      const killChild = vi.fn(() => {
+        alive = false;
+      });
+      const k = new MemoryStopKiller(killTree, killChild, () => alive);
+      await k.tick();
+      expect(killTree).toHaveBeenCalledTimes(1);
+      expect(killChild).toHaveBeenCalledTimes(1);
+      await k.tick();
+      expect(killTree).toHaveBeenCalledTimes(1); // the child is gone: nothing more to do
+    });
+
+    it("a tree kill that throws (listing timed out) still kills the child, and the next tick tries the tree again", async () => {
+      let alive = true;
+      let n = 0;
+      const killTree = vi.fn(async () => {
+        n += 1;
+        if (n === 1) throw new Error("timeout");
+        return [7];
+      });
+      const killChild = vi.fn(() => {}); // the handle kill did not take yet
+      const k = new MemoryStopKiller(killTree, killChild, () => alive);
+      await k.tick();
+      expect(killChild).toHaveBeenCalledTimes(1);
+      await k.tick();
+      expect(killTree).toHaveBeenCalledTimes(2);
+      alive = false;
+      await k.tick();
+      expect(killTree).toHaveBeenCalledTimes(2);
+    });
+
+    it("never runs two attempts at once", async () => {
+      let release!: () => void;
+      const killTree = vi.fn(() => new Promise<number[]>((r) => (release = () => r([1]))));
+      const k = new MemoryStopKiller(killTree, () => {}, () => true);
+      const first = k.tick();
+      await k.tick();
+      expect(killTree).toHaveBeenCalledTimes(1);
+      release();
+      await first;
+    });
   });
 });

@@ -197,12 +197,15 @@ export function withPartOutputDir(flags: string[], label: string): string[] {
  * and no spelling of the filter (`web`, `e2e/web`, `eb/`, `web/p`, `.`)
  * gets around it, because the count is of resolved files.
  */
-export function unbatchedWebRefusal(resolved: string[], batchSize: number, filters: string[] = []): string | null {
+export function unbatchedWebRefusal(resolved: string[], batchSize: number, filters: string[] = [], flags: string[] = []): string | null {
   const web = resolved.filter((f) => f.startsWith("web/")).length;
   if (web <= batchSize) return null;
   // `npm run test:e2e:web -- <filter>` would add the filter to `--batch web`,
-  // which runs every web spec; the filter alone goes straight to --batch.
-  const batched = ["npx", "tsx", "e2e/run.ts", "--batch", ...(filters.length ? filters : ["web/play"])].map(shellWord).join(" ");
+  // which runs every web spec; the filter alone goes straight to --batch,
+  // and the run's Playwright flags follow `--`.
+  const batched = ["npx", "tsx", "e2e/run.ts", "--batch", ...(filters.length ? filters : ["web/play"]), ...(flags.length ? ["--", ...flags] : [])]
+    .map(shellWord)
+    .join(" ");
   return (
     `e2e: REFUSING to run ${web} web specs on one server (more than a batch of ${batchSize}). ` +
     `Web specs run in batches, a fresh server each:\n  npm run test:e2e:web                  (every web spec)\n` +

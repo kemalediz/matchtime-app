@@ -283,6 +283,11 @@ describe("re-review of 19083245: selection", () => {
     expect(msg).not.toMatch(/test:e2e:web -- web/);
   });
 
+  it("the whole-web refusal's batched command keeps the forwarded flags after --", () => {
+    const msg = unbatchedWebRefusal(selectSpecs(E2E_ROOT, allSpecFiles(E2E_ROOT), ["web/p"]), 8, ["web/p"], ["--grep", "pay me"]) ?? "";
+    expect(msg).toContain('npx tsx e2e/run.ts --batch web/p -- --grep "pay me"');
+  });
+
   describe("interactive flags need a filter", () => {
     it("refuses --ui, --ui-host, --ui-port and --debug, in either spelling, when no spec filter is given", () => {
       for (const flags of [["--ui"], ["--ui-port", "8080"], ["--ui-port=8080"], ["--ui-host", "0.0.0.0"], ["--debug"], ["--debug=cli"]]) {

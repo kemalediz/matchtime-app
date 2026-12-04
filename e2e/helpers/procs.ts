@@ -128,7 +128,7 @@ const createdAfter = (child: Proc, parent: Proc) => child.start > 0 && child.sta
  * parent's pid on its children and hands the pid to a new process, so an
  * older process naming the pid is the orphan of an earlier holder.
  */
-export function descendantsOf(procs: Proc[], rootPid: number): Proc[] {
+export function descendantsOf(procs: Proc[], rootPid: number, prune?: (p: Proc) => boolean): Proc[] {
   const byParent = new Map<number, Proc[]>();
   for (const p of procs) byParent.set(p.ppid, [...(byParent.get(p.ppid) ?? []), p]);
   const seen = new Set<number>();
@@ -140,7 +140,8 @@ export function descendantsOf(procs: Proc[], rootPid: number): Proc[] {
     if (seen.has(p.pid)) continue;
     seen.add(p.pid);
     out.push(p);
-    for (const c of byParent.get(p.pid) ?? []) if (createdAfter(c, p)) stack.push(c);
+    // `prune` drops a child and everything under it.
+    for (const c of byParent.get(p.pid) ?? []) if (createdAfter(c, p) && !prune?.(c)) stack.push(c);
   }
   return out;
 }
@@ -176,6 +177,18 @@ const norm = (s: string) =>
     .replace(/\/\.bin\/\.\.\//g, "/");
 
 // ── Postgres: this checkout's cluster is its DATA DIR ────────────────
+
+/** A desktop browser (Chrome, Edge, Firefox) that is not one of Playwright's
+ *  bundled browsers (those live under `ms-playwright`). The UI mode and the
+ *  html report can open the user's own browser under our tree; it is never ours. */
+export function isForeignBrowser(p: Proc): boolean {
+  const base = norm(p.exe).replace(/^"|"$/g, "").split("/").pop() ?? "";
+  if (!/^(chrome|msedge|firefox)(\.exe)?$/.test(base)) return false;
+  // Where the binary lives: its path, or (when Windows gave only the image
+  // name) the program at the start of its command line.
+  const where = norm(p.exe).includes("/") ? norm(p.exe) : norm(/^"([^"]+)"|^(\S+)/.exec(p.cmd)?.slice(1).find(Boolean) ?? "");
+  return !where.includes("/ms-playwright/");
+}
 
 /** A Postgres process is the `postgres` executable (Windows: postgres.exe;
  *  POSIX children show the title `postgres: ...`). A command line that
@@ -350,10 +363,13 @@ export class RunPids {
   }
 
   /** Record the verified root, every process already ours that is still
-   *  alive, and everything created under them. Call it while the run goes. */
+   *  alive, and everything created under them. A browser that is not
+   *  Playwright's own (the user's Chrome, Edge or Firefox, opened by the UI
+   *  mode or the html report) is never ours, and nor is anything under it.
+   *  Call it while the run goes. */
   observe(procs: Proc[], nowMs = Date.now()): void {
-    const roots = procs.filter((p) => this.isRoot(p) || this.owns(p));
-    for (const r of roots) for (const p of descendantsOf(procs, r.pid)) if (this.afterRunStart(p)) this.record(p, nowMs);
+    const roots = procs.filter((p) => (this.isRoot(p) || this.owns(p)) && !isForeignBrowser(p));
+    for (const r of roots) for (const p of descendantsOf(procs, r.pid, isForeignBrowser)) if (this.afterRunStart(p)) this.record(p, nowMs);
   }
 
   /** Is this exact process (pid and creation time) one we saw? */
@@ -557,4 +573,36 @@ export async function listListeners(): Promise<Listener[]> {
     }
   }
   return parseLsofListeners(await sh("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"]));
+}
+
+/**
+ * The kill after a memory stop, retried on every tick until the child is
+ * gone. One attempt used to be all: a process listing that timed out or came
+ * back empty killed nothing. Each attempt runs the verified tree kill, then
+ * kills the direct child by the handle Node holds (pid-safe: never a pid
+ * Windows could have reused). Attempts never overlap.
+ */
+export class MemoryStopKiller {
+  private busy = false;
+  constructor(
+    private readonly killTree: () => Promise<number[]>,
+    private readonly killChild: () => void,
+    private readonly childAlive: () => boolean,
+  ) {}
+
+  async tick(): Promise<void> {
+    if (this.busy || !this.childAlive()) return;
+    this.busy = true;
+    try {
+      await this.killTree();
+    } catch {
+      // A listing that failed is retried on the next tick.
+    } finally {
+      try {
+        if (this.childAlive()) this.killChild();
+      } finally {
+        this.busy = false;
+      }
+    }
+  }
 }

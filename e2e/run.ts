@@ -150,6 +150,7 @@ import {
 import {
   type PostmasterRecord,
   type Proc,
+  MemoryStopKiller,
   RunPids,
   appServerLeftovers,
   clusterProcesses,
@@ -164,6 +165,7 @@ import {
   serverRoots,
 } from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
+import { stopOwnPostmaster, takePostmasterHandle } from "./helpers/pg-handle";
 import {
   E2EPreflightError,
   acquireRunLock,
@@ -368,8 +370,8 @@ function rssOfTrees(procs: Proc[], roots: number[]): number {
  *  creation time (helpers/procs.ts RunPids.liveTree, killVerified), never
  *  by a tree kill. A root pid whose process was created after spawn()
  *  returned is a reused pid, and nothing under it is touched. */
-async function killRunTree(run: RunPids): Promise<void> {
-  await killVerified(run.liveTree(await listProcesses()));
+async function killRunTree(run: RunPids): Promise<number[]> {
+  return killVerified(run.liveTree(await listProcesses()));
 }
 
 const SAMPLE_INTERVAL_MS = 3_000;
@@ -413,8 +415,19 @@ function runGuarded(
     });
     const watch = new MemoryFloorWatch(MIN_FREE);
     let warned = false;
+    // After a memory stop: the verified tree kill, then the direct child by
+    // its handle, retried every tick while the child is alive (helpers/procs.ts).
+    const killer = new MemoryStopKiller(
+      () => killRunTree(run),
+      () => child.kill(),
+      () => !finished && child.exitCode === null && child.signalCode === null,
+    );
     const memTimer = setInterval(() => {
-      if (stopped || finished) return;
+      if (finished) return;
+      if (stopped) {
+        void killer.tick();
+        return;
+      }
       const free = os.freemem();
       const v = watch.observe(free, Date.now());
       if (v.state === "ok") {
@@ -437,7 +450,7 @@ function runGuarded(
         `\n[e2e] free memory stayed under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
           `killing pid ${child.pid} and what it started, one verified pid at a time.`,
       );
-      if (child.pid) void killRunTree(run);
+      void killer.tick();
     }, 2_000);
     const sampleTimer = setInterval(async () => {
       if (sampling || finished) return;
@@ -574,40 +587,55 @@ async function pgCtlBinary(): Promise<string | null> {
   }
 }
 
+/** Postmaster handles this process holds. At exit each one still alive is
+ *  stopped by its handle (TerminateProcess on Windows: that one process,
+ *  never a reusable pid, never a tree), so a Ctrl-C mid-part leaves no
+ *  postmaster behind; its workers notice and exit, or the next run reaps them. */
+const heldPostmasters = new Set<ChildProcess>();
+process.on("exit", () => {
+  for (const c of heldPostmasters) if (c.exitCode === null && c.signalCode === null) c.kill();
+});
+
+function holdPostmaster(child: ChildProcess | undefined): ChildProcess | undefined {
+  if (child) {
+    heldPostmasters.add(child);
+    child.once("exit", () => heldPostmasters.delete(child));
+  }
+  return child;
+}
+
 /**
- * Stop this checkout's cluster and leave nothing behind.
+ * Stop this checkout's cluster and leave nothing behind. Never pg.stop():
+ * on Windows that is `taskkill /f /t` on a pid, and embedded-postgres's
+ * exit hook runs it for every instance still holding one (the harness took
+ * the handle away at start, helpers/pg-handle.ts).
  *
  * `pg_ctl stop -m fast` first: a clean shutdown, after which the
  * postmaster's children exit on their own. pg_ctl signals whatever pid
  * postmaster.pid names, so it is sent only when that pid is still OUR
  * postmaster (helpers/procs.ts confirmedPostmaster: a postgres process
  * created no later than the file's start time, not serving another data
- * dir); a reused pid could be another cluster's postmaster.
- * `embedded-postgres`'s own stop() on Windows is `taskkill /f` on the
- * postmaster, and that is how an `io_worker` child came to be left
- * orphaned holding the db port. Then every process of this cluster still
- * alive is killed by pid: the postmaster serving THIS checkout's
- * .e2e/pgdata, its children, and the orphaned children of the dead
- * postmaster postmaster.pid still names that are tied to this checkout's
- * db port (helpers/procs.ts clusterProcesses; never by binary path).
+ * dir); a reused pid could be another cluster's postmaster. Then, if the
+ * postmaster this run started is still alive, it is stopped by the handle
+ * Node holds. Then every process of this cluster still alive is killed by
+ * pid: the postmaster serving THIS checkout's .e2e/pgdata, its children,
+ * and the orphaned children of the dead postmaster postmaster.pid still
+ * names that are tied to this checkout's db port (helpers/procs.ts
+ * clusterProcesses; never by binary path).
  */
-async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
+async function stopPostgres(pgChild: ChildProcess | undefined): Promise<void> {
   const recorded = readPostmasterRecord();
   const pgCtl = await pgCtlBinary();
-  if (pgCtl && confirmedPostmaster(await listProcesses(), E2E.DATA_DIR, recorded)) {
-    await new Promise<void>((resolve) =>
-      execFile(pgCtl, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
-        resolve(),
+  await stopOwnPostmaster({
+    child: pgChild,
+    confirmed: async () => !!pgCtl && !!confirmedPostmaster(await listProcesses(), E2E.DATA_DIR, recorded),
+    pgCtlStop: () =>
+      new Promise<void>((resolve) =>
+        execFile(pgCtl!, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
+          resolve(),
+        ),
       ),
-    );
-  }
-  if (weStartedPg) {
-    // stop() waits for an exit event; one that already happened never fires again.
-    const child = (pg as unknown as { process?: ChildProcess }).process;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      await Promise.race([pg.stop().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
-    }
-  }
+  });
   const procs = await listProcesses();
   const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
   const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded, tie);
@@ -687,7 +715,7 @@ async function main(): Promise<number> {
   } else if (filters.length > 0) {
     // Counted on the resolved files, so no spelling of the filter (web,
     // e2e/web, eb/, web/p, .) puts more than a batch of web specs on one server.
-    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters);
+    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters, flags);
     if (refusal && process.env[UNBATCHED_ENV] !== "1") {
       throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
     }
@@ -903,7 +931,10 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
   // The previous code caught a failed start() and reused whatever was on
   // the port without checking whose it was — and embedded-postgres
   // rejects with `undefined`, so the warning it printed said nothing.
-  let weStartedPg = false;
+  // The postmaster's child handle, taken out of embedded-postgres the moment
+  // start() returns (helpers/pg-handle.ts): the library's exit hook would
+  // otherwise `taskkill /f /t` whatever pid the instance still holds.
+  let pgChild: ChildProcess | undefined;
   if (dbPort.kind === "ours") {
     console.log(`[e2e] reusing this checkout's cluster, already running at ${dbPort.dataDir}.`);
   } else {
@@ -914,7 +945,11 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
     console.log(`[e2e] starting embedded Postgres on 127.0.0.1:${E2E.DB_PORT}…`);
     try {
       await pg.start();
+      pgChild = holdPostmaster(takePostmasterHandle(pg));
     } catch (err) {
+      // A failed start leaves the instance holding a dead child's pid: take it too.
+      const failed = takePostmasterHandle(pg);
+      if (failed && failed.exitCode === null && failed.signalCode === null) failed.kill();
       // embedded-postgres rejects with `undefined` on a bind failure.
       throw new E2EPreflightError(
         `e2e: could not start the embedded Postgres on 127.0.0.1:${E2E.DB_PORT} ` +
@@ -925,7 +960,6 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
           `  underlying error: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    weStartedPg = true;
   }
 
   try {
@@ -1075,7 +1109,7 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
   } finally {
     await sweepAppServer(runPids).catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
     console.log("[e2e] stopping embedded Postgres…");
-    await stopPostgres(pg, weStartedPg).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
+    await stopPostgres(pgChild).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
   }
 }
 
