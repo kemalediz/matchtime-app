@@ -37,10 +37,20 @@
  *      and schema-push.test.ts fails if any other harness file names it.
  *   3. Seeds the fixture world (e2e/helpers/seed.ts).
  *   4. Writes .env.e2e (gitignored) documenting the test DB URL + ports.
- *   5. Runs `playwright test` with the full test env (helpers/env.ts);
- *      Playwright's webServer boots `next dev` on this checkout's app
- *      port with that env, and never reuses a server it did not start.
- *   6. Stops the embedded Postgres (data dir persists for fast re-runs).
+ *   5. Picks the server (helpers/server-mode.ts serverModeForRun): web
+ *      specs get the PRODUCTION build, made in .e2e/next if the one there
+ *      is stale; api/, sim/ and the web specs on NEEDS_DEV_SERVER keep
+ *      `next dev`. Then runs `playwright test` with the full test env
+ *      (helpers/env.ts); Playwright's webServer boots that server on this
+ *      checkout's app port with that env, and never reuses a server it
+ *      did not start.
+ *   6. Kills whatever of this checkout's server is still alive, by pid,
+ *      and stops the embedded Postgres with `pg_ctl stop`, then sweeps its
+ *      processes by pid (data dir persists for fast re-runs).
+ *
+ *   `--batch <folder>...` repeats 1 to 6 for each small batch of spec
+ *   files (helpers/batches.ts). Free system memory is checked before and
+ *   during every build and batch; under the floor (8 GB) the run stops.
  */
 import { config as loadEnv } from "dotenv";
 import { DevApiKeyMissingError, forgetProductionApiKey, requireDevApiKey } from "./helpers/dev-api-key";
@@ -71,8 +81,9 @@ if (process.env.REHEARSAL_LIVE === "1") {
   process.env.MT_SIM_LIVE_LLM = "1";
 }
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import {
@@ -82,10 +93,47 @@ import {
   REPO_ROOT,
   assertSafeTestDbUrl,
   buildTestEnv,
+  rehearsalServerEnv,
 } from "./helpers/env";
 import { describePorts } from "./helpers/ports";
 import { schemaPushArgs } from "./helpers/schema-push";
-import { nodeTool } from "./helpers/node-cli";
+import { binPath, nodeTool } from "./helpers/node-cli";
+import {
+  FORCE_BUILD_ENV,
+  SERVER_MODE_ENV,
+  type ServerMode,
+  buildFingerprint,
+  buildIsCurrent,
+  collectBuildInputs,
+  distDirAbs,
+  explicitServerMode,
+  needsDevServer,
+  serverModeForRun,
+  selectionStartsServer,
+  serverEnvFor,
+  writeBuildStamp,
+} from "./helpers/server-mode";
+import {
+  UNBATCHED_ENV,
+  fmtGb,
+  isWholeFolderSelection,
+  listSpecFiles,
+  memoryVerdict,
+  minFreeBytes,
+  parseBatchArgs,
+  planBatches,
+} from "./helpers/batches";
+import {
+  type Proc,
+  appServerLeftovers,
+  appServerRoots,
+  clusterProcesses,
+  descendantsOf,
+  killTree,
+  listProcesses,
+  listeningPids,
+  orphanedPostgresChildren,
+} from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
 import {
   E2EPreflightError,
@@ -212,10 +260,312 @@ function run(argv: string[], env: Record<string, string>): Promise<number> {
   });
 }
 
+// ── server mode, memory floor, batches (owner's decision, 4 Dec 2026) ──
+//
+// `next dev` grew past 10 to 12 GB on Windows during the web specs and
+// starved every other session; `--max-old-space-size` did not hold it. So:
+// the suite runs against a PRODUCTION build (helpers/server-mode.ts),
+// web specs run in small batches with a fresh server and Postgres each
+// (helpers/batches.ts), everything a batch started is killed by pid when
+// it ends (helpers/procs.ts), and the run stops the moment free system
+// memory drops under the floor (8 GB unless MT_E2E_MIN_FREE_GB says).
+
+/** The floor was crossed. A stop, not a test failure: it says so and exits. */
+class MemoryFloorError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MemoryFloorError";
+  }
+}
+
+/** The production build failed, so no batch can run. */
+class BuildFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BuildFailedError";
+  }
+}
+
+let MIN_FREE = 0;
+
+function assertMemoryFloor(when: string): void {
+  const v = memoryVerdict(os.freemem(), MIN_FREE);
+  if (!v.ok) throw new MemoryFloorError(`${v.message}\n  (checked ${when})`);
+}
+
+interface GuardedResult {
+  code: number;
+  /** Peak resident memory of the sampled process tree, in bytes. */
+  peakRss: number;
+  /** Set when the memory floor was crossed and the child was killed. */
+  stopped: string | null;
+}
+
+/** Sum the memory of the given roots' trees, counting each process once. */
+function rssOfTrees(procs: Proc[], roots: number[]): number {
+  const seen = new Set<number>();
+  let total = 0;
+  for (const r of roots)
+    for (const p of descendantsOf(procs, r))
+      if (!seen.has(p.pid)) {
+        seen.add(p.pid);
+        total += p.rss;
+      }
+  return total;
+}
+
+/**
+ * `run()`, guarded: the free-memory floor is checked every 2 s while the
+ * child runs, and the moment it is crossed the child's whole tree is
+ * killed by pid. `sample` picks whose memory is sampled every 5 s for the
+ * peak the run reports: the child's own tree (the build), or this
+ * checkout's Next server on the app port (a Playwright batch).
+ */
+function runGuarded(
+  cmd: string,
+  args: string[],
+  env: Record<string, string>,
+  opts: { label: string; sample: "child" | "server" },
+): Promise<GuardedResult> {
+  return new Promise((resolve, reject) => {
+    const child: ChildProcess = spawn(cmd, args, {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+      env: { ...process.env, ...env },
+    });
+    let stopped: string | null = null;
+    let peakRss = 0;
+    let sampling = false;
+    const memTimer = setInterval(() => {
+      if (stopped) return;
+      const free = os.freemem();
+      const v = memoryVerdict(free, MIN_FREE);
+      if (v.ok) return;
+      stopped = `${v.message}\n  (crossed during ${opts.label})`;
+      console.error(
+        `\n[e2e] free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
+          `killing pid ${child.pid} and its tree.`,
+      );
+      if (child.pid) void killTree(child.pid);
+    }, 2_000);
+    const sampleTimer = setInterval(async () => {
+      if (sampling) return;
+      sampling = true;
+      try {
+        const procs = await listProcesses();
+        const roots =
+          opts.sample === "child"
+            ? child.pid
+              ? [child.pid]
+              : []
+            : appServerRoots(procs, REPO_ROOT, E2E.APP_PORT).map((p) => p.pid);
+        peakRss = Math.max(peakRss, rssOfTrees(procs, roots));
+      } catch {
+        // A missed sample is not worth failing a run over.
+      } finally {
+        sampling = false;
+      }
+    }, 5_000);
+    const done = () => {
+      clearInterval(memTimer);
+      clearInterval(sampleTimer);
+    };
+    child.on("error", (err) => {
+      done();
+      reject(err);
+    });
+    child.on("exit", (code) => {
+      done();
+      resolve({ code: code ?? 1, peakRss, stopped });
+    });
+  });
+}
+
+/**
+ * Make the production build in `.e2e/next`, unless the one there was made
+ * from the same sources and the same env (helpers/server-mode.ts). Runs
+ * with the database up and seeded, so a page Next renders at build time
+ * sees the same world the server will.
+ *
+ * The env is the server's own overlay (buildTestEnv + rehearsalServerEnv +
+ * the dist dir), with the model key and the meter pinned EMPTY: a build
+ * never spends, whatever the run is. The server reads both at request
+ * time, so a live run's server still gets them (playwright.config.ts).
+ */
+async function ensureProductionBuild(): Promise<void> {
+  const overlay: Record<string, string> = {
+    ...buildTestEnv(),
+    ...rehearsalServerEnv(),
+    ...serverEnvFor("prod"),
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_BASE_URL: "",
+    MT_E2E_LIVE_METER_PORT: "",
+    MT_REPLAY_METER_PORT: "",
+  };
+  const fpEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (k.startsWith("NEXT_PUBLIC_") && v !== undefined) fpEnv[k] = v;
+  Object.assign(fpEnv, overlay);
+  const fingerprint = buildFingerprint({ files: collectBuildInputs(REPO_ROOT), env: fpEnv });
+  const dist = distDirAbs(REPO_ROOT);
+
+  if (process.env[FORCE_BUILD_ENV] !== "1" && buildIsCurrent(REPO_ROOT, fingerprint)) {
+    console.log(`[e2e] server: production build in ${dist} is current (same sources, same env); reusing it.`);
+    return;
+  }
+  assertMemoryFloor("before the production build");
+  console.log(`[e2e] server: building the production bundle into ${dist} (next build, test env)…`);
+  const t0 = Date.now();
+  const r = await runGuarded(process.execPath, [binPath("next"), "build"], overlay, {
+    label: "the production build",
+    sample: "child",
+  });
+  if (r.stopped) throw new MemoryFloorError(r.stopped);
+  if (r.code !== 0) {
+    throw new BuildFailedError(
+      `e2e: the production build failed (exit ${r.code}), so no spec was run.\n` +
+        `  The output above says why. To run against the dev server instead: ${SERVER_MODE_ENV}=dev.`,
+    );
+  }
+  writeBuildStamp(REPO_ROOT, fingerprint);
+  console.log(
+    `[e2e] server: build done in ${Math.round((Date.now() - t0) / 1000)} s, peak build memory ${fmtGb(r.peakRss)}.`,
+  );
+}
+
+/**
+ * After a batch: kill, by pid, whatever of this checkout's Next server is
+ * still alive (Playwright normally stops it; on Windows the server has
+ * outlived it). A listener on the port that this checkout did not start
+ * is never touched, only reported.
+ */
+async function sweepAppServer(): Promise<void> {
+  const procs = await listProcesses();
+  const { ours, foreign } = appServerLeftovers(procs, await listeningPids(E2E.APP_PORT), REPO_ROOT);
+  const targets = new Map(ours.map((p) => [p.pid, p] as const));
+  for (const p of appServerRoots(procs, REPO_ROOT, E2E.APP_PORT)) targets.set(p.pid, p);
+  for (const p of targets.values()) {
+    console.log(`[e2e] killing leftover Next server pid ${p.pid} (and its tree).`);
+    await killTree(p.pid, procs);
+  }
+  if (foreign.length) {
+    console.warn(
+      `[e2e] WARNING: app port ${E2E.APP_PORT} is held by pid(s) ${foreign.map((p) => p.pid).join(", ")}, ` +
+        `which this checkout did not start. Left alone.`,
+    );
+  }
+}
+
+function readPostmasterPid(): number | undefined {
+  try {
+    const n = Number(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function pgCtlBinary(): Promise<string | null> {
+  const plat = process.platform === "win32" ? "windows" : process.platform;
+  try {
+    const mod = (await import(`@embedded-postgres/${plat}-${process.arch}`)) as { pg_ctl?: string };
+    return mod.pg_ctl && existsSync(mod.pg_ctl) ? mod.pg_ctl : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stop this checkout's cluster and leave nothing behind.
+ *
+ * `pg_ctl stop -m fast` first: a clean shutdown, after which the
+ * postmaster's children exit on their own. `embedded-postgres`'s own
+ * stop() on Windows is `taskkill /f` on the postmaster, and that is how
+ * an `io_worker` child came to be left orphaned holding the db port. Then
+ * every process of this cluster still alive (postmaster, children, any
+ * orphaned child of this checkout's binaries) is killed by pid.
+ */
+async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
+  const postmasterPid = readPostmasterPid();
+  const pgCtl = await pgCtlBinary();
+  if (pgCtl && postmasterPid) {
+    await new Promise<void>((resolve) =>
+      execFile(pgCtl, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
+        resolve(),
+      ),
+    );
+  }
+  if (weStartedPg) {
+    // stop() waits for an exit event; one that already happened never fires again.
+    const child = (pg as unknown as { process?: ChildProcess }).process;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      await Promise.race([pg.stop().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
+    }
+  }
+  const procs = await listProcesses();
+  // On Windows a postmaster pid read from a file may already belong to
+  // someone else; the binary path is the proof there. POSIX titles carry
+  // no path, so the pid tree is what identifies the children.
+  const pmPid = process.platform === "win32" ? undefined : postmasterPid;
+  for (const p of clusterProcesses(procs, REPO_ROOT, E2E.DATA_DIR, pmPid)) {
+    console.log(`[e2e] killing leftover Postgres process pid ${p.pid}.`);
+    await killTree(p.pid, procs);
+  }
+}
+
+/** Before a batch: an orphaned child of this checkout's Postgres (its
+ *  postmaster gone) still holds the db port and answers nothing, so the
+ *  preflight could only refuse. It is ours by binary path; kill it. */
+async function reapOrphanedPostgres(): Promise<void> {
+  const procs = await listProcesses();
+  for (const p of orphanedPostgresChildren(procs, REPO_ROOT)) {
+    console.log(`[e2e] killing orphaned Postgres child pid ${p.pid} (its postmaster is gone).`);
+    await killTree(p.pid, procs);
+  }
+}
+
 async function main(): Promise<number> {
   // Say where this run lives BEFORE anything else, so every log, report
   // and pasted scoreboard can be traced back to the world it came from.
   console.log(`[e2e] ${describePorts(E2E_PORTS)}`);
+
+  // Batch mode: `--batch <folder or spec>...`; everything else is one run.
+  const argv = process.argv.slice(2);
+  const batchMode = argv[0] === "--batch";
+  let singleMode: ServerMode = "dev";
+  try {
+    explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
+    MIN_FREE = minFreeBytes();
+    if (!batchMode) singleMode = serverModeForRun({ files: argv.filter((a) => !a.startsWith("-")) });
+  } catch (err) {
+    throw new E2EPreflightError((err as Error).message);
+  }
+  console.log(
+    `[e2e] server: web specs on the PRODUCTION build (next build into .e2e/next, then next start); ` +
+      `api/, sim/ and the web specs that need the who-is-who stub on next dev ` +
+      `(helpers/server-mode.ts). ${SERVER_MODE_ENV}=dev|prod overrides.`,
+  );
+  console.log(`[e2e] memory floor: stops if free system memory drops under ${fmtGb(MIN_FREE)} (now ${fmtGb(os.freemem())} free).`);
+
+  let batches: string[][] = [];
+  let batchArgs: ReturnType<typeof parseBatchArgs> | null = null;
+  if (batchMode) {
+    try {
+      batchArgs = parseBatchArgs(argv.slice(1));
+    } catch (err) {
+      throw new E2EPreflightError((err as Error).message);
+    }
+    batches = planBatches(listSpecFiles(path.join(REPO_ROOT, "e2e"), batchArgs.dirs), batchArgs.size, needsDevServer);
+    if (batchArgs.start > batches.length) {
+      throw new E2EPreflightError(`e2e: --start ${batchArgs.start} is past the last batch (${batches.length}).`);
+    }
+  } else if (isWholeFolderSelection(argv, "web") && process.env[UNBATCHED_ENV] !== "1") {
+    throw new E2EPreflightError(
+      `e2e: REFUSING to run the whole web folder on one server. Web specs run in batches, a fresh ` +
+        `server each:\n  npm run test:e2e:web\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`,
+    );
+  } else if (argv.filter((a) => !a.startsWith("-")).length === 0 && !argv.includes("--list")) {
+    console.warn(`[e2e] note: a full run serves every spec from one server. \`npm run test:e2e:web\` batches the web specs.`);
+  }
 
   // Is the model seam wired the way the flag claims? This runs BEFORE
   // the run lock, before Postgres, before anything is written — a run
@@ -235,13 +585,44 @@ async function main(): Promise<number> {
     dbPort: E2E.DB_PORT,
   });
   try {
-    return await runSuite();
+    if (!batchMode) return await runSuite(argv, "the run", singleMode);
+    return await runBatches(batches, batchArgs!);
   } finally {
     releaseLock();
   }
 }
 
-async function runSuite(): Promise<number> {
+async function runBatches(batches: string[][], args: ReturnType<typeof parseBatchArgs>): Promise<number> {
+  const total = batches.length;
+  const last = Math.min(args.end ?? total, total);
+  console.log(
+    `[e2e] batches: ${total} of up to ${args.size} spec file(s) from ${args.dirs.join(", ")}` +
+      (args.start > 1 || last < total ? `; running ${args.start} to ${last}` : "") +
+      `. Each gets a fresh server and Postgres, stopped by pid afterwards.`,
+  );
+  const failed: number[] = [];
+  for (let i = args.start; i <= last; i++) {
+    const files = batches[i - 1];
+    const mode = serverModeForRun({ files });
+    console.log(`\n[e2e] ── batch ${i}/${total} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`);
+    assertMemoryFloor(`before batch ${i}/${total}; resume with --start ${i}`);
+    const code = await runSuite([...files, ...args.passthrough], `batch ${i}/${total}`, mode);
+    console.log(`[e2e] ── batch ${i}/${total} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
+    if (code !== 0) failed.push(i);
+  }
+  const ran = last - args.start + 1;
+  console.log(
+    `\n[e2e] batches done: ${ran - failed.length}/${ran} passed` +
+      (failed.length ? `; failed: ${failed.map((n) => `#${n}`).join(", ")} (re-run one with --start <n>).` : "."),
+  );
+  return failed.length ? 1 : 0;
+}
+
+async function runSuite(pwSelection: string[], label: string, mode: ServerMode): Promise<number> {
+  if (selectionStartsServer(pwSelection)) {
+    console.log(`[e2e] server for ${label}: ${mode === "prod" ? "production build (next start)" : "next dev"}.`);
+  }
+  await reapOrphanedPostgres();
   await assertAppPortAvailable(E2E.APP_PORT);
   const dbPort = await inspectDbPort({
     port: E2E.DB_PORT,
@@ -430,20 +811,36 @@ async function runSuite(): Promise<number> {
       console.log(`[e2e] LLM: metering every model call through ${url} (measured, not estimated).`);
     }
 
+    // The production build, made once and reused while its inputs hold.
+    // After the seed, so the database it may read at build time is up.
+    if (mode === "prod" && selectionStartsServer(pwSelection)) await ensureProductionBuild();
+
     console.log("[e2e] running Playwright…");
-    const pwArgs = ["playwright", "test", ...process.argv.slice(2)];
+    const { cmd, args } = nodeTool("playwright", ["test", ...pwSelection]);
     try {
-      const code = await run(pwArgs, { ...buildTestEnv(), MT_E2E: "1" });
-      if (meter) assertMeterSawTraffic(meter, code);
-      return code;
+      // MT_E2E_SERVER carries this run's resolved mode to playwright.config.ts.
+      const r = await runGuarded(
+        cmd,
+        args,
+        { ...buildTestEnv(), MT_E2E: "1", [SERVER_MODE_ENV]: mode },
+        { label, sample: "server" },
+      );
+      if (r.stopped) throw new MemoryFloorError(r.stopped);
+      if (selectionStartsServer(pwSelection)) {
+        console.log(
+          `[e2e] server: peak memory of the Next server (${mode === "prod" ? "next start" : "next dev"}) during ${label}: ` +
+            `${fmtGb(r.peakRss)} (sampled every 5 s).`,
+        );
+      }
+      if (meter) assertMeterSawTraffic(meter, r.code);
+      return r.code;
     } finally {
       await meter?.close();
     }
   } finally {
-    if (weStartedPg) {
-      console.log("[e2e] stopping embedded Postgres…");
-      await pg.stop().catch(() => {});
-    }
+    await sweepAppServer().catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
+    console.log("[e2e] stopping embedded Postgres…");
+    await stopPostgres(pg, weStartedPg).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
   }
 }
 
@@ -455,10 +852,14 @@ main().then(
     if (
       err instanceof E2EPreflightError ||
       err instanceof NotActuallyLiveError ||
-      err instanceof DevApiKeyMissingError
+      err instanceof DevApiKeyMissingError ||
+      err instanceof MemoryFloorError ||
+      err instanceof BuildFailedError
     )
       console.error(`\n${err.message}\n`);
     else console.error("[e2e] fatal:", err);
-    process.exit(1);
+    // A memory stop exits 3, so a caller can tell "stopped to protect the
+    // machine" from "a test failed".
+    process.exit(err instanceof MemoryFloorError ? 3 : 1);
   },
 );
