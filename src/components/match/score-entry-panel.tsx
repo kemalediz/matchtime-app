@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronRight } from "lucide-react";
 import { updateMatchScore } from "@/app/actions/matches";
+import { callAction } from "@/lib/action-result";
 import { t } from "@/lib/i18n/t";
 import { validateScorePair, SCORE_PANEL_PARAM } from "@/lib/score-entry";
 
@@ -111,24 +112,27 @@ export function ScoreEntryPanel({
     setBusy(true);
     setError(null);
     setInvalid(null);
-    try {
-      const res = await updateMatchScore(matchId, { redScore: v.redScore, yellowScore: v.yellowScore });
-      // The score always lands. When the Elo could not be recalculated for
-      // it, say so (in the club's language) and leave it up long enough to
-      // read, as the teams page does.
-      if (res?.eloNote) toast.warning(res.eloNote, { duration: 20_000 });
-      else toast.success(s.score_panel_saved);
-      restoreFocus.current = true;
-      setOpen(false);
-      router.refresh();
-    } catch (err) {
-      // A production build replaces a server action's message with a
-      // generic one, which is no use to an admin: say it plainly instead.
-      const msg = err instanceof Error ? err.message : "";
-      setError(msg && !/Server Components render|digest/i.test(msg) ? msg : s.score_panel_err_failed);
-    } finally {
-      setBusy(false);
+    // A refusal (not played yet, marked as not played) comes back as
+    // `{ ok: false, error }` and is shown as written; a thrown error shows
+    // the plain fallback, because a production build replaces its message
+    // with a generic one (lib/action-result.ts).
+    const r = await callAction(
+      () => updateMatchScore(matchId, { redScore: v.redScore, yellowScore: v.yellowScore }),
+      s.score_panel_err_failed,
+    );
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.message);
+      return;
     }
+    // The score always lands. When the Elo could not be recalculated for
+    // it, say so (in the club's language) and leave it up long enough to
+    // read, as the teams page does.
+    if (r.value.eloNote) toast.warning(r.value.eloNote, { duration: 20_000 });
+    else toast.success(s.score_panel_saved);
+    restoreFocus.current = true;
+    setOpen(false);
+    router.refresh();
   }
 
   const label = action === "edit" ? s.score_entry_edit : s.score_entry_enter;

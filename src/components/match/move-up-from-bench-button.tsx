@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowUp } from "lucide-react";
 import { moveUpFromBench } from "@/app/actions/players";
+import { callAction } from "@/lib/action-result";
 
 /** Admin-only: promote a bench player into the playing squad (squad
  *  management — does not assign a team). */
@@ -22,15 +23,16 @@ export function MoveUpFromBenchButton({
 
   async function moveUp() {
     setBusy(true);
-    try {
-      await moveUpFromBench(matchId, userId);
+    // A thrown error shows the fallback: Next hides its message in
+    // production (lib/action-result.ts).
+    const r = await callAction(() => moveUpFromBench(matchId, userId), "Failed to move up");
+    if (r.ok) {
       toast.success(`${name ?? "Player"} moved up to the squad`);
       router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to move up");
-    } finally {
-      setBusy(false);
+    } else {
+      toast.error(r.message);
     }
+    setBusy(false);
   }
 
   return (

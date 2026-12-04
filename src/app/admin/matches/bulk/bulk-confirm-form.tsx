@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, Undo2, XCircle } from "lucide-react";
 import { formatLondon } from "@/lib/london-time";
+import { callAction } from "@/lib/action-result";
 import {
   bulkCancelMatches,
   bulkRestoreMatches,
@@ -61,25 +62,28 @@ export function BulkConfirmForm({
     const ids = [...checked];
     if (ids.length === 0) return toast.error("Nothing selected");
     setSubmitting(true);
-    try {
-      if (mode === "cancel") {
-        const res = await bulkCancelMatches({ matchIds: ids, announce });
+    // A thrown error shows the fallback: Next hides its message in
+    // production (lib/action-result.ts). The bulk actions have no refusal
+    // an admin can meet from this form (an empty pick is stopped above).
+    if (mode === "cancel") {
+      const r = await callAction(() => bulkCancelMatches({ matchIds: ids, announce }), "Action failed");
+      if (r.ok) {
         toast.success(
-          `${res.cancelled} matches cancelled` +
-            (res.announced
+          `${r.value.cancelled} matches cancelled` +
+            (r.value.announced
               ? ", one announcement queued for the group."
               : " silently, no group message."),
         );
-      } else {
-        const res = await bulkRestoreMatches({ matchIds: ids });
-        toast.success(`${res.restored} matches restored (no group message).`);
-      }
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
-    } finally {
-      setSubmitting(false);
+        router.refresh();
+      } else toast.error(r.message);
+    } else {
+      const r = await callAction(() => bulkRestoreMatches({ matchIds: ids }), "Action failed");
+      if (r.ok) {
+        toast.success(`${r.value.restored} matches restored (no group message).`);
+        router.refresh();
+      } else toast.error(r.message);
     }
+    setSubmitting(false);
   }
 
   const verb = mode === "cancel" ? "Cancel" : "Restore";

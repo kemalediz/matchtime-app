@@ -22,6 +22,7 @@ import { planFormatSwitchSchedule, renderKickoffMoveLine } from "./format-switch
 import { organisersAnnounce } from "./list-announcer";
 import { buildOrganiserRelay } from "./organisers-list-copy";
 import { sendAdminNotice } from "./admin-channel";
+import { UserFacingError } from "./action-result";
 
 export async function switchMatchToActivity(p: {
   matchId: string;
@@ -52,9 +53,11 @@ export async function switchMatchToActivity(p: {
   if (!newActivity) throw new Error("Target activity not found or not in your org");
 
   // Same-sport check — we don't let admin turn a football match into a
-  // basketball one by accident.
+  // basketball one by accident. A UserFacingError (still an Error, so the
+  // bot's caller is unchanged): the switch page's action returns it as a
+  // refusal, since Next hides a thrown action's message in production.
   if (newActivity.sport.name.split(" ")[0] !== match.activity.sport.name.split(" ")[0]) {
-    throw new Error(
+    throw new UserFacingError(
       `Can't switch from ${match.activity.sport.name} to ${newActivity.sport.name}: they are different sports`,
     );
   }

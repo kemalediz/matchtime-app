@@ -3384,6 +3384,8 @@ export const en = {
   carry_over_done: (p: { count: number }): string =>
     p.count === 1 ? "1 player carried over" : `${p.count} players carried over`,
   carry_over_nothing: "Nobody to carry over",
+  /** The carry-over itself failed (2026-12-04): never "Nobody to carry over". */
+  carry_over_failed: "Couldn't carry over the squad. Please try again.",
 
   // ── Weekly deadlines (2026-09-30), slice 3 of
   //    MDs/friday-group-features-plan-2026-09-30.md. New copy, house

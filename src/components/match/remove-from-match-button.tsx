@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X } from "lucide-react";
 import { removePlayerFromMatch } from "@/app/actions/players";
+import { callAction } from "@/lib/action-result";
 
 /** Admin-only: remove a player from a match squad. Confirms first. */
 export function RemoveFromMatchButton({
@@ -22,15 +23,16 @@ export function RemoveFromMatchButton({
   async function remove() {
     if (!confirm(`Remove ${name ?? "this player"} from the squad?`)) return;
     setBusy(true);
-    try {
-      await removePlayerFromMatch(matchId, userId);
+    // A thrown error shows the fallback: Next hides its message in
+    // production (lib/action-result.ts).
+    const r = await callAction(() => removePlayerFromMatch(matchId, userId), "Failed to remove");
+    if (r.ok) {
       toast.success(`Removed ${name ?? "player"}`);
       router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to remove");
-    } finally {
-      setBusy(false);
+    } else {
+      toast.error(r.message);
     }
+    setBusy(false);
   }
 
   return (

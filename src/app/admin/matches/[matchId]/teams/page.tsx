@@ -15,6 +15,7 @@ import {
   publishTeams,
 } from "@/app/actions/teams";
 import { updateMatchScore } from "@/app/actions/matches";
+import { callAction } from "@/lib/action-result";
 import { SectionInfo } from "@/components/info/section-info";
 import { useOrgLang } from "@/components/info/org-lang";
 import { canEnterScore } from "@/lib/score-entry";
@@ -78,96 +79,63 @@ export default function TeamManagementPage() {
     setLoading(false);
   }
 
-  async function handleGenerate() {
-    try {
-      await generateTeams(matchId);
-      toast.success("Teams generated!");
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+  // Every action goes through `callAction`: a refusal the admin can meet
+  // ("Players are on the same team", too few players) comes back as
+  // `{ ok: false, error }` and is toasted as written; a thrown error shows
+  // "Failed", because Next hides its message in production
+  // (lib/action-result.ts).
+  async function run(action: () => Promise<unknown>, success?: string): Promise<boolean> {
+    const r = await callAction(action, "Failed");
+    if (!r.ok) {
+      toast.error(r.message);
+      return false;
     }
+    if (success) toast.success(success);
+    loadMatch();
+    return true;
+  }
+
+  async function handleGenerate() {
+    await run(() => generateTeams(matchId), "Teams generated!");
   }
 
   async function handleSwap() {
     if (selectedSwap.length !== 2) return;
-    try {
-      await swapPlayers(matchId, selectedSwap[0], selectedSwap[1]);
-      toast.success("Players swapped!");
-      setSelectedSwap([]);
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    if (await run(() => swapPlayers(matchId, selectedSwap[0], selectedSwap[1]), "Players swapped!")) setSelectedSwap([]);
   }
 
   async function handleSwapColours() {
-    try {
-      await swapTeamColours(matchId);
-      toast.success("Colours swapped, same teams");
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => swapTeamColours(matchId), "Colours swapped, same teams");
   }
   async function handleMove(userId: string) {
-    try {
-      await movePlayerToOtherTeam(matchId, userId);
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => movePlayerToOtherTeam(matchId, userId));
   }
   async function handleRemove(userId: string) {
-    try {
-      await removeFromTeam(matchId, userId);
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => removeFromTeam(matchId, userId));
   }
   async function handleAdd(userId: string, team: "RED" | "YELLOW") {
-    try {
-      await addToTeam(matchId, userId, team);
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => addToTeam(matchId, userId, team));
   }
   async function handlePromote(userId: string, team: "RED" | "YELLOW") {
-    try {
-      await promoteFromBench(matchId, userId, team);
-      toast.success("Moved up from the bench");
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => promoteFromBench(matchId, userId, team), "Moved up from the bench");
   }
 
   async function handlePublish() {
-    try {
-      await publishTeams(matchId);
-      toast.success("Teams published!");
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    await run(() => publishTeams(matchId), "Teams published!");
   }
 
   async function handleScore() {
-    try {
-      const res = await updateMatchScore(matchId, {
-        redScore: parseInt(redScore),
-        yellowScore: parseInt(yellowScore),
-      });
-      // The score always lands. When the Elo could not be recalculated
-      // for it (an older match whose points were never stored), say so
-      // here, in the club's language, and leave it up long enough to read.
-      if (res?.eloNote) toast.warning(res.eloNote, { duration: 20_000 });
-      else toast.success("Score saved! Match marked as completed.");
-      loadMatch();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const r = await callAction(
+      () => updateMatchScore(matchId, { redScore: parseInt(redScore), yellowScore: parseInt(yellowScore) }),
+      "Failed",
+    );
+    if (!r.ok) return toast.error(r.message);
+    // The score always lands. When the Elo could not be recalculated
+    // for it (an older match whose points were never stored), say so
+    // here, in the club's language, and leave it up long enough to read.
+    if (r.value.eloNote) toast.warning(r.value.eloNote, { duration: 20_000 });
+    else toast.success("Score saved! Match marked as completed.");
+    loadMatch();
   }
 
   function toggleSwap(playerId: string) {
