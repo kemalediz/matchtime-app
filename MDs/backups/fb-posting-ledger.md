@@ -1024,3 +1024,8 @@ SKIPPED: Wimbledon Chase Locals (no promotions), Putney Community Group (no prom
 Approvals today: Mitcham Surrey UK, Croydon Connected, Raynes Park posts APPROVED.
 Other platforms: Nextdoor Sun 6 Dec (Event plus one post). No new free noticeboards.
 RUNNING COUNT (today): joined or requested 5 (1 pending membership). Posts today 12: LIVE 9 (We love Kingston, Mitcham News & Views, Carshalton Circle, Mitcham Surrey UK, Croydon Connected, Raynes Park, We love Wimbledon, Wimbledon sw19, UK football players), PENDING 3 (Warlingham, Mitcham Morden Wimbledon Merton, TOWIC). Merton & Sutton due 17:13. $0.
+
+## Fri 4 Dec evening (CS2)
+- Merton & Sutton (723464804342065, Mon/Wed/Fri 5 to 7pm window): pending 0 before; POSTED fb1 ~17:15, Sutton Tue 8 Dec 21:30, 5 places (prod read-only 9 of 14 confirmed), first game free, card checked. LIVE (Published 4 to 5).
+- TOWIC post (morning expansion): APPROVED (admin notification).
+RUNNING COUNT (today): posts 13, LIVE 11, PENDING 2 (Warlingham, Mitcham Morden Wimbledon Merton). $0.
