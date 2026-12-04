@@ -75,11 +75,19 @@ export const NEEDS_DEV_SERVER: readonly string[] = [
   "web/pool-offer.spec.ts",
 ];
 
-/** A spec path as a Playwright filter relative to e2e/, forward slashes. */
-export const normSpec = (f: string) => f.replace(/\\/g, "/").replace(/^\.?\/?e2e\//, "").replace(/\/+$/, "");
+/** A spec path as a Playwright filter relative to e2e/, forward slashes,
+ *  lower case: Windows paths ignore case, and so does Playwright's filter. */
+export const normSpec = (f: string) =>
+  f
+    .replace(/\\/g, "/")
+    .toLowerCase()
+    .replace(/^\.?\/?e2e\//, "")
+    .replace(/\/+$/, "");
+
+const NEEDS_DEV = new Set(NEEDS_DEV_SERVER.map(normSpec));
 
 export function needsDevServer(file: string): boolean {
-  return NEEDS_DEV_SERVER.includes(normSpec(file));
+  return NEEDS_DEV.has(normSpec(file));
 }
 
 /** What MT_E2E_SERVER names, or null when it is unset. */

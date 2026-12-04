@@ -147,3 +147,15 @@ describe("selectionStartsServer", () => {
     expect(selectionStartsServer(["web/pay.spec.ts"])).toBe(true);
   });
 });
+
+describe("server choice ignores the case a path was typed in", () => {
+  it("needsDevServer matches whatever the case (Windows paths are case-insensitive)", () => {
+    expect(needsDevServer("WEB/Play-Signup.spec.ts")).toBe(true);
+    expect(needsDevServer("e2e\\Web\\pool-offer.spec.ts")).toBe(true);
+  });
+
+  it("a NEEDS_DEV_SERVER spec typed in capitals still gets the dev server; other web specs the production build", () => {
+    expect(serverModeForRun({ env: {}, files: ["Web/Play-Signup.spec.ts"] })).toBe("dev");
+    expect(serverModeForRun({ env: {}, files: ["WEB/rate.spec.ts"] })).toBe("prod");
+  });
+});

@@ -1,9 +1,14 @@
 /**
  * e2e orchestrator — the ONLY supported way to run the suite.
  *
- *   npm run test:e2e            → full run (DB up → schema → seed → playwright → DB down)
+ *   npm run test:e2e            → full suite in parts: api/, rehearsal/, sim/ one folder
+ *                                 per run, web/ in batches; each part DB up → schema →
+ *                                 seed → playwright → server and DB down; one summary
  *   npm run test:e2e -- <args>  → args forwarded to `playwright test`
- *   npm run test:e2e:ui         → same but with --ui
+ *   npm run test:e2e:ui -- web/pay → Playwright UI mode on the specs a filter selects;
+ *                                 a filter is required (--ui, --ui-host, --ui-port and
+ *                                 --debug are refused without one: one dev server for
+ *                                 the whole suite is the 10 to 12 GB shape)
  *
  * What it does, in order:
  *   0. Resolves THIS CHECKOUT's ports (helpers/ports.ts), prints them,
@@ -50,7 +55,7 @@
  *
  *   `--batch <folder>...` repeats 1 to 6 for each small batch of spec
  *   files (helpers/batches.ts). Free system memory is checked before and
- *   during every build and batch; under the floor (8 GB) the run stops.
+ *   during every build and batch; under the floor (6 GB) for ~30 s the run stops.
  */
 import { config as loadEnv } from "dotenv";
 import { DevApiKeyMissingError, forgetProductionApiKey, requireDevApiKey } from "./helpers/dev-api-key";
@@ -114,27 +119,53 @@ import {
   writeBuildStamp,
 } from "./helpers/server-mode";
 import {
+  DEFAULT_BATCH_SIZE,
+  type PartOutcome,
   UNBATCHED_ENV,
+  batchPlaywrightArgs,
   fmtGb,
-  isWholeFolderSelection,
-  listSpecFiles,
-  memoryVerdict,
+  formatRunSummary,
+  MEMORY_GRACE_MS,
+  MemoryFloorWatch,
+  batchRunCommand,
+  waitForMemoryFloor,
   minFreeBytes,
   parseBatchArgs,
   planBatches,
 } from "./helpers/batches";
 import {
+  type SuitePart,
+  allSpecFiles,
+  forwardedFlagsProblem,
+  fullSuiteCommands,
+  interactiveFlagsProblem,
+  partPlaywrightArgs,
+  planFullSuite,
+  resolveBatchPaths,
+  resolveFilters,
+  splitPlaywrightArgs,
+  unbatchedWebRefusal,
+  withPartOutputDir,
+} from "./helpers/selection";
+import {
+  type PostmasterRecord,
   type Proc,
+  MemoryStopKiller,
+  RunPids,
   appServerLeftovers,
-  appServerRoots,
   clusterProcesses,
   descendantsOf,
-  killTree,
+  killVerified,
   listProcesses,
+  confirmedPostmaster,
+  listListeners,
   listeningPids,
   orphanedPostgresChildren,
+  parsePostmasterPid,
+  serverRoots,
 } from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
+import { stopOwnPostmaster, takePostmasterHandle } from "./helpers/pg-handle";
 import {
   E2EPreflightError,
   acquireRunLock,
@@ -268,7 +299,7 @@ function run(argv: string[], env: Record<string, string>): Promise<number> {
 // web specs run in small batches with a fresh server and Postgres each
 // (helpers/batches.ts), everything a batch started is killed by pid when
 // it ends (helpers/procs.ts), and the run stops the moment free system
-// memory drops under the floor (8 GB unless MT_E2E_MIN_FREE_GB says).
+// memory drops under the floor (6 GB unless MT_E2E_MIN_FREE_GB says) and stays there for ~30 s.
 
 /** The floor was crossed. A stop, not a test failure: it says so and exits. */
 class MemoryFloorError extends Error {
@@ -288,9 +319,28 @@ class BuildFailedError extends Error {
 
 let MIN_FREE = 0;
 
-function assertMemoryFloor(when: string): void {
-  const v = memoryVerdict(os.freemem(), MIN_FREE);
-  if (!v.ok) throw new MemoryFloorError(`${v.message}\n  (checked ${when})`);
+/**
+ * Before a build or a part: free memory must be over the floor, now or
+ * within ~30 s. CS2 runs on Hyper-V Dynamic Memory, so Windows' "total" is
+ * only what the VM has been given so far, and Hyper-V adds memory as
+ * demand rises: a low reading is re-sampled before it stops the run, and
+ * what was seen is printed either way.
+ */
+async function awaitMemoryFloor(when: string): Promise<void> {
+  const r = await waitForMemoryFloor({
+    floor: MIN_FREE,
+    readFree: () => os.freemem(),
+    sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+    now: () => Date.now(),
+    stepMs: 3_000,
+  });
+  if (!r.ok) throw new MemoryFloorError(`${r.message}\n  (checked ${when})`);
+  if (r.waitedMs > 0) {
+    console.log(
+      `[e2e] memory: free memory was under the ${fmtGb(MIN_FREE)} floor ${when}; after ${Math.round(r.waitedMs / 1000)} s ` +
+        `it is back over (readings: ${r.readings.map(fmtGb).join(", ")}). Carrying on.`,
+    );
+  }
 }
 
 interface GuardedResult {
@@ -299,6 +349,8 @@ interface GuardedResult {
   peakRss: number;
   /** Set when the memory floor was crossed and the child was killed. */
   stopped: string | null;
+  /** The pids seen under the child while it ran. */
+  run: RunPids;
 }
 
 /** Sum the memory of the given roots' trees, counting each process once. */
@@ -314,12 +366,25 @@ function rssOfTrees(procs: Proc[], roots: number[]): number {
   return total;
 }
 
+/** Kill a guarded child and everything of its run still alive, by pid and
+ *  creation time (helpers/procs.ts RunPids.liveTree, killVerified), never
+ *  by a tree kill. A root pid whose process was created after spawn()
+ *  returned is a reused pid, and nothing under it is touched. */
+async function killRunTree(run: RunPids): Promise<number[]> {
+  return killVerified(run.liveTree(await listProcesses()));
+}
+
+const SAMPLE_INTERVAL_MS = 3_000;
+
 /**
  * `run()`, guarded: the free-memory floor is checked every 2 s while the
- * child runs, and the moment it is crossed the child's whole tree is
- * killed by pid. `sample` picks whose memory is sampled every 5 s for the
- * peak the run reports: the child's own tree (the build), or this
- * checkout's Next server on the app port (a Playwright batch).
+ * child runs. Under the floor, Hyper-V gets ~30 s to add memory (the
+ * readings are printed); still under it after that, the child and what it
+ * started are killed by pid. `sample` picks whose memory is sampled every
+ * 3 s for the peak the run reports: the child's own tree (the build), or
+ * the Next server under this Playwright child (a batch). Every sample also
+ * records the processes under the child, which is what the after-batch
+ * sweep owns. Nothing is sampled or killed once the child has exited.
  */
 function runGuarded(
   cmd: string,
@@ -328,45 +393,88 @@ function runGuarded(
   opts: { label: string; sample: "child" | "server" },
 ): Promise<GuardedResult> {
   return new Promise((resolve, reject) => {
+    // Nothing created before this moment can be this run's (helpers/procs.ts).
+    const startedAt = Date.now();
     const child: ChildProcess = spawn(cmd, args, {
       cwd: REPO_ROOT,
       stdio: "inherit",
       env: { ...process.env, ...env },
     });
+    // The child exists by now: a process under its pid created later is a reused pid.
+    const spawnedAt = Date.now();
     let stopped: string | null = null;
+    let finished = false;
     let peakRss = 0;
     let sampling = false;
+    // Every process seen under this child: how the after-batch sweep knows
+    // the server is this run's (helpers/procs.ts RunPids), never by binary path.
+    const run = new RunPids(child.pid ?? -1, {
+      runStartedMs: startedAt,
+      spawnedAtMs: spawnedAt,
+      sampleIntervalMs: SAMPLE_INTERVAL_MS,
+    });
+    const watch = new MemoryFloorWatch(MIN_FREE);
+    let warned = false;
+    // After a memory stop: the verified tree kill, then the direct child by
+    // its handle, retried every tick while the child is alive (helpers/procs.ts).
+    const killer = new MemoryStopKiller(
+      () => killRunTree(run),
+      () => child.kill(),
+      () => !finished && child.exitCode === null && child.signalCode === null,
+    );
     const memTimer = setInterval(() => {
-      if (stopped) return;
+      if (finished) return;
+      if (stopped) {
+        void killer.tick();
+        return;
+      }
       const free = os.freemem();
-      const v = memoryVerdict(free, MIN_FREE);
-      if (v.ok) return;
+      const v = watch.observe(free, Date.now());
+      if (v.state === "ok") {
+        if (warned) console.log(`[e2e] memory: free memory is back over the ${fmtGb(MIN_FREE)} floor (${fmtGb(free)}).`);
+        warned = false;
+        return;
+      }
+      if (v.state === "waiting") {
+        if (!warned) {
+          console.warn(
+            `\n[e2e] memory: free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}; ` +
+              `waiting up to ${MEMORY_GRACE_MS / 1000} s for Hyper-V Dynamic Memory to add more.`,
+          );
+          warned = true;
+        }
+        return;
+      }
       stopped = `${v.message}\n  (crossed during ${opts.label})`;
       console.error(
-        `\n[e2e] free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
-          `killing pid ${child.pid} and its tree.`,
+        `\n[e2e] free memory stayed under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
+          `killing pid ${child.pid} and what it started, one verified pid at a time.`,
       );
-      if (child.pid) void killTree(child.pid);
+      void killer.tick();
     }, 2_000);
     const sampleTimer = setInterval(async () => {
-      if (sampling) return;
+      if (sampling || finished) return;
       sampling = true;
       try {
         const procs = await listProcesses();
+        if (finished) return; // the child exited while this sample ran
+        run.observe(procs);
+        const root = procs.find((p) => p.pid === child.pid);
         const roots =
-          opts.sample === "child"
-            ? child.pid
-              ? [child.pid]
-              : []
-            : appServerRoots(procs, REPO_ROOT, E2E.APP_PORT).map((p) => p.pid);
+          !root || !run.owns(root)
+            ? []
+            : opts.sample === "child"
+              ? [root.pid]
+              : serverRoots(procs, root.pid, E2E.APP_PORT).map((p) => p.pid);
         peakRss = Math.max(peakRss, rssOfTrees(procs, roots));
       } catch {
         // A missed sample is not worth failing a run over.
       } finally {
         sampling = false;
       }
-    }, 5_000);
+    }, SAMPLE_INTERVAL_MS);
     const done = () => {
+      finished = true;
       clearInterval(memTimer);
       clearInterval(sampleTimer);
     };
@@ -376,7 +484,7 @@ function runGuarded(
     });
     child.on("exit", (code) => {
       done();
-      resolve({ code: code ?? 1, peakRss, stopped });
+      resolve({ code: code ?? 1, peakRss, stopped, run });
     });
   });
 }
@@ -412,7 +520,7 @@ async function ensureProductionBuild(): Promise<void> {
     console.log(`[e2e] server: production build in ${dist} is current (same sources, same env); reusing it.`);
     return;
   }
-  assertMemoryFloor("before the production build");
+  await awaitMemoryFloor("before the production build");
   console.log(`[e2e] server: building the production bundle into ${dist} (next build, test env)…`);
   const t0 = Date.now();
   const r = await runGuarded(process.execPath, [binPath("next"), "build"], overlay, {
@@ -433,32 +541,37 @@ async function ensureProductionBuild(): Promise<void> {
 }
 
 /**
- * After a batch: kill, by pid, whatever of this checkout's Next server is
- * still alive (Playwright normally stops it; on Windows the server has
- * outlived it). A listener on the port that this checkout did not start
- * is never touched, only reported.
+ * After a batch: kill, by pid, whatever this run started that is still
+ * alive (Playwright normally stops its server; on Windows the server has
+ * outlived it). Ours means one of the pids seen under this run's
+ * Playwright child, or a listener descending from one (helpers/procs.ts
+ * RunPids), never "runs a next binary", which in a worktree sharing the
+ * main checkout's node_modules names the wrong checkout. A listener on the
+ * port that this run did not start is never touched, only reported.
  */
-async function sweepAppServer(): Promise<void> {
+async function sweepAppServer(run: RunPids | null): Promise<void> {
   const procs = await listProcesses();
-  const { ours, foreign } = appServerLeftovers(procs, await listeningPids(E2E.APP_PORT), REPO_ROOT);
-  const targets = new Map(ours.map((p) => [p.pid, p] as const));
-  for (const p of appServerRoots(procs, REPO_ROOT, E2E.APP_PORT)) targets.set(p.pid, p);
-  for (const p of targets.values()) {
-    console.log(`[e2e] killing leftover Next server pid ${p.pid} (and its tree).`);
-    await killTree(p.pid, procs);
+  const listeners = await listeningPids(E2E.APP_PORT);
+  const { ours, foreign } = run ? appServerLeftovers(procs, listeners, run) : { ours: [], foreign: procs.filter((p) => listeners.includes(p.pid)) };
+  const targets = new Map<number, Proc>();
+  for (const p of [...ours, ...(run?.stillAlive(procs) ?? [])])
+    for (const d of descendantsOf(procs, p.pid)) targets.set(d.pid, d);
+  if (targets.size) {
+    console.log(`[e2e] killing leftover process(es) of this run, one verified pid at a time: ${[...targets.keys()].join(", ")}.`);
+    await killVerified([...targets.values()]);
   }
   if (foreign.length) {
     console.warn(
       `[e2e] WARNING: app port ${E2E.APP_PORT} is held by pid(s) ${foreign.map((p) => p.pid).join(", ")}, ` +
-        `which this checkout did not start. Left alone.`,
+        `which this run did not start. Left alone.`,
     );
   }
 }
 
-function readPostmasterPid(): number | undefined {
+/** The postmaster this checkout's postmaster.pid names: pid and start time. */
+function readPostmasterRecord(): PostmasterRecord | undefined {
   try {
-    const n = Number(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
-    return Number.isInteger(n) && n > 0 ? n : undefined;
+    return parsePostmasterPid(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8"));
   } catch {
     return undefined;
   }
@@ -474,52 +587,76 @@ async function pgCtlBinary(): Promise<string | null> {
   }
 }
 
+/** Postmaster handles this process holds. At exit each one still alive is
+ *  stopped by its handle (TerminateProcess on Windows: that one process,
+ *  never a reusable pid, never a tree), so a Ctrl-C mid-part leaves no
+ *  postmaster behind; its workers notice and exit, or the next run reaps them. */
+const heldPostmasters = new Set<ChildProcess>();
+process.on("exit", () => {
+  for (const c of heldPostmasters) if (c.exitCode === null && c.signalCode === null) c.kill();
+});
+
+function holdPostmaster(child: ChildProcess | undefined): ChildProcess | undefined {
+  if (child) {
+    heldPostmasters.add(child);
+    child.once("exit", () => heldPostmasters.delete(child));
+  }
+  return child;
+}
+
 /**
- * Stop this checkout's cluster and leave nothing behind.
+ * Stop this checkout's cluster and leave nothing behind. Never pg.stop():
+ * on Windows that is `taskkill /f /t` on a pid, and embedded-postgres's
+ * exit hook runs it for every instance still holding one (the harness took
+ * the handle away at start, helpers/pg-handle.ts).
  *
  * `pg_ctl stop -m fast` first: a clean shutdown, after which the
- * postmaster's children exit on their own. `embedded-postgres`'s own
- * stop() on Windows is `taskkill /f` on the postmaster, and that is how
- * an `io_worker` child came to be left orphaned holding the db port. Then
- * every process of this cluster still alive (postmaster, children, any
- * orphaned child of this checkout's binaries) is killed by pid.
+ * postmaster's children exit on their own. pg_ctl signals whatever pid
+ * postmaster.pid names, so it is sent only when that pid is still OUR
+ * postmaster (helpers/procs.ts confirmedPostmaster: a postgres process
+ * created no later than the file's start time, not serving another data
+ * dir); a reused pid could be another cluster's postmaster. Then, if the
+ * postmaster this run started is still alive, it is stopped by the handle
+ * Node holds. Then every process of this cluster still alive is killed by
+ * pid: the postmaster serving THIS checkout's .e2e/pgdata, its children,
+ * and the orphaned children of the dead postmaster postmaster.pid still
+ * names that are tied to this checkout's db port (helpers/procs.ts
+ * clusterProcesses; never by binary path).
  */
-async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
-  const postmasterPid = readPostmasterPid();
+async function stopPostgres(pgChild: ChildProcess | undefined): Promise<void> {
+  const recorded = readPostmasterRecord();
   const pgCtl = await pgCtlBinary();
-  if (pgCtl && postmasterPid) {
-    await new Promise<void>((resolve) =>
-      execFile(pgCtl, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
-        resolve(),
+  await stopOwnPostmaster({
+    child: pgChild,
+    confirmed: async () => !!pgCtl && !!confirmedPostmaster(await listProcesses(), E2E.DATA_DIR, recorded),
+    pgCtlStop: () =>
+      new Promise<void>((resolve) =>
+        execFile(pgCtl!, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
+          resolve(),
+        ),
       ),
-    );
-  }
-  if (weStartedPg) {
-    // stop() waits for an exit event; one that already happened never fires again.
-    const child = (pg as unknown as { process?: ChildProcess }).process;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      await Promise.race([pg.stop().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
-    }
-  }
+  });
   const procs = await listProcesses();
-  // On Windows a postmaster pid read from a file may already belong to
-  // someone else; the binary path is the proof there. POSIX titles carry
-  // no path, so the pid tree is what identifies the children.
-  const pmPid = process.platform === "win32" ? undefined : postmasterPid;
-  for (const p of clusterProcesses(procs, REPO_ROOT, E2E.DATA_DIR, pmPid)) {
-    console.log(`[e2e] killing leftover Postgres process pid ${p.pid}.`);
-    await killTree(p.pid, procs);
+  const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
+  const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded, tie);
+  if (leftovers.length) {
+    console.log(`[e2e] killing leftover Postgres process(es), one verified pid at a time: ${leftovers.map((p) => p.pid).join(", ")}.`);
+    await killVerified(leftovers);
   }
 }
 
 /** Before a batch: an orphaned child of this checkout's Postgres (its
  *  postmaster gone) still holds the db port and answers nothing, so the
- *  preflight could only refuse. It is ours by binary path; kill it. */
+ *  preflight could only refuse. It is ours when its parent is the dead
+ *  postmaster this checkout's postmaster.pid names AND it is tied to this
+ *  checkout's db port (helpers/procs.ts orphanedPostgresChildren); kill it. */
 async function reapOrphanedPostgres(): Promise<void> {
   const procs = await listProcesses();
-  for (const p of orphanedPostgresChildren(procs, REPO_ROOT)) {
-    console.log(`[e2e] killing orphaned Postgres child pid ${p.pid} (its postmaster is gone).`);
-    await killTree(p.pid, procs);
+  const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
+  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord(), tie);
+  if (orphans.length) {
+    console.log(`[e2e] killing orphaned Postgres child pid(s) ${orphans.map((p) => p.pid).join(", ")} (their postmaster is gone).`);
+    await killVerified(orphans);
   }
 }
 
@@ -531,11 +668,22 @@ async function main(): Promise<number> {
   // Batch mode: `--batch <folder or spec>...`; everything else is one run.
   const argv = process.argv.slice(2);
   const batchMode = argv[0] === "--batch";
+  const e2eRoot = path.join(REPO_ROOT, "e2e");
   let singleMode: ServerMode = "dev";
+  // An unbatched run's selection, RESOLVED to the spec files Playwright
+  // will run (helpers/selection.ts): `web/play` also selects play-signup,
+  // which needs the dev server, so the argument's spelling decides nothing.
+  // A filter that selects no spec file is refused: it is a typo, or a flag's
+  // value read as a filter (`-u changed` once ran all 405 specs on one server).
+  const { filters, flags } = splitPlaywrightArgs(argv);
+  let resolved: string[] = [];
   try {
     explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
     MIN_FREE = minFreeBytes();
-    if (!batchMode) singleMode = serverModeForRun({ files: argv.filter((a) => !a.startsWith("-")) });
+    if (!batchMode) {
+      resolved = filters.length ? resolveFilters(e2eRoot, allSpecFiles(e2eRoot), filters) : [];
+      singleMode = serverModeForRun({ files: resolved });
+    }
   } catch (err) {
     throw new E2EPreflightError((err as Error).message);
   }
@@ -554,17 +702,42 @@ async function main(): Promise<number> {
     } catch (err) {
       throw new E2EPreflightError((err as Error).message);
     }
-    batches = planBatches(listSpecFiles(path.join(REPO_ROOT, "e2e"), batchArgs.dirs), batchArgs.size, needsDevServer);
+    const flagProblem = forwardedFlagsProblem(batchArgs.passthrough, "batch");
+    if (flagProblem) throw new E2EPreflightError(flagProblem);
+    try {
+      batches = planBatches(resolveBatchPaths(e2eRoot, batchArgs.dirs), batchArgs.size, needsDevServer);
+    } catch (err) {
+      throw new E2EPreflightError((err as Error).message);
+    }
     if (batchArgs.start > batches.length) {
       throw new E2EPreflightError(`e2e: --start ${batchArgs.start} is past the last batch (${batches.length}).`);
     }
-  } else if (isWholeFolderSelection(argv, "web") && process.env[UNBATCHED_ENV] !== "1") {
-    throw new E2EPreflightError(
-      `e2e: REFUSING to run the whole web folder on one server. Web specs run in batches, a fresh ` +
-        `server each:\n  npm run test:e2e:web\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`,
-    );
-  } else if (argv.filter((a) => !a.startsWith("-")).length === 0 && !argv.includes("--list")) {
-    console.warn(`[e2e] note: a full run serves every spec from one server. \`npm run test:e2e:web\` batches the web specs.`);
+  } else if (filters.length > 0) {
+    // Counted on the resolved files, so no spelling of the filter (web,
+    // e2e/web, eb/, web/p, .) puts more than a batch of web specs on one server.
+    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters, flags);
+    if (refusal && process.env[UNBATCHED_ENV] !== "1") {
+      throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
+    }
+    console.log(`[e2e] selection: ${resolved.length} spec file(s) match ${filters.join(" ")}.`);
+  }
+  // The unscoped run (no filter, no --batch) is the whole suite, in parts:
+  // one folder per run for api/, rehearsal/ and sim/, web/ in batches.
+  // One server for everything put the web specs on next dev, which is what
+  // used 10 to 12 GB. `--list` starts no server, so it stays one run. An
+  // interactive flag (--ui, --ui-host, --ui-port, --debug) with no filter is
+  // refused: it would serve the whole suite from one next dev server.
+  if (!batchMode) {
+    const interactive = interactiveFlagsProblem(flags, filters);
+    if (interactive) throw new E2EPreflightError(interactive);
+  }
+  const fullSuite: SuitePart[] | null =
+    !batchMode && filters.length === 0 && !argv.includes("--list")
+      ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer)
+      : null;
+  if (fullSuite) {
+    const flagProblem = forwardedFlagsProblem(flags, "full");
+    if (flagProblem) throw new E2EPreflightError(flagProblem);
   }
 
   // Is the model seam wired the way the flag claims? This runs BEFORE
@@ -585,11 +758,98 @@ async function main(): Promise<number> {
     dbPort: E2E.DB_PORT,
   });
   try {
+    if (fullSuite) return await runFullSuite(fullSuite, flags);
     if (!batchMode) return await runSuite(argv, "the run", singleMode);
     return await runBatches(batches, batchArgs!);
   } finally {
     releaseLock();
   }
+}
+
+/** One part of a batched or full-suite run, ready to go. */
+interface PlannedPart {
+  label: string;
+  mode: ServerMode;
+  /** The part's `playwright test` arguments, its own --output included. */
+  args: string[];
+  /** The line printed as the part starts. */
+  heading: string;
+  /** How to run this part again on its own. */
+  rerun: string;
+  /** How to carry on from this part after a stop. */
+  resume: string;
+}
+
+const firstLine = (err: unknown) => (err instanceof Error ? err.message : String(err)).split("\n")[0].slice(0, 200);
+
+/**
+ * Run the parts in order, each on its own server and Postgres (runSuite).
+ * A failed part does not stop the rest. A memory stop or an error does: the
+ * summary is printed first, listing what passed, what failed and what never
+ * ran, with where to resume, and then the stop is rethrown (a memory stop
+ * still exits 3).
+ */
+async function runParts(title: string, parts: PlannedPart[]): Promise<number> {
+  const outcomes: PartOutcome[] = parts.map((p) => ({ label: p.label, status: "not run" }));
+  const hint = () => {
+    const out: string[] = [];
+    const halted = outcomes.findIndex((o) => o.status === "stopped" || o.status === "errored");
+    const failed = parts.filter((_, i) => outcomes[i].status === "failed");
+    if (failed.length) out.push(`\n  Re-run a failed part: ${failed.map((p) => p.rerun).join(" ; ")}`);
+    if (halted >= 0) out.push(`\n  Resume from ${parts[halted].label}: ${parts[halted].resume}`);
+    return out.join(" ") || undefined;
+  };
+  for (const [i, part] of parts.entries()) {
+    console.log(`\n[e2e] ── ${part.heading}`);
+    try {
+      await awaitMemoryFloor(`before ${part.label}`);
+      const code = await runSuite(part.args, part.label, part.mode);
+      outcomes[i] = { label: part.label, status: code === 0 ? "passed" : "failed", code };
+      console.log(`[e2e] ── ${part.label} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
+    } catch (err) {
+      const memory = err instanceof MemoryFloorError;
+      outcomes[i] = {
+        label: part.label,
+        status: memory ? "stopped" : "errored",
+        detail: memory ? "free memory under the floor" : firstLine(err),
+      };
+      console.log(`\n${formatRunSummary(title, outcomes, hint())}`);
+      throw err;
+    }
+  }
+  console.log(`\n${formatRunSummary(title, outcomes, hint())}`);
+  return outcomes.every((o) => o.status === "passed") ? 0 : 1;
+}
+
+/**
+ * The whole suite, part by part: api/, rehearsal/ and sim/ one folder per
+ * run, then web/ in the same batches as `npm run test:e2e:web`. Each part
+ * gets its own server, Postgres and output folder.
+ */
+async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number> {
+  const folders = parts.filter((p) => p.kind === "folder").map((p) => p.label);
+  const webBatches = parts.length - folders.length;
+  console.log(
+    `[e2e] full suite: ${parts.length} part(s): ${folders.join(", ")} one folder per run (next dev), ` +
+      `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE}. ` +
+      `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
+  );
+  // Rerun and resume commands keep the forwarded flags (helpers/selection.ts).
+  const commands = fullSuiteCommands(parts, flags);
+  const planned = parts.map((part, i): PlannedPart => {
+    const mode = serverModeForRun({ files: part.files });
+    return {
+      label: part.label,
+      mode,
+      args: partPlaywrightArgs(part, withPartOutputDir(flags, part.label)),
+      heading:
+        `part ${i + 1}/${parts.length}: ${part.label} ` +
+        `(${mode === "prod" ? "production server" : "next dev"}, ${part.files.length} spec file(s))`,
+      rerun: commands[i].rerun,
+      resume: commands[i].resume,
+    };
+  });
+  return runParts("full suite", planned);
 }
 
 async function runBatches(batches: string[][], args: ReturnType<typeof parseBatchArgs>): Promise<number> {
@@ -600,25 +860,27 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
       (args.start > 1 || last < total ? `; running ${args.start} to ${last}` : "") +
       `. Each gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
-  const failed: number[] = [];
+  const planned: PlannedPart[] = [];
   for (let i = args.start; i <= last; i++) {
     const files = batches[i - 1];
     const mode = serverModeForRun({ files });
-    console.log(`\n[e2e] ── batch ${i}/${total} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`);
-    assertMemoryFloor(`before batch ${i}/${total}; resume with --start ${i}`);
-    const code = await runSuite([...files, ...args.passthrough], `batch ${i}/${total}`, mode);
-    console.log(`[e2e] ── batch ${i}/${total} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
-    if (code !== 0) failed.push(i);
+    const label = `batch ${i}/${total}`;
+    planned.push({
+      label,
+      mode,
+      args: batchPlaywrightArgs(files, withPartOutputDir(args.passthrough, label)),
+      heading: `${label} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`,
+      // Whole commands: the folders, --size and the forwarded flags.
+      rerun: batchRunCommand(args, i, i),
+      resume: batchRunCommand(args, i, args.end ?? undefined),
+    });
   }
-  const ran = last - args.start + 1;
-  console.log(
-    `\n[e2e] batches done: ${ran - failed.length}/${ran} passed` +
-      (failed.length ? `; failed: ${failed.map((n) => `#${n}`).join(", ")} (re-run one with --start <n>).` : "."),
-  );
-  return failed.length ? 1 : 0;
+  return runParts("batches", planned);
 }
 
 async function runSuite(pwSelection: string[], label: string, mode: ServerMode): Promise<number> {
+  /** The pids seen under this run's Playwright child: what the sweep may kill. */
+  let runPids: RunPids | null = null;
   if (selectionStartsServer(pwSelection)) {
     console.log(`[e2e] server for ${label}: ${mode === "prod" ? "production build (next start)" : "next dev"}.`);
   }
@@ -669,7 +931,10 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
   // The previous code caught a failed start() and reused whatever was on
   // the port without checking whose it was — and embedded-postgres
   // rejects with `undefined`, so the warning it printed said nothing.
-  let weStartedPg = false;
+  // The postmaster's child handle, taken out of embedded-postgres the moment
+  // start() returns (helpers/pg-handle.ts): the library's exit hook would
+  // otherwise `taskkill /f /t` whatever pid the instance still holds.
+  let pgChild: ChildProcess | undefined;
   if (dbPort.kind === "ours") {
     console.log(`[e2e] reusing this checkout's cluster, already running at ${dbPort.dataDir}.`);
   } else {
@@ -680,7 +945,11 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
     console.log(`[e2e] starting embedded Postgres on 127.0.0.1:${E2E.DB_PORT}…`);
     try {
       await pg.start();
+      pgChild = holdPostmaster(takePostmasterHandle(pg));
     } catch (err) {
+      // A failed start leaves the instance holding a dead child's pid: take it too.
+      const failed = takePostmasterHandle(pg);
+      if (failed && failed.exitCode === null && failed.signalCode === null) failed.kill();
       // embedded-postgres rejects with `undefined` on a bind failure.
       throw new E2EPreflightError(
         `e2e: could not start the embedded Postgres on 127.0.0.1:${E2E.DB_PORT} ` +
@@ -691,7 +960,6 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
           `  underlying error: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    weStartedPg = true;
   }
 
   try {
@@ -825,11 +1093,12 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
         { ...buildTestEnv(), MT_E2E: "1", [SERVER_MODE_ENV]: mode },
         { label, sample: "server" },
       );
+      runPids = r.run;
       if (r.stopped) throw new MemoryFloorError(r.stopped);
       if (selectionStartsServer(pwSelection)) {
         console.log(
           `[e2e] server: peak memory of the Next server (${mode === "prod" ? "next start" : "next dev"}) during ${label}: ` +
-            `${fmtGb(r.peakRss)} (sampled every 5 s).`,
+            `${fmtGb(r.peakRss)} (sampled every 3 s).`,
         );
       }
       if (meter) assertMeterSawTraffic(meter, r.code);
@@ -838,9 +1107,9 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
       await meter?.close();
     }
   } finally {
-    await sweepAppServer().catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
+    await sweepAppServer(runPids).catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
     console.log("[e2e] stopping embedded Postgres…");
-    await stopPostgres(pg, weStartedPg).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
+    await stopPostgres(pgChild).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
   }
 }
 
