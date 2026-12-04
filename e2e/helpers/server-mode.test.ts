@@ -72,8 +72,9 @@ describe("NEEDS_DEV_SERVER", () => {
     for (const f of NEEDS_DEV_SERVER) expect(existsSync(path.join(process.cwd(), "e2e", f)), f).toBe(true);
   });
 
-  it("holds every web spec that reaches the analyze or dm-reply route (both can reach personPickerFor)", () => {
-    const reaches = /api\/whatsapp\/(analyze|dm-reply)|postAnalyze|from "\.\.\/sim\/|monthly-reader-legacy/;
+  it("holds every web spec that reaches the analyze, dm-reply or admin-group route (each can reach personPickerFor)", () => {
+    // admin-group, not admin-group-link (the HQ link code never reaches the picker).
+    const reaches = /api\/whatsapp\/(analyze|dm-reply|admin-group(?![-\w]))|postAnalyze|from "\.\.\/sim\/|monthly-reader-legacy/;
     const missing = readdirSync(webDir)
       .filter((f) => f.endsWith(".spec.ts"))
       .filter((f) => reaches.test(readFileSync(path.join(webDir, f), "utf8")))

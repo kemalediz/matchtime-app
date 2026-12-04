@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect, signInAs, resetDb, U } from "../fixtures";
-import { countRequestsOf } from "../helpers/action-requests";
+import { countRequestsOf, keepActionAnswers } from "../helpers/action-requests";
 import { ORG_ID } from "../helpers/constants";
 import { openSettingsCard } from "../helpers/settings-nav";
 
@@ -106,6 +106,13 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => resetDb());
 test.afterAll(() => resetDb());
+
+// The panel's loads are recognised by what they answer; on the production
+// server the browser keeps no copy of many answers, so they are kept here
+// (helpers/action-requests.ts, keepActionAnswers).
+test.beforeEach(async ({ page }) => {
+  await keepActionAnswers(page);
+});
 
 test("a club never read: no panel", async ({ page }) => {
   await signInAs(page, U.admin, "/admin/settings");

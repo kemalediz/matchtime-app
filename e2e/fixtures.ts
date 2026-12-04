@@ -20,6 +20,20 @@ import { withLegacyMonthlyReadings } from "./helpers/monthly-reader-legacy";
 import { U } from "./helpers/constants";
 
 export const test = base.extend<{ db: TestDb }>({
+  // Vercel Web Analytics (src/components/web-analytics.tsx) loads
+  // `/_vercel/insights/script.js` from the page's own origin in a
+  // production build. On Vercel the edge serves that path; under
+  // `next start` no route does, so the browser gets an HTML page back and
+  // throws "Unexpected token '<'" running it as a script, which a spec
+  // collecting `pageerror` reports as a failure (admin-players-nameless-
+  // guest, 4 Dec 2026). `next dev` loads the debug script from the CDN
+  // instead. Every context answers `/_vercel/**` with an empty script.
+  context: async ({ context }, provide) => {
+    await context.route("**/_vercel/**", (route) =>
+      route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+    );
+    await provide(context);
+  },
   // Every post to the group routes also answers the monthly reader's stub
   // with the old code's reading (`helpers/monthly-reader-legacy.ts`).
   request: async ({ request }, provide) => {
@@ -72,12 +86,48 @@ export function mintToken(
   });
 }
 
-/** Sign the page's browser context in AS the given seeded user by
- *  driving the real /r/<token> flow, then wait until we've left /r/. */
-export async function signInAs(page: Page, userId: string, nextPath?: string): Promise<void> {
-  const token = mintToken(userId, { nextPath });
+/** The NextAuth session cookies (plain, and the https-only name). */
+const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"] as const;
+
+/**
+ * Sign the page's browser context in AS the given seeded user by driving
+ * the real /r/<token> flow, and return only once the SERVER says this
+ * browser is that user.
+ *
+ * Switching users in one context used to race (traced 4 Dec 2026 on the
+ * production build): the /r page's SessionProvider asks
+ * `/api/auth/session` with the OLD user's cookie while `signIn` posts the
+ * magic link, and that endpoint re-issues the old user's session cookie
+ * on every answer. When its answer lands after the callback's, the old
+ * user's cookie overwrites the new one, and the page carries on as the
+ * old user (mom-web: an admin page rendered for a player and redirected
+ * home). So the old session cookie is dropped first, as a browser holding
+ * no session would tap the link, and the helper waits for the session to
+ * name `userId`, not for a URL or a timeout. Other cookies (the active
+ * club) are kept, as before.
+ */
+export async function signInAs(page: Page, userId: string, nextPath?: string, opts: { orgId?: string } = {}): Promise<void> {
+  const context = page.context();
+  // Leave the app first, so the page that is still open sends nothing
+  // more. Clearing the cookie with that page open was not enough
+  // (billing-stripe, 4 Dec 2026: still the old user after the spec's own
+  // clearCookies); the likely cause, not traced, is a session request from
+  // that page answering after the clear.
+  await page.goto("about:blank");
+  for (const name of SESSION_COOKIES) await context.clearCookies({ name });
+  const token = mintToken(userId, { nextPath, ...(opts.orgId ? { orgId: opts.orgId } : {}) });
   await page.goto(`/r/${token}`);
   await page.waitForURL((url) => !url.pathname.startsWith("/r/"), { timeout: 30_000 });
+  await expect
+    .poll(
+      async () => {
+        const res = await context.request.get("/api/auth/session");
+        const body = (await res.json().catch(() => null)) as { user?: { id?: string } } | null;
+        return body?.user?.id ?? null;
+      },
+      { message: `signed in as ${userId}`, timeout: 15_000 },
+    )
+    .toBe(userId);
 }
 
 export const asAdmin = (page: Page, nextPath?: string) => signInAs(page, U.admin, nextPath);

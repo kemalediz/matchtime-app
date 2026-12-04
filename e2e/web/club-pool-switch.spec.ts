@@ -37,9 +37,13 @@ async function openSettings(page: import("@playwright/test").Page, userId: strin
   await page.waitForLoadState("networkidle");
 }
 
+// Either pool-on message: the admin team's notice ("The MatchTime player
+// pool is now on for <club>") or, since #550 (2026-11-06), the players'
+// group announcement ("<club> is now on the MatchTime player pool").
+const POOL_ON_TEXT = `(text LIKE '%player pool is now on%' OR text LIKE '%is now on the MatchTime player pool%')`;
 const noticeJobs = (db: TestDb) =>
   db.all<{ kind: string; phone: string | null; text: string }>(
-    `SELECT kind, phone, text FROM "BotJob" WHERE "orgId" = $1 AND text LIKE '%player pool is now on%' ORDER BY phone`,
+    `SELECT kind, phone, text FROM "BotJob" WHERE "orgId" = $1 AND ${POOL_ON_TEXT} ORDER BY phone`,
     [ORG_ID],
   );
 
@@ -150,9 +154,11 @@ test("the club's own card: on shows the pool cards (no automatic asking card) an
   await expect.poll(async () => (await noticeJobs(db)).length, { timeout: 15_000 }).toBe(1);
   const [job] = await noticeJobs(db);
   expect(job.kind).toBe("group");
-  expect(job.text).toContain("⚽ *The MatchTime player pool is now on for E2E Test FC*");
-  expect(job.text).toContain("*How to ask* (organisers only)");
-  expect(await db.count(`SELECT count(*) FROM "BotJob" WHERE "orgId" = $1 AND kind = 'dm' AND text LIKE '%player pool is now on%'`, [ORG_ID])).toBe(0);
+  // The players' group announcement (#550), worded for everyone.
+  expect(job.text).toContain("⚽ *E2E Test FC is now on the MatchTime player pool*");
+  expect(job.text).toContain("*For players*");
+  expect(job.text).toContain("*For organisers*");
+  expect(await db.count(`SELECT count(*) FROM "BotJob" WHERE "orgId" = $1 AND kind = 'dm' AND ${POOL_ON_TEXT}`, [ORG_ID])).toBe(0);
 
   // The pool off: asked to confirm.
   await page.waitForLoadState("networkidle");
@@ -192,6 +198,8 @@ test("the club's card in Turkish", async ({ page, db }) => {
   await openSettings(page, U.admin);
   const card = page.getByTestId("player-pool");
   await expect(card.getByRole("heading", { name: "Oyuncu havuzu" })).toBeVisible({ timeout: 30_000 });
-  await expect(card).toContainText("MatchTime kendiliğinden sorduğunda önce partner kulüplerinize sorulur.");
+  // #561 (no automatic asks): the card says nothing is sent until an admin asks.
+  await expect(card).toContainText("Bir yönetici istemedikçe hiçbir şey gönderilmez.");
+  await expect(card).not.toContainText("kendiliğinden");
   await expect(page.getByRole("switch", { name: "Oyuncu havuzu", exact: true })).toHaveAttribute("aria-checked", "false");
 });

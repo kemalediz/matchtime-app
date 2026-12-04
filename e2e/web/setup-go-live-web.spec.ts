@@ -20,7 +20,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect, resetDb, signInAs, U } from "../fixtures";
-import { countRequestsOf } from "../helpers/action-requests";
+import { actionAnswer, countRequestsOf, keepActionAnswers } from "../helpers/action-requests";
 import { E2E, E2E_BASE_URL } from "../helpers/env";
 import { testDb, type TestDb } from "../helpers/test-db";
 import { openSettingsCard } from "../helpers/settings-nav";
@@ -113,7 +113,7 @@ function countGoLiveRequests(page: Page): { count: () => number } {
   page.on("response", async (res) => {
     const req = res.request();
     if (req.method() !== "POST" || !req.headers()["next-action"]) return;
-    const body = await res.text().catch(() => "");
+    const body = await actionAnswer(res);
     if (body.includes('"outcome"')) n++;
   });
   return { count: () => n };
@@ -196,8 +196,12 @@ test.beforeAll(async () => {
   await setupJob(db, LONG, "queued", null);
 });
 
-test.beforeEach(async ({ db }) => {
+test.beforeEach(async ({ page, db }) => {
   await db.run(`UPDATE "User" SET "isSuperadmin" = false WHERE id = $1`, [U.admin]);
+  // The go-live answers are searched by what they say; on the production
+  // server the browser keeps no copy of them, so they are kept here
+  // (helpers/action-requests.ts, keepActionAnswers).
+  await keepActionAnswers(page);
 });
 
 test.afterAll(() => resetDb());
@@ -550,7 +554,7 @@ test.describe("the organiser of a club that is setting up", () => {
     let settingsSetup: unknown = null;
     page.on("response", async (res) => {
       if (res.request().method() === "POST") {
-        const body = await res.text().catch(() => "");
+        const body = await actionAnswer(res);
         if (body.includes('"outcome"')) bodies.push(body);
       } else if (res.url().includes("/api/org/settings")) settingsSetup = (await res.json().catch(() => null))?.setup ?? null;
     });
@@ -711,7 +715,8 @@ test.describe("review of PR #236: the banner's other outcomes and rules", () => 
       if (route.request().method() === "POST" && route.request().headers()["next-action"]) {
         await new Promise((r) => setTimeout(r, 1_500));
       }
-      await route.continue();
+      // fallback, not continue: the answer still goes through keepActionAnswers.
+      await route.fallback();
     });
     await page.getByTestId("go-live-button").click();
     await expect(page.getByTestId("go-live-button")).toBeDisabled();
