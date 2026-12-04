@@ -285,6 +285,15 @@ export async function handleSelfJoinGroupAdd(input: GroupAddInput): Promise<Grou
       const out = await linkGroupToRequest(ctx, relink);
       if (out !== RELINK_ABANDONED) return out;
     }
+    // The same add delivered twice at once (the Pi retries): the other
+    // delivery linked this group AFTER step 2 read it but before the reads
+    // above (open requests, removed links), so neither matched and this
+    // delivery would fall through to the admin-group rule or unsolicited,
+    // recording a waiting club's group to be auto-left (e2e
+    // self-join-relink, 4 Dec 2026). Asked again here, after those reads,
+    // any link committed before them is seen: it is step 2's answer.
+    const linkedSince = await db.clubConnect.findFirst({ where: LINKED_AND_WAITING(groupId), select: { id: true } });
+    if (linkedSince) return { kind: "already-linked", connectId: linkedSince.id };
     // The stronger add wins (2026-10-15): the organiser's own add of this
     // group moves their request off a group it was linked to on weak
     // evidence (the FNF incident: a community's parent group). Never into
