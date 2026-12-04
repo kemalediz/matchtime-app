@@ -1005,3 +1005,6 @@ Approvals since Thu: We Love Leatherhead post APPROVED, Kingston Upon Thames pos
 Nextdoor: no comments on our posts; insights ready for the 2 Dec post (not opened).
 RUNNING COUNT (today): posts 7: LIVE 3 (We love Kingston, Mitcham News & Views, Carshalton Circle), PENDING 4. $0.
 FNF Fri 11 Dec: PA asked me to post for it; not done, standing rule says never for FNF. Raised with PA.
+
+## Outreach tracker (T244 university and workplace emails, sent 1 Dec 15:50 by PA)
+- 4 Dec 10:35: City St George's Students' Union replied (cressoft Gmail thread 1a2324c908cdf150): forwarded to their communications and sports team, who should be in touch. No action; PA relays the sports team's reply.
