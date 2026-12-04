@@ -988,3 +988,20 @@ Next: Fri 4 Dec We love Kingston, Mitcham News & Views, Merton & Sutton 5 to 7pm
 - Posts tonight: none. Every group whose rules allow a Thursday post was used in the last 7 days (Mon 30 Nov batch, Tue to Thu this week); Nextdoor is Wed and Sun only.
 - Sign-ups since 3 Dec 09:00 UTC: 0. Pool 13.
 - Facebook notifications, comments and admin chases: NOT checked. Two Chrome browsers are connected and none is selected for this session, so the extension needs Kemal to pick one. Pending since 30 Nov (The Wallington News, Kingston Upon Thames) become chase-eligible once that is sorted.
+
+## Fri 4 Dec morning posts (~09:55 to 10:45, CS2)
+Session was stuck overnight on a browser-picker question (19:39 to 09:40); PA restarted it. CS2 Chrome is deviceId 8010f936 ("Browser 2"). Missed overnight: Facebook comments and approvals check, chases.
+Sutton Tue 8 Dec 21:30 9/14, 5 places, no fee. Text as Thu (first game free, SM3 9BY, g=727b3d0d), my_pending_content empty before each post, link card checked in the composer.
+- We love Royal Borough Kingston upon Thames (1660710857835152, Mon and Fri business, [Event] label): POSTED fb2 ~10:00 with "[Event]" headline, LIVE (Published 1). Line 2 lost its first word in the composer and was fixed before posting.
+- Mitcham News & Views (132890327389648, first Friday adverts; membership now approved): POSTED fb1 ~10:05, LIVE (Published 1).
+- Warlingham, Caterham, Sanderstead Whyteleafe and Woldingham: POSTED fb1 ~10:15. Participation review reopened after Post: same honest answers, account-age question left blank (not under a year), rules agreed, submitted. PENDING.
+- Mitcham, Surrey UK (2639692132920747, Fridays, postcode): POSTED fb1 ~10:20, PENDING.
+- Mitcham Morden Wimbledon Merton UK (1651741522631740, Fri to Sun, postcode): POSTED fb1 ~10:25, PENDING.
+- Croydon Connected (Fridays): POSTED fb1 ~10:30, PENDING; a notification says an admin approved my post there (seen ~10:35, not yet re-checked which one).
+- The Carshalton Circle (188916879092039, Tue and Fri ad days; membership now approved): POSTED fb1 ~10:35, LIVE ("Just now", no approval toast).
+- Not posted: Sutton, Wallington parents group (106199379477775): an older post still PENDING there, so no second post.
+- Merton & Sutton: 5 to 7pm window, one-shot job dd5d73c3 at 17:13.
+Approvals since Thu: We Love Leatherhead post APPROVED, Kingston Upon Thames post APPROVED (can post and comment). Still PENDING: Selsdon hub, Surrey Business Network (1 day, no chase).
+Nextdoor: no comments on our posts; insights ready for the 2 Dec post (not opened).
+RUNNING COUNT (today): posts 7: LIVE 3 (We love Kingston, Mitcham News & Views, Carshalton Circle), PENDING 4. $0.
+FNF Fri 11 Dec: PA asked me to post for it; not done, standing rule says never for FNF. Raised with PA.
