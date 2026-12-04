@@ -622,16 +622,17 @@ export async function handleTeamCommand(args: {
   // #574). No call for a command that names nobody.
   const candidates = [...new Map([...sheet.players, ...sheet.squad].map((p) => [p.userId, p])).values()];
   const names = commandNames(command);
-  // The organisers' own posted sheet (2026-11-27) is about the players in
-  // THIS game: who-is-who is shown the confirmed players only, so a member
-  // not playing never takes a name from one who is (FNF: plain "Umar" off
-  // the game, "Umar Noor" playing, the sheet's "Umar"). Two confirmed
-  // players a name could be stay ambiguous. Every other command keeps the
-  // whole club (review of #574, #632).
+  // A whole sheet ("set"), posted untagged (2026-11-27) or pasted with a
+  // tag (FNF HQ, 4 Dec), is about the players in THIS game: who-is-who is
+  // shown the confirmed players only, so a member not playing never takes
+  // a name from one who is (FNF: plain "Umar" off the game, "Umar Noor"
+  // playing, the sheet's "Umar"). Two confirmed players a name could be
+  // stay ambiguous. Every other command keeps the whole club (review of
+  // #574, #632).
   const club =
     names.length === 0
       ? []
-      : args.posted
+      : command.kind === "set"
         ? sheet.squad.map((p) => ({ userId: p.userId, name: p.name, aliases: p.aliases, note: "playing this game" }))
         : deps?.club
           ? await deps.club(candidates)
@@ -1225,9 +1226,18 @@ async function setWholeSheet(a: {
     return { outcome: "teams-sheet-invalid", replyText: lines.join(" ") };
   }
 
-  // The organisers' own teams (2026-11-27): written if they differ, then
-  // final, approved by the sender, and nothing said or kept as a sheet.
-  if (a.posted) return setPostedSheet({ orgId: a.orgId, messageId: a.messageId, now, match, target, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
+  // The organisers' own teams: written if they differ, then final,
+  // approved by the sender, nothing kept as a sheet. Posted untagged
+  // (2026-11-27): nothing said. Pasted with a tag where the organisers
+  // announce the teams (Kemal, 4 Dec, T452: no second YES): one short
+  // reply. Both only for a game within the posted-sheet window, so a
+  // recap of the game just played never makes next week's teams final;
+  // outside it a tagged sheet is a proposal. Where MatchTime announces
+  // the teams, the YES is what posts them in the players' group, so a
+  // tagged sheet is still a proposal there.
+  if (a.posted || (a.command.kind === "set" && a.announce && inPostedTeamsWindow(match, now))) {
+    return setPostedSheet({ orgId: a.orgId, lang, messageId: a.messageId, now, match, target, tagged: !a.posted, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
+  }
 
   // Exactly the teams as they stand: nothing to write.
   if (sheet.slots.every((x) => x.playing) && sameSheet(sidesOf(sheet), target)) {
@@ -1256,18 +1266,24 @@ async function setWholeSheet(a: {
 }
 
 /**
- * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED IN HQ (2026-11-27), once every
- * fact holds (`setWholeSheet`). The same write as a pasted sheet when they
+ * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED IN HQ (2026-11-27), or pasted
+ * with a tag where the organisers announce the teams (T452, 4 Dec), once
+ * every fact holds (`setWholeSheet`). The same write as a pasted sheet when they
  * differ from the teams as they stand, then final as a YES makes them
  * (`answerTeamsYes`): the proposal approved by the sender with these teams
  * as the ones told, the match TEAMS_PUBLISHED. So no "Teams ready"
- * proposal, no reminder and no YES follow. Nothing is said in HQ, nothing
- * is posted in the players' group, and no sheet is kept (MatchTime posted
- * none). A pasted squad list waiting for YES is left alone.
+ * proposal, no reminder and no YES follow. Untagged, nothing is said in
+ * HQ; tagged (asked of MatchTime), one short line says the teams are
+ * final. Nothing is posted in the players' group, and no sheet is kept
+ * (MatchTime posted none). A pasted squad list waiting for YES is left
+ * alone.
  */
 async function setPostedSheet(a: {
   orgId: string;
+  lang: string | null | undefined;
   messageId: string;
+  /** Asked of MatchTime with a tag: answered in one line. */
+  tagged: boolean;
   now: Date;
   match: MatchRow;
   target: SheetSide[];
@@ -1303,11 +1319,16 @@ async function setPostedSheet(a: {
     });
     return { same };
   });
+  const s = t(a.lang);
+  const kind = a.tagged ? "tagged" : "posted";
   if (!done) {
-    console.log(`[team-proposal] ${a.messageId}: posted teams on match ${match.id} not applied: the game is no longer open`);
-    return { outcome: "teams-no-match", replyText: null };
+    console.log(`[team-proposal] ${a.messageId}: ${kind} teams on match ${match.id} not applied: the game is no longer open`);
+    return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_game_closed : null };
   }
-  console.log(`[team-proposal] ${a.messageId}: posted teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, nothing said`);
+  console.log(
+    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, ${a.tagged ? "confirmed in HQ" : "nothing said"}`,
+  );
+  if (a.tagged) return { outcome: "teams-final", replyText: s.tp_final_reply_quiet };
   return { outcome: done.same ? "teams-posted-same" : "teams-posted", replyText: null };
 }
 
@@ -1352,6 +1373,7 @@ export async function setPostedTeams(args: {
 /** How far either side of a posted sheet its game may kick off (review of
  *  #638): a recap the day after never sets next week's teams. */
 export const POSTED_TEAMS_WINDOW_MS = 48 * 60 * 60 * 1000;
+const inPostedTeamsWindow = (match: MatchRow, now: Date) => Math.abs(match.date.getTime() - now.getTime()) <= POSTED_TEAMS_WINDOW_MS;
 
 /**
  * Is there a game whose teams an organiser's posted sheet could be? Facts
@@ -1368,7 +1390,7 @@ export const POSTED_TEAMS_WINDOW_MS = 48 * 60 * 60 * 1000;
 export async function postedTeamsGame(orgId: string, now: Date, deps?: TeamProposalDeps): Promise<string | null> {
   if (!(await announces(deps, orgId))) return null;
   const match = await commandMatch(orgId, now, { kind: "set", red: [], yellow: [] });
-  if (!match || Math.abs(match.date.getTime() - now.getTime()) > POSTED_TEAMS_WINDOW_MS) return null;
+  if (!match || !inPostedTeamsWindow(match, now)) return null;
   const confirmed = await db.attendance.count({ where: { matchId: match.id, status: "CONFIRMED" } });
   return confirmed >= 2 ? match.id : null;
 }

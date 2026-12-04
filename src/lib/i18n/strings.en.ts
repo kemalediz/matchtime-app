@@ -1576,8 +1576,10 @@ export const en = {
     }
     if (p.topic === "teams" && p.squad) {
       lines.push(`🟥🟦 *"@Match Time show me the teams"*: the teams as they stand. *"@Match Time make the teams"*, *"@Match Time shuffle them again"*: new teams.`);
-      lines.push(`↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*, or tag me and paste the two teams: I bring those teams back for your *@Match Time YES*.`);
-      if (p.ownTeams) lines.push(`📝 Post your own two teams here without tagging me, one list for each side: I quietly use them as the next game's teams, final. If I can't tell who a name is, or someone in the squad is left out, I leave the teams as they were.`);
+      // Where the organisers announce, a tagged pasted sheet is final at
+      // once (T452, 4 Dec), so only a reply to an earlier sheet asks a YES.
+      lines.push(p.ownTeams ? `↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*: I bring those teams back for your *@Match Time YES*.` : `↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*, or tag me and paste the two teams: I bring those teams back for your *@Match Time YES*.`);
+      if (p.ownTeams) lines.push(`📝 Post your own two teams here, one list for each side: I use them as the next game's teams, final, with no YES needed. Untagged I say nothing; tag me and I confirm. If I can't tell who a name is, or someone in the squad is left out, I leave the teams as they were.`);
       lines.push(`🔁 *"@Match Time swap Sam and Alex"*, *"@Match Time move Sam to the other team"*: changes to the teams. On match day after kickoff, these and *"@Match Time put Ben in for Sam"* fix the game just played, and nothing is posted in the players' group.`);
       lines.push(`✅ *@Match Time YES*: make the proposed teams final.`);
     }
@@ -3571,6 +3573,8 @@ export const en = {
   tp_final_reply_posted: "Teams are final. I've posted them in the players' group.",
   tp_no_teams: "There are no teams yet. Tag me and ask for them (for example *@Match Time make the teams*) and I'll build them.",
   tp_no_match: "There's no upcoming game to build teams for.",
+  /** A tagged teams sheet whose game was played or cancelled just before it was written (T452). */
+  tp_game_closed: "That game has been played or cancelled, so I left its teams as they were.",
   /** Above a team change made on match day after kickoff: it fixes the
    *  game just played (played-game-rules.ts, 2026-11-10). */
   tp_played_game: (p: { kickoff: string }): string => `This is today's game at ${p.kickoff}, already played. Nothing is posted in the players' group.`,

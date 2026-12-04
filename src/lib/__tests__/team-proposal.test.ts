@@ -957,9 +957,22 @@ describe("a build only when asked of MatchTime by fact (a tag, or a reply to Mat
 });
 
 // ── 2026-10-30, FNF HQ: an earlier set of teams brought back ─────────
+/** Club members as [id, name, confirmed for the game]: the squad is the
+ *  confirmed ones, the rest are in the club but not playing. */
+const squadOf = (rows: Array<[string, string, boolean]>) => {
+  store.tables.user = rows.map(([id, name]) => ({ id, name }));
+  store.tables.membership = rows.map(([userId], i) => ({ id: `mem-${i}`, orgId: ORG, userId, leftAt: null, role: "PLAYER" }));
+  store.tables.attendance = rows.filter(([, , playing]) => playing).map(([userId], i) => ({ id: `att-${i}`, matchId: MATCH, userId, status: "CONFIRMED" }));
+  // The membership fake returns rows without the user relation: join it.
+  const mem = dbMock.membership as { findMany: ReturnType<typeof vi.fn> };
+  mem.findMany.mockImplementation(async () =>
+    (store.tables.membership ?? []).map((m) => ({ ...m, user: store.tables.user.find((u) => u.id === m.userId) ?? null })),
+  );
+};
+
 describe("restore and set: the teams of an earlier sheet, or of a pasted one, as a proposal needing YES", () => {
-  const run = (command: TeamCommand, quotedSheet: unknown = null) =>
-    handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-r", now: NOON, deps: quiet, quotedSheet: quotedSheet as never });
+  const run = (command: TeamCommand, quotedSheet: unknown = null, deps = quiet) =>
+    handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-r", now: NOON, deps, quotedSheet: quotedSheet as never });
   const sheets = () => store.tables.adminTeamSheet ?? [];
   const firstSheet = () => {
     const r = sheets()[0];
@@ -1033,20 +1046,113 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     expect(store.tables.teamAssignment).toEqual(before);
   });
 
-  it("set: a pasted sheet becomes the teams, proposed", async () => {
+  // Kemal, 4 Dec 2026 (T452): "Why do I have to repeat myself to get it
+  // final". An organiser's tagged whole sheet, in a club whose organisers
+  // announce the teams, is final at once, as their untagged one is; the
+  // tagged message gets one short reply. Nothing goes to the players' group.
+  describe("set by an organiser, tagged, organisers announcing: final at once", () => {
+    it("over MatchTime's proposed teams: the sheet is the teams, TEAMS_PUBLISHED, approved by the sender, no YES waiting, one short reply", async () => {
+      seedSheet();
+      await cmd("teams");
+      expect(proposal()).toMatchObject({ state: "proposed" });
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedAt: NOON, approvedByUserId: "u-admin" });
+      expect(groupJobs()).toEqual([]);
+      // No YES waits: a YES now is about nothing.
+      expect(await yes()).toBeNull();
+    });
+
+    it("no teams yet: the sheet is written and final", async () => {
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
+      expect(groupJobs()).toEqual([]);
+    });
+
+    it("exactly the teams as they stand: still made final, nothing rewritten", async () => {
+      seedSheet();
+      await cmd("teams");
+      const before = store.tables.teamAssignment.map((r) => ({ ...r }));
+      const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect(store.tables.teamAssignment).toEqual(before);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
+    });
+
+    it("a name problem still refuses, nothing written, nothing made final", async () => {
+      seedSheet();
+      const before = store.tables.teamAssignment.map((r) => ({ ...r }));
+      const r = await run({ kind: "set", red: ["Ali", "Zed"], yellow: ["Tom", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-name-unclear", replyText: "I can't find Zed in the squad." });
+      expect(store.tables.teamAssignment).toEqual(before);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_GENERATED");
+      expect(proposal()).toBeUndefined();
+    });
+
+    it("in Turkish", async () => {
+      const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Takımlar kesinleşti." });
+    });
+
+    // The untagged path's window (POSTED_TEAMS_WINDOW_MS, review of #638):
+    // a recap of the game just played that happens to fit next week's
+    // squad never makes next week's teams final.
+    const setAt = (now: Date, lang = "en") =>
+      handleTeamCommand({ addressed: true, orgId: ORG, lang, command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-w", now, deps: quiet });
+
+    it("the game just played, next week's game more than 48 hours out: a proposal needing YES, not final", async () => {
+      const tuesdayNight = new Date(KICKOFF.getTime() - 70 * 60 * 60 * 1000);
+      store.tables.match.push({ id: "m-last", activityId: "act", date: new Date(tuesdayNight.getTime() - 2 * 60 * 60 * 1000), status: "COMPLETED", teamLabels: [], maxPlayers: 4 });
+      const r = await setAt(tuesdayNight);
+      expect(r.outcome).toBe("teams-set");
+      expect(r.replyText?.startsWith("These are the teams you sent. They need your *@Match Time YES*.")).toBe(true);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_GENERATED");
+      expect(proposal()).toMatchObject({ state: "proposed" });
+    });
+
+    it("the game within 48 hours: final", async () => {
+      const r = await setAt(new Date(KICKOFF.getTime() - 47 * 60 * 60 * 1000));
+      expect(r.outcome).toBe("teams-final");
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+    });
+
+    it("the game closes between the read and the locked write: said plainly, EN and TR, nothing written", async () => {
+      const closing = () => {
+        const real = dbMock.$transaction as ReturnType<typeof vi.fn>;
+        real.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => {
+          (store.tables.match[0] as Row).status = "CANCELLED";
+          return fn(dbMock);
+        });
+      };
+      closing();
+      const r = await setAt(NOON);
+      expect(r).toEqual({ outcome: "teams-no-match", replyText: "That game has been played or cancelled, so I left its teams as they were." });
+      expect(store.tables.teamAssignment ?? []).toEqual([]);
+      (store.tables.match[0] as Row).status = "UPCOMING";
+      closing();
+      expect((await setAt(NOON, "tr")).replyText).toBe("O maç oynandı ya da iptal edildi, bu yüzden takımlarına dokunmadım.");
+    });
+  });
+
+  it("set where MatchTime announces the teams: a pasted sheet becomes the teams, proposed (its players' group post waits for YES)", async () => {
     seedSheet();
-    const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] });
+    const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] }, null, loud);
     expect(r.outcome).toBe("teams-set");
     expect(r.replyText?.startsWith("These are the teams you sent. They need your *@Match Time YES*.\n\n📝 *Proposed teams*")).toBe(true);
     expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
     expect(proposal()).toMatchObject({ state: "proposed" });
   });
 
-  it("set: a pasted sheet MatchTime posted before is named as the earlier one", async () => {
+  it("set where MatchTime announces the teams: a pasted sheet MatchTime posted before is named as the earlier one", async () => {
     seedSheet();
-    await cmd("teams");
-    await cmd("swap Bilal Tom");
-    const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
+    await cmd("teams", loud);
+    await cmd("swap Bilal Tom", loud);
+    const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] }, null, loud);
     expect(r.outcome).toBe("teams-restored");
     expect(r.replyText).toMatch(/^These are the earlier teams, from /);
   });
@@ -1061,9 +1167,61 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     expect(store.tables.teamAssignment).toEqual(before);
   });
 
-  it("set in Turkish", async () => {
+  // FNF HQ, Fri 4 Dec 2026 10:49: an admin pasted the night's two teams,
+  // TAGGED. Tonight's squad has "Umar Noor"; the club also has plain
+  // "Umar", not playing. MatchTime answered "I can't find Umar in the
+  // squad." A pasted sheet is about this game's players, tagged or not, so
+  // its names are placed among the confirmed players only.
+  describe("set: names are placed among the game's confirmed players", () => {
+    it("the incident: 'Umar' with plain Umar not playing and Umar Noor confirmed is Umar Noor", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-umar", "Umar", false],
+      ]);
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar"] });
+      expect(r.replyText).not.toBe("I can't find Umar in the squad.");
+      expect(r.outcome).toBe("teams-final");
+      expect(teamOf("u-noor")).toBe("YELLOW");
+      expect(teamOf("u-umar")).toBeUndefined();
+    });
+
+    it("two confirmed players 'Umar' could be, neither plainly Umar: asked, never guessed, nothing written", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-khan", "Umar Khan", true],
+        ["u-sam", "Sam Six", true],
+      ]);
+      const r = await run({ kind: "set", red: ["Ali", "Tom", "Umar"], yellow: ["Bilal", "Sam", "Umar Khan"] });
+      expect(r.outcome).toBe("teams-name-unclear");
+      // Asks which one, naming both confirmed players in full; never refuses.
+      expect(r.replyText).toBe("Umar could be Umar Noor, Umar Khan; use the full name.");
+      expect(store.tables.teamAssignment ?? []).toEqual([]);
+      const tr = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom", "Umar"], yellow: ["Bilal", "Sam", "Umar Khan"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+      expect(tr.replyText).toBe("Umar şunlardan biri olabilir: Umar Noor, Umar Khan. Tam adını yazın.");
+    });
+
+    it("a namesake not playing never makes a name ambiguous: 'Umar Noor' with plain Umar off the game", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-umar", "Umar", false],
+      ]);
+      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-final");
+      expect(teamOf("u-noor")).toBe("YELLOW");
+    });
+  });
+
+  it("set in Turkish, where MatchTime announces the teams", async () => {
     seedSheet();
-    const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+    const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: loud });
     expect(r.replyText?.startsWith("Gönderdiğiniz takımlar bunlar. *@Match Time EVET* yazmanız gerekiyor.")).toBe(true);
   });
 });
@@ -1177,17 +1335,6 @@ describe("the organisers' own teams, posted untagged in HQ (FNF 2026-11-27)", ()
   // says "Umar" and means Umar Noor. A posted sheet is about the players in
   // this game, so its names are placed among the CONFIRMED players only.
   describe("names are placed among the game's confirmed players", () => {
-    const squadOf = (rows: Array<[string, string, boolean]>) => {
-      store.tables.user = rows.map(([id, name]) => ({ id, name }));
-      store.tables.membership = rows.map(([userId], i) => ({ id: `mem-${i}`, orgId: ORG, userId, leftAt: null, role: "PLAYER" }));
-      store.tables.attendance = rows.filter(([, , playing]) => playing).map(([userId], i) => ({ id: `att-${i}`, matchId: MATCH, userId, status: "CONFIRMED" }));
-      // The membership fake returns rows without the user relation: join it.
-      const mem = dbMock.membership as { findMany: ReturnType<typeof vi.fn> };
-      mem.findMany.mockImplementation(async () =>
-        (store.tables.membership ?? []).map((m) => ({ ...m, user: store.tables.user.find((u) => u.id === m.userId) ?? null })),
-      );
-    };
-
     it("prod's shape: 'Umar' with plain Umar not playing and Umar Noor confirmed is Umar Noor", async () => {
       squadOf([
         ["u-ali", "Ali Khan", true],

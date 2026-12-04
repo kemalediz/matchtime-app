@@ -1280,8 +1280,8 @@ export const tr: Strings = {
     }
     if (p.topic === "teams" && p.squad) {
       lines.push(`🟥🟦 *"@Match Time takımları göster"*: takımlar şu anki halleriyle. *"@Match Time takımları kur"*, *"@Match Time yeniden karıştır"*: yeni takımlar.`);
-      lines.push(`↩️ Önceki takım listelerimden birine *"@Match Time bunları kullan"* diye yanıt verin ya da beni etiketleyip iki takımı yapıştırın: o takımları *@Match Time EVET* yazmanız için geri getiririm.`);
-      if (p.ownTeams) lines.push(`📝 Kendi iki takımınızı beni etiketlemeden buraya yazın, her takım için bir liste: bunları sessizce bir sonraki maçın takımları olarak, kesinleşmiş hâlde kullanırım. Bir ismin kim olduğunu anlayamazsam ya da kadrodan biri dışarıda kalırsa takımları olduğu gibi bırakırım.`);
+      lines.push(p.ownTeams ? `↩️ Önceki takım listelerimden birine *"@Match Time bunları kullan"* diye yanıt verin: o takımları *@Match Time EVET* yazmanız için geri getiririm.` : `↩️ Önceki takım listelerimden birine *"@Match Time bunları kullan"* diye yanıt verin ya da beni etiketleyip iki takımı yapıştırın: o takımları *@Match Time EVET* yazmanız için geri getiririm.`);
+      if (p.ownTeams) lines.push(`📝 Kendi iki takımınızı buraya yazın, her takım için bir liste: bunları bir sonraki maçın takımları olarak, EVET gerekmeden kesinleşmiş hâlde kullanırım. Beni etiketlemezseniz bir şey söylemem; etiketlerseniz onaylarım. Bir ismin kim olduğunu anlayamazsam ya da kadrodan biri dışarıda kalırsa takımları olduğu gibi bırakırım.`);
       lines.push(`🔁 *"@Match Time Sam ile Alex'i değiştir"*, *"@Match Time Sam'i diğer takıma al"*: takımlarda değişiklik. Maç günü başlama saatinden sonra bunlar ve *"@Match Time Sam yerine Ben'i koy"* oynanan maçı düzeltir; oyuncu grubuna bir şey gönderilmez.`);
       lines.push(`✅ *@Match Time EVET*: önerilen takımları kesinleştiririm.`);
     }
@@ -2554,6 +2554,7 @@ export const tr: Strings = {
   tp_ask_yes_post: `Kesinleşince *@Match Time EVET* yazın, oyuncu grubuna ben gönderirim. ${tr_tagHow}`,
   tp_final_footer: "Bunlar kesin. Değişiklikleri hâlâ beni etiketleyip kendi cümlelerinizle isteyebilirsiniz; tamamen yeni takımlar yeniden onaylanır.",
   tp_final_reply_quiet: "Takımlar kesinleşti.",
+  tp_game_closed: "O maç oynandı ya da iptal edildi, bu yüzden takımlarına dokunmadım.",
   tp_final_reply_posted: "Takımlar kesinleşti. Oyuncu grubuna gönderdim.",
   tp_no_teams: "Henüz takım yok. Beni etiketleyip isteyin (örneğin *@Match Time takımları kur*), kurayım.",
   tp_no_match: "Takım kurulacak yaklaşan bir maç yok.",
