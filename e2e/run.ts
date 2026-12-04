@@ -1,7 +1,9 @@
 /**
  * e2e orchestrator — the ONLY supported way to run the suite.
  *
- *   npm run test:e2e            → full run (DB up → schema → seed → playwright → DB down)
+ *   npm run test:e2e            → full suite in parts: api/, rehearsal/, sim/ one folder
+ *                                 per run, web/ in batches; each part DB up → schema →
+ *                                 seed → playwright → server and DB down; one summary
  *   npm run test:e2e -- <args>  → args forwarded to `playwright test`
  *   npm run test:e2e:ui         → same but with --ui
  *
@@ -123,7 +125,16 @@ import {
   parseBatchArgs,
   planBatches,
 } from "./helpers/batches";
-import { allSpecFiles, resolveBatchPaths, selectSpecs, splitPlaywrightArgs, unbatchedWebRefusal } from "./helpers/selection";
+import {
+  type SuitePart,
+  allSpecFiles,
+  partPlaywrightArgs,
+  planFullSuite,
+  resolveBatchPaths,
+  selectSpecs,
+  splitPlaywrightArgs,
+  unbatchedWebRefusal,
+} from "./helpers/selection";
 import {
   type Proc,
   RunPids,
@@ -595,8 +606,21 @@ async function main(): Promise<number> {
       throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
     }
     console.log(`[e2e] selection: ${resolved.length} spec file(s) match ${filters.join(" ")}.`);
-  } else if (!argv.includes("--list")) {
-    console.warn(`[e2e] note: a full run serves every spec from one server. \`npm run test:e2e:web\` batches the web specs.`);
+  }
+  // The unscoped run (no filter, no --batch) is the whole suite, in parts:
+  // one folder per run for api/, rehearsal/ and sim/, web/ in batches.
+  // One server for everything put the web specs on next dev, which is what
+  // used 10 to 12 GB. `--list` starts no server and `--ui` is interactive,
+  // so those stay one run.
+  const fullSuite: SuitePart[] | null =
+    !batchMode && filters.length === 0 && !argv.includes("--list") && !argv.includes("--ui")
+      ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer)
+      : null;
+  if (!batchMode && filters.length === 0 && argv.includes("--ui")) {
+    console.warn(
+      `[e2e] note: UI mode serves every spec you run from one next dev server. ` +
+        `Run a handful at a time, or give it a filter (\`npm run test:e2e:ui -- web/pay.spec.ts\`).`,
+    );
   }
 
   // Is the model seam wired the way the flag claims? This runs BEFORE
@@ -617,11 +641,54 @@ async function main(): Promise<number> {
     dbPort: E2E.DB_PORT,
   });
   try {
+    if (fullSuite) return await runFullSuite(fullSuite, splitPlaywrightArgs(argv).flags);
     if (!batchMode) return await runSuite(argv, "the run", singleMode);
     return await runBatches(batches, batchArgs!);
   } finally {
     releaseLock();
   }
+}
+
+/**
+ * The whole suite, part by part. Each part gets its own server and
+ * Postgres, stopped by pid (and pg_ctl) before the next starts; the memory
+ * floor is checked before each part and sampled throughout it. A failed
+ * part does not stop the rest; one summary at the end, exit 1 if any
+ * part failed (a memory stop still exits 3, as everywhere).
+ */
+async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number> {
+  const folders = parts.filter((p) => p.kind === "folder").map((p) => p.label);
+  const webBatches = parts.length - folders.length;
+  console.log(
+    `[e2e] full suite: ${parts.length} part(s): ${folders.join(", ")} one folder per run (next dev), ` +
+      `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE}. ` +
+      `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
+  );
+  const results: { part: SuitePart; code: number }[] = [];
+  for (const [i, part] of parts.entries()) {
+    const mode = serverModeForRun({ files: part.files });
+    const n = `${i + 1}/${parts.length}`;
+    console.log(
+      `\n[e2e] ── part ${n}: ${part.label} (${mode === "prod" ? "production server" : "next dev"}, ${part.files.length} spec file(s))`,
+    );
+    assertMemoryFloor(`before part ${n} (${part.label})`);
+    const code = await runSuite(partPlaywrightArgs(part, flags), part.label, mode);
+    console.log(`[e2e] ── part ${n}: ${part.label} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
+    results.push({ part, code });
+  }
+  const failed = results.filter((r) => r.code !== 0);
+  console.log(`\n[e2e] full suite summary:`);
+  for (const { part, code } of results) {
+    console.log(`  ${code === 0 ? "passed" : `FAILED (exit ${code})`}  ${part.label}`);
+  }
+  console.log(
+    `[e2e] full suite: ${results.length - failed.length}/${results.length} part(s) passed` +
+      (failed.length
+        ? `; failed: ${failed.map((r) => r.part.label).join(", ")}. Re-run a folder with \`npm run test:e2e -- e2e/<folder>/\`, ` +
+          `web batches with \`npm run test:e2e:web -- --start <n> --end <n>\`.`
+        : "."),
+  );
+  return failed.length ? 1 : 0;
 }
 
 async function runBatches(batches: string[][], args: ReturnType<typeof parseBatchArgs>): Promise<number> {

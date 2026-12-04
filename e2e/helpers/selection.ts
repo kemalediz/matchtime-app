@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { exactSpecFilter, listSpecFiles } from "./batches";
+import { batchPlaywrightArgs, exactSpecFilter, listSpecFiles, planBatches } from "./batches";
 
 export { exactSpecFilter };
 
@@ -93,6 +93,53 @@ export function unbatchedWebRefusal(resolved: string[], batchSize: number): stri
     `Web specs run in batches, a fresh server each:\n  npm run test:e2e:web\n` +
     `  npm run test:e2e:web -- web/play      (just the specs a filter selects, batched)`
   );
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A Playwright filter that selects every spec under e2e/<dir>/ and nothing else. */
+export function folderFilter(dir: string): string {
+  return `e2e/${escapeRe(dir)}/`;
+}
+
+/** One part of the full suite: a whole folder on one server, or one web batch. */
+export interface SuitePart {
+  kind: "folder" | "web-batch";
+  label: string;
+  /** The top-level folder, for a folder run. */
+  dir?: string;
+  files: string[];
+}
+
+/**
+ * The unscoped `npm run test:e2e`, made safe (coordinator's decision, 4 Dec
+ * 2026): one server for everything put the web specs on `next dev`, which is
+ * what used 10 to 12 GB. So every top-level folder but web/ runs on its own
+ * server, one folder per run (api/, rehearsal/, sim/: next dev, as before),
+ * and web/ runs in the same batches as `npm run test:e2e:web` (same order,
+ * same numbering, NEEDS_DEV_SERVER specs last), each part with a fresh
+ * server and Postgres.
+ */
+export function planFullSuite(specs: string[], batchSize: number, isolate: (file: string) => boolean): SuitePart[] {
+  const top = (f: string) => f.split("/")[0];
+  const dirs = [...new Set(specs.map(top))].filter((d) => d !== "web").sort();
+  const parts: SuitePart[] = dirs.map((dir) => ({
+    kind: "folder",
+    label: `${dir}/`,
+    dir,
+    files: specs.filter((f) => top(f) === dir).sort(),
+  }));
+  const web = planBatches(specs.filter((f) => top(f) === "web"), batchSize, isolate);
+  web.forEach((files, i) => parts.push({ kind: "web-batch", label: `web batch ${i + 1}/${web.length}`, files }));
+  return parts;
+}
+
+/** A part's `playwright test` arguments, with the run's flags forwarded. */
+export function partPlaywrightArgs(part: SuitePart, flags: string[]): string[] {
+  if (part.kind === "web-batch") return batchPlaywrightArgs(part.files, flags);
+  const args = [folderFilter(part.dir!), ...flags];
+  if (!args.includes("--pass-with-no-tests")) args.push("--pass-with-no-tests");
+  return args;
 }
 
 /** `--batch` paths: a folder or spec file that exists is listed; anything

@@ -9,7 +9,7 @@ LLM is stubbed.
 ## Running
 
 ```bash
-npm run test:e2e            # full run (provisions everything itself)
+npm run test:e2e            # full suite, in parts (provisions everything itself; see below)
 npm run test:e2e -- web/pay.spec.ts   # one file; args forwarded to playwright
 npm run test:e2e:web        # every web spec, in batches (see below)
 npm run test:e2e:ui         # Playwright UI mode
@@ -23,7 +23,7 @@ starved every other session; `--max-old-space-size` did not hold it. So:
 
 - **Which server** (`serverModeForRun` in `e2e/helpers/server-mode.ts`):
   web specs, batched or run on their own, get the production build; api/,
-  sim/, a mixed selection and the unscoped run keep `next dev`. It is
+  sim/ and a mixed selection keep `next dev`. It is
   decided from the spec files the arguments RESOLVE to, matched the way
   Playwright matches them (`e2e/helpers/selection.ts`): `web/play` selects
   every `web/play-*` spec, `play-signup` among them, so it gets `next dev`.
@@ -43,6 +43,19 @@ starved every other session; `--max-old-space-size` did not hold it. So:
   `ANTHROPIC_API_KEY` included, is still read at request time from the same
   `buildTestEnv()` overlay; only `NEXT_PUBLIC_*` is inlined at build time.
   The build itself never sees a model key.
+- **The unscoped `npm run test:e2e` runs the full suite in parts**
+  (`planFullSuite` in `e2e/helpers/selection.ts`), never on one server:
+  api/, rehearsal/ and sim/ one folder per run on `next dev`, then web/ in
+  exactly the batches `npm run test:e2e:web` uses (same numbering, so a
+  failed one re-runs with `npm run test:e2e:web -- --start <n> --end <n>`).
+  Every part gets a fresh server and Postgres, stopped by pid and `pg_ctl`
+  before the next part starts, and the memory floor is checked before each
+  part and sampled during it. A failed part does not stop the rest; one
+  summary at the end lists every part, and the run exits 1 if any part
+  failed (3 on a memory stop). Playwright flags are forwarded to every part
+  (`npm run test:e2e -- --grep pay`; each part has `--pass-with-no-tests`).
+  `--list` and `--ui` still run as one: `--list` starts no server, and UI
+  mode is interactive, so run a handful at a time there.
 - **Web specs run in batches**: `npm run test:e2e:web` runs `e2e/web` 8
   files at a time (`--size 4`, `--start 6` to resume, `--end 6` to stop
   after one; `--batch web/pool-offer.spec.ts` runs one file through the
