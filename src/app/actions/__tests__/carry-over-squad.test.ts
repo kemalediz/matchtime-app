@@ -51,7 +51,11 @@ describe("carryOverLastSquad", () => {
 
   it("refuses a club without the rolling squad", async () => {
     matchFindUnique.mockResolvedValue({ id: "m-next", activity: { orgId: "org-fnf", org: { rollingSquadEnabled: false } } });
-    await expect(carryOverLastSquad("m-next")).rejects.toThrow();
+    // Returned, not thrown: Next hides a thrown action's message in production.
+    await expect(carryOverLastSquad("m-next")).resolves.toEqual({
+      ok: false,
+      error: "Turn on the rolling squad in Settings first",
+    });
     expect(seedRollingSquad).not.toHaveBeenCalled();
   });
 

@@ -13,6 +13,18 @@ import { MatchCancelledError, reconcileMatchElo, setMatchScore } from "@/lib/mat
 import { canEnterScore } from "@/lib/score-entry";
 import { findCarryOverSource, seedRollingSquad } from "@/lib/rolling-squad";
 import { switchMatchToActivity } from "@/lib/activity-format-switch";
+import { isRefusal, refusal, refusalsReturned, type Refusal } from "@/lib/action-result";
+
+/*
+ * REFUSALS ARE RETURNED, NOT THROWN (2026-12-04). Next hides the message
+ * of an error thrown by a server action in a production build, so a page
+ * that toasted it showed "An error occurred in the Server Components
+ * render". A refusal the organiser can act on (already completed, too
+ * old, a size the game doesn't allow, no rolling squad) comes back as
+ * `{ ok: false, error }` and the page shows it through `callAction`.
+ * Not signed in, not an admin, a missing match and any internal failure
+ * are still thrown (lib/action-result.ts).
+ */
 
 /**
  * Switch a match's format by swapping its `activityId` to another activity
@@ -31,7 +43,7 @@ import { switchMatchToActivity } from "@/lib/activity-format-switch";
  * when NOT to move (same-time formats, and a kickoff an admin set
  * deliberately). See src/lib/format-switch-time.ts.
  */
-export async function switchMatchFormat(matchId: string, newActivityId: string) {
+export async function switchMatchFormat(matchId: string, newActivityId: string): Promise<void | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -39,7 +51,11 @@ export async function switchMatchFormat(matchId: string, newActivityId: string) 
   if (!match) throw new Error("Match not found");
   await requireOrgAdmin(session.user.id, match.activity.orgId);
   // The one core (2026-11-03): WhatsApp's "switch to 5 a side" uses it too.
-  await switchMatchToActivity({ matchId, newActivityId, actorUserId: session.user.id });
+  // Its refusal for the organiser (a different sport) is a UserFacingError,
+  // thrown before any write; returned here.
+  const actorUserId = session.user.id;
+  const switched = await refusalsReturned(() => switchMatchToActivity({ matchId, newActivityId, actorUserId }));
+  if (isRefusal(switched)) return switched;
 
   revalidatePath(`/matches/${matchId}`);
   revalidatePath(`/admin/matches/${matchId}/teams`);
@@ -52,7 +68,7 @@ export async function switchMatchFormat(matchId: string, newActivityId: string) 
  * moves in or the squad above the new size goes to the bench, each told by
  * DM, and the new list is posted.
  */
-export async function resizeMatchFormat(matchId: string, perSide: number): Promise<{ outcome: string; message: string }> {
+export async function resizeMatchFormat(matchId: string, perSide: number): Promise<{ outcome: string; message: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const match = await db.match.findUnique({ where: { id: matchId }, select: { activity: { select: { orgId: true } } } });
@@ -60,7 +76,8 @@ export async function resizeMatchFormat(matchId: string, perSide: number): Promi
   await requireOrgAdmin(session.user.id, match.activity.orgId);
   const { resizeMatch } = await import("@/lib/format-resize");
   const r = await resizeMatch({ matchId, perSide, actorUserId: session.user.id, via: "web" });
-  if (r.outcome !== "format-switched" && r.outcome !== "format-unchanged") throw new Error(r.replyText);
+  // The core's refusals (too late, no range, a size not allowed) write nothing.
+  if (r.outcome !== "format-switched" && r.outcome !== "format-unchanged") return refusal(r.replyText);
   revalidatePath(`/matches/${matchId}`);
   revalidatePath(`/admin/matches/${matchId}/teams`);
   return { outcome: r.outcome, message: r.replyText };
@@ -87,7 +104,7 @@ export async function previewResizeFormat(matchId: string, perSide: number): Pro
  * marks it as not played (no announcement, nothing after the game) and the
  * returned `message` is the organiser's reply, shown on the page.
  */
-export async function cancelMatch(matchId: string): Promise<{ message: string | null }> {
+export async function cancelMatch(matchId: string): Promise<{ message: string | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -107,10 +124,11 @@ export async function cancelMatch(matchId: string): Promise<{ message: string | 
   const lang = normaliseLang(match.activity.org?.language);
   const s = t(lang);
   const r = await cancelMatchById(matchId);
-  if (r.kind === "completed") throw new Error(s.not_played_already_completed);
+  // The core returns these before it writes anything.
+  if (r.kind === "completed") return refusal(s.not_played_already_completed);
   if (r.kind === "already" && r.activityName && r.date) return { message: s.not_played_already({ game: notPlayedGameLabel(lang, r.activityName, r.date) }) };
-  if (r.kind === "too-old") throw new Error(s.not_played_too_old({ days: PAST_CANCEL_WINDOW_DAYS }));
-  if (r.kind === "scored") throw new Error(s.not_played_scored({ game: notPlayedGameLabel(lang, r.activityName, r.date) }));
+  if (r.kind === "too-old") return refusal(s.not_played_too_old({ days: PAST_CANCEL_WINDOW_DAYS }));
+  if (r.kind === "scored") return refusal(s.not_played_scored({ game: notPlayedGameLabel(lang, r.activityName, r.date) }));
   let message: string | null = null;
   if (r.kind === "not-played") {
     const { buildCancelCreditLine } = await import("@/lib/month-close-copy");
@@ -128,7 +146,7 @@ export async function cancelMatch(matchId: string): Promise<{ message: string | 
  * played, inside the 7-day window, back on the record as played. The core
  * HQ uses (`restoreMatchById`): COMPLETED, nothing posted.
  */
-export async function restorePlayedMatch(matchId: string): Promise<{ message: string }> {
+export async function restorePlayedMatch(matchId: string): Promise<{ message: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const match = await db.match.findUnique({
@@ -144,17 +162,20 @@ export async function restorePlayedMatch(matchId: string): Promise<{ message: st
   const now = new Date();
   // This button is for a game that kicked off; one still to come is put
   // back on from the matches list, which tells the players' group.
-  if (!isPastGame(match.date, now)) throw new Error(s.not_played_restore_none({ days: PAST_CANCEL_WINDOW_DAYS }));
+  if (!isPastGame(match.date, now)) return refusal(s.not_played_restore_none({ days: PAST_CANCEL_WINDOW_DAYS }));
   const r = await restoreMatchById(matchId, now);
   if (r.kind !== "restored") {
-    throw new Error(r.kind === "past" ? s.not_played_too_old({ days: PAST_CANCEL_WINDOW_DAYS }) : s.not_played_restore_none({ days: PAST_CANCEL_WINDOW_DAYS }));
+    return refusal(r.kind === "past" ? s.not_played_too_old({ days: PAST_CANCEL_WINDOW_DAYS }) : s.not_played_restore_none({ days: PAST_CANCEL_WINDOW_DAYS }));
   }
   revalidatePath(`/matches/${matchId}`);
   revalidatePath("/matches");
   return { message: s.not_played_restored({ game: notPlayedGameLabel(lang, r.activityName, r.date) }) };
 }
 
-export async function updateMatchScore(matchId: string, formData: { redScore: number; yellowScore: number }) {
+export async function updateMatchScore(
+  matchId: string,
+  formData: { redScore: number; yellowScore: number },
+): Promise<{ eloNote: string | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -170,10 +191,14 @@ export async function updateMatchScore(matchId: string, formData: { redScore: nu
   // offers the box on the same rule, and a score marks the match
   // COMPLETED, which a cancelled match or one still to come must not be.
   if (!canEnterScore(match)) {
-    throw new Error(t(normaliseLang(match.activity.org?.language)).score_entry_err_not_played);
+    return refusal(t(normaliseLang(match.activity.org?.language)).score_entry_err_not_played);
   }
 
-  const parsed = matchScoreSchema.parse(formData);
+  // A score that isn't a whole number of 0 or more (the teams page's empty
+  // box sends NaN): the score panel's own sentence, before any write.
+  const checked = matchScoreSchema.safeParse(formData);
+  if (!checked.success) return refusal(t(normaliseLang(match.activity.org?.language)).score_panel_err_invalid);
+  const parsed = checked.data;
   /** Set when the score was saved and the Elo could NOT be recalculated
    *  (`match-elo.ts`, `legacy_left`). Returned so the page can show it:
    *  a console line is not something an admin ever reads. */
@@ -195,8 +220,9 @@ export async function updateMatchScore(matchId: string, formData: { redScore: nu
       yellow: parsed.yellowScore,
     }));
   } catch (err) {
-    // Marked as not played in between (review of #437, 4).
-    if (err instanceof MatchCancelledError) throw new Error(t(normaliseLang(match.activity.org?.language)).score_not_played);
+    // Marked as not played in between (review of #437, 4). The locked
+    // transaction threw before writing the score.
+    if (err instanceof MatchCancelledError) return refusal(t(normaliseLang(match.activity.org?.language)).score_not_played);
     throw err;
   }
 
@@ -254,7 +280,7 @@ export async function updateMatchScore(matchId: string, formData: { redScore: nu
  * `rollingSeededAt`, so the cron never seeds it again and the rolling
  * announcement follows next morning.
  */
-export async function carryOverLastSquad(matchId: string): Promise<{ carried: number }> {
+export async function carryOverLastSquad(matchId: string): Promise<{ carried: number } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const match = await db.match.findUnique({
@@ -264,7 +290,7 @@ export async function carryOverLastSquad(matchId: string): Promise<{ carried: nu
   if (!match) throw new Error("Match not found");
   await requireOrgAdmin(session.user.id, match.activity.orgId);
   if (!match.activity.org.rollingSquadEnabled) {
-    throw new Error("Turn on the rolling squad in Settings first");
+    return refusal("Turn on the rolling squad in Settings first");
   }
 
   const source = await findCarryOverSource(matchId);

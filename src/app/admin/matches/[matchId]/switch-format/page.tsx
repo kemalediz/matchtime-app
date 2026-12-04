@@ -10,6 +10,7 @@ import { useOrgLang } from "@/components/info/org-lang";
 import { previewResizeFormat, resizeMatchFormat, switchMatchFormat } from "@/app/actions/matches";
 import { playerRange, sidesInRange } from "@/lib/flex-format-rules";
 import { flexFormatCopy } from "@/lib/i18n/flex-format";
+import { callAction } from "@/lib/action-result";
 
 interface Sport {
   id: string;
@@ -92,27 +93,30 @@ export default function SwitchFormatPage() {
   async function handleConfirm() {
     if (!targetId) return toast.error("Pick a target format");
     setSubmitting(true);
-    try {
-      await switchMatchFormat(matchId, targetId);
-      toast.success("Match switched. MatchTime will announce it in the group.");
-      router.push(`/matches/${matchId}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to switch");
+    // A refusal (a size the game doesn't allow, too late) is toasted as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts).
+    const r = await callAction(() => switchMatchFormat(matchId, targetId), "Failed to switch");
+    if (!r.ok) {
+      toast.error(r.message);
       setSubmitting(false);
+      return;
     }
+    toast.success("Match switched. MatchTime will announce it in the group.");
+    router.push(`/matches/${matchId}`);
   }
 
   async function handleResize() {
     if (!perSide) return;
     setSubmitting(true);
-    try {
-      await resizeMatchFormat(matchId, perSide);
-      toast.success(ff.pageDone);
-      router.push(`/matches/${matchId}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to switch");
+    const r = await callAction(() => resizeMatchFormat(matchId, perSide), "Failed to switch");
+    if (!r.ok) {
+      toast.error(r.message);
       setSubmitting(false);
+      return;
     }
+    toast.success(ff.pageDone);
+    router.push(`/matches/${matchId}`);
   }
 
   if (!match) {

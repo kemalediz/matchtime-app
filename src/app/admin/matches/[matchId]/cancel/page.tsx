@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { SectionInfo } from "@/components/info/section-info";
 import { useOrgLang } from "@/components/info/org-lang";
 import { cancelMatch } from "@/app/actions/matches";
+import { callAction } from "@/lib/action-result";
 import { format } from "date-fns";
 
 interface MatchDetail {
@@ -34,16 +35,19 @@ export default function CancelMatchPage() {
 
   async function handleConfirm() {
     setSubmitting(true);
-    try {
-      const r = await cancelMatch(matchId);
-      // A game that already kicked off is marked as not played instead: no
-      // announcement, and the reply says so (2026-10-28).
-      toast.success(r?.message ?? "Match cancelled. MatchTime will announce it in the group.");
-      router.push(`/matches`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to cancel");
+    // A refusal (already completed, too old, has a score) is toasted as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts).
+    const r = await callAction(() => cancelMatch(matchId), "Failed to cancel");
+    if (!r.ok) {
+      toast.error(r.message);
       setSubmitting(false);
+      return;
     }
+    // A game that already kicked off is marked as not played instead: no
+    // announcement, and the reply says so (2026-10-28).
+    toast.success(r.value.message ?? "Match cancelled. MatchTime will announce it in the group.");
+    router.push(`/matches`);
   }
 
   if (!match) return <div className="p-10 text-center text-slate-400">Loading…</div>;
