@@ -63,6 +63,16 @@ async function ack(request: APIRequestContext, key: string, waMessageId: string)
   expect(res.status(), await res.text()).toBe(200);
 }
 
+/** The T452 pasted sheet: Alex with `mate` in Non Bibs (red), the other
+ *  two in Bibs (yellow). The stubs and the test both build it here, so the
+ *  text the test sends always has a stubbed reading, whoever the mate is. */
+const MATES = ["Tom", "Colin", "Pat"];
+const othersOf = (mate: string) => MATES.filter((m) => m !== mate);
+const paste = (mate: string) => {
+  const [a, b] = othersOf(mate);
+  return `Use these\nNon Bibs\n1. Alex\n2. ${mate}\nBibs\n1. ${a}\n2. ${b}`;
+};
+
 const sheet = (db: TestDb) =>
   db.all<{ userId: string; team: string }>(`SELECT "userId", team::text AS team FROM "TeamAssignment" WHERE "matchId" = $1 ORDER BY "userId"`, [MATCH.upcoming]);
 const teamOf = async (db: TestDb, userId: string) => (await sheet(db)).find((r) => r.userId === userId)?.team;
@@ -94,10 +104,13 @@ test.beforeEach(() =>
     "@Match Time make teams and the graphic": { route: "team_sheet" },
     "swap Alex and Colin": { route: "balancer", facts: teamsFacts("swap", ["Alex", "Colin"]) },
     "These are the final teams": { route: "approve" },
-    "Use these\nNon Bibs\n1. Alex\n2. Tom\nBibs\n1. Colin\n2. Pat": {
-      route: "balancer",
-      facts: teamsFacts("set", [], { sides: { red: ["Alex", "Tom"], yellow: ["Colin", "Pat"] } }),
-    },
+    // Every pasted sheet the T452 test can send, built by the same `paste`.
+    ...Object.fromEntries(
+      MATES.map((mate) => [
+        paste(mate),
+        { route: "balancer", facts: teamsFacts("set", [], { sides: { red: ["Alex", mate], yellow: othersOf(mate) } }) },
+      ]),
+    ),
     YES: { route: "approve" },
   }),
 );
@@ -188,18 +201,15 @@ test("pasted sheets, tagged by the owner: each replaces the teams, the latest wi
   const adminTeam = await teamOf(db, U.admin);
   const partnerNow = (await sheet(db)).find((r) => r.userId !== U.admin && r.team === adminTeam)?.userId;
   const [firstMate, secondMate] = [U.third, U.collector, U.player].filter((id) => id !== partnerNow);
-  const paste = (mate: string) => {
-    const others = [U.third, U.collector, U.player].filter((id) => id !== mate).map((id) => NAME[id]);
-    return `Use these\nNon Bibs\n1. Alex\n2. ${NAME[mate]}\nBibs\n1. ${others[0]}\n2. ${others[1]}`;
-  };
+  const pasteWith = (mateId: string) => paste(NAME[mateId]);
 
-  const first = await say(request, paste(firstMate), { botMentioned: true });
+  const first = await say(request, pasteWith(firstMate), { botMentioned: true });
   expect(first).toMatchObject({ outcome: "teams-updated", replyText: "Teams updated." });
   expect(await teamOf(db, U.admin)).toBe("RED");
   expect(await teamOf(db, firstMate)).toBe("RED");
   expect(await status(db)).toBe("TEAMS_PUBLISHED");
 
-  const second = await say(request, paste(secondMate), { botMentioned: true });
+  const second = await say(request, pasteWith(secondMate), { botMentioned: true });
   expect(second).toMatchObject({ outcome: "teams-updated", replyText: "Teams updated." });
   expect(await teamOf(db, U.admin)).toBe("RED");
   expect(await teamOf(db, secondMate)).toBe("RED");
@@ -207,6 +217,6 @@ test("pasted sheets, tagged by the owner: each replaces the teams, the latest wi
   expect(await status(db)).toBe("TEAMS_PUBLISHED");
 
   // The same sheet again: said as it stands, nothing rewritten.
-  const again = await say(request, paste(secondMate), { botMentioned: true });
+  const again = await say(request, pasteWith(secondMate), { botMentioned: true });
   expect(again).toMatchObject({ outcome: "teams-updated", replyText: "Those are the teams as they stand." });
 });
