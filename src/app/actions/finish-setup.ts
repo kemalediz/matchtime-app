@@ -24,6 +24,7 @@ import { activityVenueReset } from "@/lib/activity-update";
 import { moveGamesWithActivity } from "@/lib/activity-kickoff-move";
 import { dropOrphanPin } from "@/lib/venue-location";
 import { scheduleVenueResolve } from "@/lib/venue-location-schedule";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 export interface ApplyEnrichmentInput {
   sessionId: string;
@@ -34,14 +35,16 @@ export interface ApplyEnrichmentInput {
 
 export async function applyEnrichment(
   input: ApplyEnrichmentInput,
-): Promise<{ ok: true; applied: { seeds: number; positions: number; phones: number }; alreadyApplied?: boolean }> {
+): Promise<{ ok: true; applied: { seeds: number; positions: number; phones: number }; alreadyApplied?: boolean } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
+  // Returned, not thrown: Next hides a thrown action's message in
+  // production (lib/action-result.ts). Nothing is written before either.
   const onb = await db.onboardingSession.findUnique({ where: { id: input.sessionId } });
-  if (!onb) throw new Error("Setup session not found");
+  if (!onb) return refusal("Setup session not found");
   const orgId = onb.orgId;
-  if (!orgId) throw new Error("This setup session has no organisation");
+  if (!orgId) return refusal("This setup session has no organisation");
   await requireOrgAdmin(session.user.id, orgId);
 
   // Idempotency: once applied, never re-write.

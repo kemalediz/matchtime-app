@@ -26,6 +26,7 @@ import { normaliseSquadMode } from "@/lib/squad-month-rules";
 import { normaliseListAnnouncer, type ListAnnouncer } from "@/lib/list-announcer";
 import { normaliseMomChooser, type MomChooser } from "@/lib/mom-chooser";
 import { isFeatureOffered } from "@/lib/org-features-meta";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 /**
  * Today's club creation (/create-org with SELF_JOIN_ENABLED off).
@@ -34,15 +35,21 @@ import { isFeatureOffered } from "@/lib/org-features-meta";
  * the column default, around the one-club and daily caps. The setup form
  * posts to `createSelfJoinClubAction` instead.
  */
-export async function createOrganisation(formData: { name: string; slug: string }) {
+export async function createOrganisation(
+  formData: { name: string; slug: string },
+): Promise<{ orgId: string; slug: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
-  if (await selfJoinEnabledForRequest()) throw new Error("Please use the club setup form.");
+  // Refusals are returned, not thrown: Next hides a thrown action's
+  // message in production (lib/action-result.ts). Nothing is written.
+  if (await selfJoinEnabledForRequest()) return refusal("Please use the club setup form.");
 
-  const parsed = createOrgSchema.parse(formData);
+  const check = createOrgSchema.safeParse(formData);
+  if (!check.success) return refusal(check.error.issues[0]?.message ?? "Organisation name must be at least 2 characters");
+  const parsed = check.data;
 
   const existing = await db.organisation.findUnique({ where: { slug: parsed.slug } });
-  if (existing) throw new Error("This URL is already taken. Try a different one.");
+  if (existing) return refusal("This URL is already taken. Try a different one.");
 
   const org = await db.organisation.create({
     data: {
@@ -134,29 +141,21 @@ export async function joinOrganisation(inviteCode: string) {
  *
  * Used by the delete button on /admin/organisations.
  */
-export async function deleteOrganisation(orgId: string, confirmSlug: string) {
+export async function deleteOrganisation(orgId: string, confirmSlug: string): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
+  // Refusals are returned, not thrown (lib/action-result.ts), and all of
+  // them come before the wipe.
   const org = await db.organisation.findUnique({
     where: { id: orgId },
     select: { id: true, name: true, slug: true },
   });
-  if (!org) throw new Error("Organisation not found");
-  if (org.slug !== confirmSlug) {
-    throw new Error("Slug confirmation didn't match");
-  }
+  if (!org) return refusal("Organisation not found");
+  if (org.slug !== confirmSlug) return refusal("Slug confirmation didn't match");
 
-  const { isSuperadmin } = await import("@/lib/org");
-  const superuser = await isSuperadmin(session.user.id);
-  if (!superuser) {
-    const membership = await db.membership.findUnique({
-      where: { userId_orgId: { userId: session.user.id, orgId } },
-      select: { role: true, leftAt: true },
-    });
-    if (!membership || membership.leftAt !== null || membership.role !== "OWNER") {
-      throw new Error("Only the org owner can delete an organisation");
-    }
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) {
+    return refusal("Only the org owner can delete an organisation");
   }
 
   const { wipeOrg } = await import("@/lib/wipe-org");
@@ -174,24 +173,26 @@ export async function deleteOrganisation(orgId: string, confirmSlug: string) {
 
   revalidatePath("/admin/organisations");
   revalidatePath("/");
+  return { ok: true };
 }
 
 /**
- * Shared guard for the two lifecycle actions below. Same bar as
- * `deleteOrganisation`: superadmin, or this org's OWNER. A plain ADMIN
- * runs the club week to week; deciding the club is over is not that job.
+ * Shared guard for deletion and the two lifecycle actions below:
+ * superadmin, or this org's OWNER. A plain ADMIN runs the club week to
+ * week; deciding the club is over is not that job. Each action returns
+ * its own refusal when this is false.
  */
-async function requireOrgOwner(userId: string, orgId: string): Promise<void> {
+async function isOrgOwnerOrSuperadmin(userId: string, orgId: string): Promise<boolean> {
   const { isSuperadmin } = await import("@/lib/org");
-  if (await isSuperadmin(userId)) return;
+  if (await isSuperadmin(userId)) return true;
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId, orgId } },
     select: { role: true, leftAt: true },
   });
-  if (!membership || membership.leftAt !== null || membership.role !== "OWNER") {
-    throw new Error("Only the org owner can change an organisation's lifecycle");
-  }
+  return !!membership && membership.leftAt === null && membership.role === "OWNER";
 }
+
+const NOT_LIFECYCLE_OWNER = "Only the org owner can change an organisation's lifecycle";
 
 /**
  * Declare an organisation DORMANT: the club has churned, the group is
@@ -220,24 +221,25 @@ async function requireOrgOwner(userId: string, orgId: string): Promise<void> {
  * two-step as deletion, because the consequence (no more fixtures) is
  * silent and would otherwise be discovered at kickoff.
  */
-export async function markOrganisationDormant(orgId: string, confirmSlug: string) {
+export async function markOrganisationDormant(orgId: string, confirmSlug: string): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
+  // Refusals are returned, not thrown (lib/action-result.ts), before any write.
   const org = await db.organisation.findUnique({
     where: { id: orgId },
     select: { id: true, name: true, slug: true, dormantAt: true },
   });
-  if (!org) throw new Error("Organisation not found");
-  if (org.slug !== confirmSlug) throw new Error("Slug confirmation didn't match");
+  if (!org) return refusal("Organisation not found");
+  if (org.slug !== confirmSlug) return refusal("Slug confirmation didn't match");
 
-  await requireOrgOwner(session.user.id, orgId);
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
 
   // Idempotent, and deliberately NOT a re-stamp: `dormantAt` records
   // when the club actually went, which is what the cleanup script and
   // any later "when did we lose them?" both read. A second click must
   // not rewrite history.
-  if (org.dormantAt !== null) return;
+  if (org.dormantAt !== null) return { ok: true };
 
   await db.organisation.update({
     where: { id: orgId },
@@ -246,6 +248,7 @@ export async function markOrganisationDormant(orgId: string, confirmSlug: string
 
   revalidatePath("/admin/organisations");
   revalidatePath("/admin");
+  return { ok: true };
 }
 
 /**
@@ -257,7 +260,7 @@ export async function markOrganisationDormant(orgId: string, confirmSlug: string
  * cancelled while it was dormant stay cancelled (restore them from
  * /admin/block-bookings, which already has a bulk restore).
  */
-export async function reactivateOrganisation(orgId: string) {
+export async function reactivateOrganisation(orgId: string): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -265,11 +268,11 @@ export async function reactivateOrganisation(orgId: string) {
     where: { id: orgId },
     select: { id: true, dormantAt: true },
   });
-  if (!org) throw new Error("Organisation not found");
+  if (!org) return refusal("Organisation not found");
 
-  await requireOrgOwner(session.user.id, orgId);
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
 
-  if (org.dormantAt === null) return; // already live — nothing to undo
+  if (org.dormantAt === null) return { ok: true }; // already live — nothing to undo
 
   await db.organisation.update({
     where: { id: orgId },
@@ -278,6 +281,7 @@ export async function reactivateOrganisation(orgId: string) {
 
   revalidatePath("/admin/organisations");
   revalidatePath("/admin");
+  return { ok: true };
 }
 
 export async function switchOrg(orgId: string) {
@@ -440,7 +444,7 @@ export async function setOrgTeamLabels(
   orgId: string,
   redLabel: string,
   yellowLabel: string,
-) {
+): Promise<{ teamLabels: string[] } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const { requireOrgAdmin } = await import("@/lib/org");
@@ -452,7 +456,10 @@ export async function setOrgTeamLabels(
   const red = clean(redLabel);
   const yellow = clean(yellowLabel);
   if (red && yellow && red.toLowerCase() === yellow.toLowerCase()) {
-    throw new Error("The two team names must be different");
+    // Returned, in the club's language, not thrown: Next hides a thrown
+    // action's message in production (lib/action-result.ts).
+    const org = await db.organisation.findUnique({ where: { id: orgId }, select: { language: true } });
+    return refusal(t(org?.language).st_team_names_same);
   }
 
   const teamLabels = !red && !yellow ? [] : [red, yellow];

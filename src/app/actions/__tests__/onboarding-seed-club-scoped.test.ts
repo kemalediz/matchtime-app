@@ -240,7 +240,7 @@ describe("applyEnrichment seeds the session's club", () => {
       schedule: { dayOfWeek: null, time: null, venue: null, playersPerSide: null },
     });
 
-    expect(res.applied.seeds).toBe(1);
+    expect(res).toMatchObject({ ok: true, applied: { seeds: 1 } });
     expect(userUpdate).not.toHaveBeenCalled();
     const call = membershipUpdateMany.mock.calls[0][0] as {
       where: Record<string, unknown>;
@@ -260,6 +260,6 @@ describe("applyEnrichment seeds the session's club", () => {
       schedule: { dayOfWeek: null, time: null, venue: null, playersPerSide: null },
     });
 
-    expect(res.applied.seeds).toBe(0);
+    expect(res).toMatchObject({ ok: true, applied: { seeds: 0 } });
   });
 });

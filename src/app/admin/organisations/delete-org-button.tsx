@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Trash2, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteOrganisation } from "@/app/actions/org";
+import { callAction } from "@/lib/action-result";
 
 /**
  * Delete-org button + confirmation modal.
@@ -37,14 +38,17 @@ export function DeleteOrgButton({
   function onConfirm() {
     if (typed.trim() !== orgSlug) return;
     start(async () => {
-      try {
-        await deleteOrganisation(orgId, orgSlug);
-        toast.success(`Deleted "${orgName}"`);
-        setOpen(false);
-        setTyped("");
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Delete failed");
+      // A refusal (slug mismatch, not the owner, already gone) is returned
+      // and shown as written; a thrown error shows the fallback, because
+      // Next hides its message in production (lib/action-result.ts).
+      const r = await callAction(() => deleteOrganisation(orgId, orgSlug), "Delete failed");
+      if (!r.ok) {
+        toast.error(r.message);
+        return;
       }
+      toast.success(`Deleted "${orgName}"`);
+      setOpen(false);
+      setTyped("");
     });
   }
 

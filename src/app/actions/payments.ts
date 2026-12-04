@@ -29,6 +29,14 @@ import { unwaiveMatchFee, waiveMatchFee } from "@/lib/fee-waiver";
 import { formatLondon } from "@/lib/london-time";
 import { announcePaymentsLiveIfJustLive, readPaymentLiveState } from "@/lib/payments-live-announce";
 import { refusal, type Refusal } from "@/lib/action-result";
+import { t } from "@/lib/i18n/t";
+
+/** The club's language, read only on a refusal path (the settings page's
+ *  refusals are shown as written, in the club's language). */
+async function clubLang(orgId: string): Promise<string | null> {
+  const org = await db.organisation.findUnique({ where: { id: orgId }, select: { language: true } });
+  return org?.language ?? null;
+}
 
 // ── Connect onboarding (money collector links their bank) ────────────
 
@@ -113,7 +121,7 @@ export async function refreshCollectorStatus(orgId: string): Promise<{ chargesEn
  * the right tool for "I want the money to go to a different account now"
  * (vs. resetCollectorConnect, which wipes the account entirely).
  */
-export async function openCollectorDashboard(orgId: string): Promise<{ url: string }> {
+export async function openCollectorDashboard(orgId: string): Promise<{ url: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, orgId);
@@ -121,9 +129,11 @@ export async function openCollectorDashboard(orgId: string): Promise<{ url: stri
 
   const org = await db.organisation.findUnique({
     where: { id: orgId },
-    select: { stripeConnectAccountId: true },
+    select: { stripeConnectAccountId: true, language: true },
   });
-  if (!org?.stripeConnectAccountId) throw new Error("No connected bank to manage yet");
+  // Returned, not thrown: Next hides a thrown action's message in
+  // production (lib/action-result.ts). Never a link from a refusal.
+  if (!org?.stripeConnectAccountId) return refusal(t(org?.language).st_bank_none_yet);
 
   const url = await createDashboardLoginLink(org.stripeConnectAccountId);
   return { url };
@@ -140,20 +150,19 @@ export async function openCollectorDashboard(orgId: string): Promise<{ url: stri
 export async function setPaymentHolder(
   orgId: string,
   userId: string,
-): Promise<{ ok: true; name: string | null }> {
+): Promise<{ ok: true; name: string | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, orgId);
 
   // The collector must be a member of this org (and have a phone to be DM'd).
+  // A refusal is returned, in the club's language, before any write.
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId, orgId } },
     select: { user: { select: { name: true, phoneNumber: true } } },
   });
-  if (!membership) throw new Error("That person isn't a member of this group");
-  if (!membership.user.phoneNumber) {
-    throw new Error("That person has no phone number on file, so they can't receive collection messages");
-  }
+  if (!membership) return refusal(t(await clubLang(orgId)).st_collector_not_member);
+  if (!membership.user.phoneNumber) return refusal(t(await clubLang(orgId)).st_collector_no_phone);
 
   await db.organisation.update({ where: { id: orgId }, data: { paymentHolderId: userId } });
   // Club fee billing (slice B4): a billed club's new collector is told,

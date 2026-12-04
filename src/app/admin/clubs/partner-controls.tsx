@@ -31,7 +31,11 @@ export function PartnerOverrideButtons(props: { id: string; status: string; paus
         else toast.error("That can't be done now. Reload the page and try again.");
         router.refresh();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Something went wrong");
+        // A refusal comes back as `{ ok: false }` above. A thrown error
+        // shows a fixed line: Next hides its message in production
+        // (lib/action-result.ts).
+        console.error(err);
+        toast.error("Something went wrong");
       }
     });
 

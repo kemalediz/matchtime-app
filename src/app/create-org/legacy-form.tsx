@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { createOrganisation } from "@/app/actions/org";
+import { callAction } from "@/lib/action-result";
 
 function nameToSlug(name: string) {
   return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
@@ -24,16 +25,19 @@ export function LegacyCreateOrgForm() {
     submitting.current = true;
     setError("");
     setLoading(true);
-    try {
-      await createOrganisation({ name, slug });
-      toast.success("Organisation created!");
-      // Stays busy: the next page is still loading.
-      router.push("/admin/activities");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+    // A refusal (URL taken, name too short) is returned and shown as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts).
+    const r = await callAction(() => createOrganisation({ name, slug }), "Something went wrong.");
+    if (!r.ok) {
+      setError(r.message);
       submitting.current = false;
       setLoading(false);
+      return;
     }
+    toast.success("Organisation created!");
+    // Stays busy: the next page is still loading.
+    router.push("/admin/activities");
   }
 
   return (
