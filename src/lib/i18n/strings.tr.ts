@@ -2554,6 +2554,7 @@ export const tr: Strings = {
   tp_ask_yes_post: `Kesinleşince *@Match Time EVET* yazın, oyuncu grubuna ben gönderirim. ${tr_tagHow}`,
   tp_final_footer: "Bunlar kesin. Değişiklikleri hâlâ beni etiketleyip kendi cümlelerinizle isteyebilirsiniz; tamamen yeni takımlar yeniden onaylanır.",
   tp_final_reply_quiet: "Takımlar kesinleşti.",
+  tp_game_closed: "O maç oynandı ya da iptal edildi, bu yüzden takımlarına dokunmadım.",
   tp_final_reply_posted: "Takımlar kesinleşti. Oyuncu grubuna gönderdim.",
   tp_no_teams: "Henüz takım yok. Beni etiketleyip isteyin (örneğin *@Match Time takımları kur*), kurayım.",
   tp_no_match: "Takım kurulacak yaklaşan bir maç yok.",

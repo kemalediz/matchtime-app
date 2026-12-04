@@ -3573,6 +3573,8 @@ export const en = {
   tp_final_reply_posted: "Teams are final. I've posted them in the players' group.",
   tp_no_teams: "There are no teams yet. Tag me and ask for them (for example *@Match Time make the teams*) and I'll build them.",
   tp_no_match: "There's no upcoming game to build teams for.",
+  /** A tagged teams sheet whose game was played or cancelled just before it was written (T452). */
+  tp_game_closed: "That game has been played or cancelled, so I left its teams as they were.",
   /** Above a team change made on match day after kickoff: it fixes the
    *  game just played (played-game-rules.ts, 2026-11-10). */
   tp_played_game: (p: { kickoff: string }): string => `This is today's game at ${p.kickoff}, already played. Nothing is posted in the players' group.`,

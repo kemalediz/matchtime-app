@@ -1098,6 +1098,45 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
       expect(r).toEqual({ outcome: "teams-final", replyText: "Takımlar kesinleşti." });
     });
+
+    // The untagged path's window (POSTED_TEAMS_WINDOW_MS, review of #638):
+    // a recap of the game just played that happens to fit next week's
+    // squad never makes next week's teams final.
+    const setAt = (now: Date, lang = "en") =>
+      handleTeamCommand({ addressed: true, orgId: ORG, lang, command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-w", now, deps: quiet });
+
+    it("the game just played, next week's game more than 48 hours out: a proposal needing YES, not final", async () => {
+      const tuesdayNight = new Date(KICKOFF.getTime() - 70 * 60 * 60 * 1000);
+      store.tables.match.push({ id: "m-last", activityId: "act", date: new Date(tuesdayNight.getTime() - 2 * 60 * 60 * 1000), status: "COMPLETED", teamLabels: [], maxPlayers: 4 });
+      const r = await setAt(tuesdayNight);
+      expect(r.outcome).toBe("teams-set");
+      expect(r.replyText?.startsWith("These are the teams you sent. They need your *@Match Time YES*.")).toBe(true);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_GENERATED");
+      expect(proposal()).toMatchObject({ state: "proposed" });
+    });
+
+    it("the game within 48 hours: final", async () => {
+      const r = await setAt(new Date(KICKOFF.getTime() - 47 * 60 * 60 * 1000));
+      expect(r.outcome).toBe("teams-final");
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+    });
+
+    it("the game closes between the read and the locked write: said plainly, EN and TR, nothing written", async () => {
+      const closing = () => {
+        const real = dbMock.$transaction as ReturnType<typeof vi.fn>;
+        real.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => {
+          (store.tables.match[0] as Row).status = "CANCELLED";
+          return fn(dbMock);
+        });
+      };
+      closing();
+      const r = await setAt(NOON);
+      expect(r).toEqual({ outcome: "teams-no-match", replyText: "That game has been played or cancelled, so I left its teams as they were." });
+      expect(store.tables.teamAssignment ?? []).toEqual([]);
+      (store.tables.match[0] as Row).status = "UPCOMING";
+      closing();
+      expect((await setAt(NOON, "tr")).replyText).toBe("O maç oynandı ya da iptal edildi, bu yüzden takımlarına dokunmadım.");
+    });
   });
 
   it("set where MatchTime announces the teams: a pasted sheet becomes the teams, proposed (its players' group post waits for YES)", async () => {

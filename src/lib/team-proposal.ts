@@ -1230,10 +1230,12 @@ async function setWholeSheet(a: {
   // approved by the sender, nothing kept as a sheet. Posted untagged
   // (2026-11-27): nothing said. Pasted with a tag where the organisers
   // announce the teams (Kemal, 4 Dec, T452: no second YES): one short
-  // reply. Where MatchTime announces them, the YES is what posts them in
-  // the players' group, so a tagged sheet is still a proposal there. A
-  // game already played keeps its own fix below.
-  if (a.posted || (a.command.kind === "set" && a.announce && !isPlayed(match))) {
+  // reply. Both only for a game within the posted-sheet window, so a
+  // recap of the game just played never makes next week's teams final;
+  // outside it a tagged sheet is a proposal. Where MatchTime announces
+  // the teams, the YES is what posts them in the players' group, so a
+  // tagged sheet is still a proposal there.
+  if (a.posted || (a.command.kind === "set" && a.announce && inPostedTeamsWindow(match, now))) {
     return setPostedSheet({ orgId: a.orgId, lang, messageId: a.messageId, now, match, target, tagged: !a.posted, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
   }
 
@@ -1321,7 +1323,7 @@ async function setPostedSheet(a: {
   const kind = a.tagged ? "tagged" : "posted";
   if (!done) {
     console.log(`[team-proposal] ${a.messageId}: ${kind} teams on match ${match.id} not applied: the game is no longer open`);
-    return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_no_match : null };
+    return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_game_closed : null };
   }
   console.log(
     `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, ${a.tagged ? "confirmed in HQ" : "nothing said"}`,
@@ -1371,6 +1373,7 @@ export async function setPostedTeams(args: {
 /** How far either side of a posted sheet its game may kick off (review of
  *  #638): a recap the day after never sets next week's teams. */
 export const POSTED_TEAMS_WINDOW_MS = 48 * 60 * 60 * 1000;
+const inPostedTeamsWindow = (match: MatchRow, now: Date) => Math.abs(match.date.getTime() - now.getTime()) <= POSTED_TEAMS_WINDOW_MS;
 
 /**
  * Is there a game whose teams an organiser's posted sheet could be? Facts
@@ -1387,7 +1390,7 @@ export const POSTED_TEAMS_WINDOW_MS = 48 * 60 * 60 * 1000;
 export async function postedTeamsGame(orgId: string, now: Date, deps?: TeamProposalDeps): Promise<string | null> {
   if (!(await announces(deps, orgId))) return null;
   const match = await commandMatch(orgId, now, { kind: "set", red: [], yellow: [] });
-  if (!match || Math.abs(match.date.getTime() - now.getTime()) > POSTED_TEAMS_WINDOW_MS) return null;
+  if (!match || !inPostedTeamsWindow(match, now)) return null;
   const confirmed = await db.attendance.count({ where: { matchId: match.id, status: "CONFIRMED" } });
   return confirmed >= 2 ? match.id : null;
 }
