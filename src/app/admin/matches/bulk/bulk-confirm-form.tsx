@@ -62,9 +62,10 @@ export function BulkConfirmForm({
     const ids = [...checked];
     if (ids.length === 0) return toast.error("Nothing selected");
     setSubmitting(true);
-    // A thrown error shows the fallback: Next hides its message in
-    // production (lib/action-result.ts). The bulk actions have no refusal
-    // an admin can meet from this form (an empty pick is stopped above).
+    // A refusal comes back as `{ ok: false, error }` and is toasted as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts). An empty pick is
+    // stopped above, before any call.
     if (mode === "cancel") {
       const r = await callAction(() => bulkCancelMatches({ matchIds: ids, announce }), "Action failed");
       if (r.ok) {

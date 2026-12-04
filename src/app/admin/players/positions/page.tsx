@@ -19,6 +19,7 @@ import {
   Shield,
 } from "lucide-react";
 import { setPlayerPositions } from "@/app/actions/players";
+import { callAction } from "@/lib/action-result";
 import { adminPlayerLabel, adminPlayerMatches } from "@/lib/admin-player-label";
 
 interface Player {
@@ -99,23 +100,25 @@ export default function BulkPositionsPage() {
       return rest;
     });
 
-    try {
-      const result = await setPlayerPositions(userId, activityId, next);
-      setPlayers((ps) =>
-        ps.map((p) => (p.id === userId ? { ...p, positions: result.positions } : p)),
-      );
-      setStates((s) => ({ ...s, [userId]: "saved" }));
-      setTimeout(() => {
-        setStates((s) => (s[userId] === "saved" ? { ...s, [userId]: "idle" } : s));
-      }, 1500);
-    } catch (err) {
+    // A refusal (the player has left, no valid position) comes back as
+    // `{ ok: false, error }` and is shown as written; a thrown error shows
+    // the fallback, because Next hides its message in production
+    // (lib/action-result.ts).
+    const r = await callAction(() => setPlayerPositions(userId, activityId, next), "Save failed");
+    if (!r.ok) {
       setPlayers((ps) => ps.map((p) => (p.id === userId ? { ...p, positions: previous } : p)));
       setStates((s) => ({ ...s, [userId]: "error" }));
-      setErrors((e) => ({
-        ...e,
-        [userId]: err instanceof Error ? err.message : "Save failed",
-      }));
+      setErrors((e) => ({ ...e, [userId]: r.message }));
+      return;
     }
+    const result = r.value;
+    setPlayers((ps) =>
+      ps.map((p) => (p.id === userId ? { ...p, positions: result.positions } : p)),
+    );
+    setStates((s) => ({ ...s, [userId]: "saved" }));
+    setTimeout(() => {
+      setStates((s) => (s[userId] === "saved" ? { ...s, [userId]: "idle" } : s));
+    }, 1500);
   }
 
   const filtered = useMemo(() => {

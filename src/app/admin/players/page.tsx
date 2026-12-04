@@ -32,6 +32,7 @@ import {
   createPlayer,
 } from "@/app/actions/players";
 import { groupSyncAdminWarning } from "@/lib/group-membership-gate";
+import { callAction } from "@/lib/action-result";
 import { t } from "@/lib/i18n/t";
 import { adminPlayerInitial, adminPlayerLabel } from "@/lib/admin-player-label";
 import { DEFAULT_LANG, type Lang } from "@/lib/i18n/lang";
@@ -109,33 +110,34 @@ export default function PlayersPage() {
 
   async function handleRoleChange(userId: string, role: string) {
     if (!orgId) return;
-    try {
-      const res = await updatePlayerRole(userId, orgId, role as "ADMIN" | "PLAYER");
-      if (!res.ok) {
-        toast.error(
-          res.reason === "owner-locked" ? t(lang).admin_players_role_owner_locked : t(lang).admin_players_role_refused,
-        );
-      } else if (res.changed) {
-        toast.success(t(lang).admin_players_role_updated);
-      }
-      loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+    const club = orgId;
+    // Every action on this page goes through `callAction`: a returned
+    // refusal shows its own sentence, a thrown error shows the fallback,
+    // because Next hides its message in production (lib/action-result.ts).
+    const r = await callAction(() => updatePlayerRole(userId, club, role as "ADMIN" | "PLAYER"), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    const res = r.value;
+    if (!res.ok) {
+      toast.error(
+        res.reason === "owner-locked" ? t(lang).admin_players_role_owner_locked : t(lang).admin_players_role_refused,
+      );
+    } else if (res.changed) {
+      toast.success(t(lang).admin_players_role_updated);
     }
+    loadPlayers(includeFormer);
   }
 
   async function handleMakeOwner(userId: string, name: string) {
     if (!orgId) return;
     if (!confirm(t(lang).admin_players_make_owner_confirm({ name }))) return;
-    try {
-      const res = await makeOwner(userId, orgId);
-      if (res.ok) toast.success(t(lang).admin_players_make_owner_done({ name }));
-      else if (res.reason === "not-owner") toast.error(t(lang).admin_players_make_owner_refused);
-      else toast.error(t(lang).admin_players_role_refused);
-      loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => makeOwner(userId, club), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    const res = r.value;
+    if (res.ok) toast.success(t(lang).admin_players_make_owner_done({ name }));
+    else if (res.reason === "not-owner") toast.error(t(lang).admin_players_make_owner_refused);
+    else toast.error(t(lang).admin_players_role_refused);
+    loadPlayers(includeFormer);
   }
 
   async function handleSeedRating(userId: string, value: string) {
@@ -148,34 +150,26 @@ export default function PlayersPage() {
     // change: an unset seed stays unset, a 6.41666 is not cut to 6.42.
     const stored = players.find((p) => p.id === userId)?.seedRating;
     if (isUnchangedSeed(num, stored)) return;
-    try {
-      await seedPlayerRating(userId, orgId, num);
-      // Optimistic in-place update — keeps scroll position and focus so
-      // admin can rate many players in a row without fighting the page.
-      setPlayers((prev) =>
-        prev.map((p) => (p.id === userId ? { ...p, seedRating: num } : p)),
-      );
-      toast.success("Rating updated");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => seedPlayerRating(userId, club, num), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    // Optimistic in-place update — keeps scroll position and focus so
+    // admin can rate many players in a row without fighting the page.
+    setPlayers((prev) =>
+      prev.map((p) => (p.id === userId ? { ...p, seedRating: num } : p)),
+    );
+    toast.success("Rating updated");
   }
 
   async function handleRename(userId: string, name: string, original: string | null) {
     if (!orgId) return;
     const trimmed = name.trim();
     if (!trimmed || trimmed === (original ?? "")) return; // no-op
-    try {
-      const res = await updatePlayerName(userId, orgId, trimmed);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      setPlayers((prev) => prev.map((p) => (p.id === userId ? { ...p, name: trimmed } : p)));
-      toast.success("Name updated");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => updatePlayerName(userId, club, trimmed), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    setPlayers((prev) => prev.map((p) => (p.id === userId ? { ...p, name: trimmed } : p)));
+    toast.success("Name updated");
   }
 
   // "Same person?" (FNF 2026-10-18): the number belongs to somebody at
@@ -266,18 +260,12 @@ export default function PlayersPage() {
   async function handleMerge(dropId: string, keepId: string) {
     if (!orgId) return;
     if (!confirm(`Merge into the chosen player? The duplicate row will be deleted, all attendance/ratings/messages re-attributed to the kept player. This cannot be undone.`)) return;
-    try {
-      const res = await mergePlayers(orgId, keepId, dropId);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success("Players merged");
-      setMergeFrom(null);
-      loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => mergePlayers(club, keepId, dropId), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    toast.success("Players merged");
+    setMergeFrom(null);
+    loadPlayers(includeFormer);
   }
 
   // Track which row's "add alias" input is open (one at a time).
@@ -288,34 +276,33 @@ export default function PlayersPage() {
     if (!orgId) return;
     const value = aliasInputValue.trim();
     if (!value) { setAliasInputFor(null); return; }
-    try {
-      const res = await addPlayerAlias(userId, orgId, value);
-      if (!res.ok) {
-        // Expected validation failure (e.g. alias already on another
-        // player) — returned as data, not thrown, so the message survives
-        // Next's production error redaction.
-        toast.error(res.error);
-        return;
-      }
-      // Optimistic update — push the new alias into the row.
-      setPlayers((prev) =>
-        prev.map((p) =>
-          p.id === userId
-            ? {
-                ...p,
-                aliases: res.alreadyExisted
-                  ? p.aliases
-                  : [...p.aliases, { alias: res.alias, source: "manual" }],
-              }
-            : p,
-        ),
-      );
-      toast.success(res.alreadyExisted ? `"${res.alias}" already linked` : `Added alias "${res.alias}"`);
-      setAliasInputFor(null);
-      setAliasInputValue("");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+    const club = orgId;
+    const r = await callAction(() => addPlayerAlias(userId, club, value), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    const res = r.value;
+    if (!res.ok) {
+      // Expected validation failure (e.g. alias already on another
+      // player) — returned as data, not thrown, so the message survives
+      // Next's production error redaction.
+      toast.error(res.error);
+      return;
     }
+    // Optimistic update — push the new alias into the row.
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === userId
+          ? {
+              ...p,
+              aliases: res.alreadyExisted
+                ? p.aliases
+                : [...p.aliases, { alias: res.alias, source: "manual" }],
+            }
+          : p,
+      ),
+    );
+    toast.success(res.alreadyExisted ? `"${res.alias}" already linked` : `Added alias "${res.alias}"`);
+    setAliasInputFor(null);
+    setAliasInputValue("");
   }
 
   async function handleAddPlayer() {
@@ -325,71 +312,59 @@ export default function PlayersPage() {
       return;
     }
     setAdding(true);
-    try {
-      const res = await createPlayer(orgId, addName, addPhone || undefined);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(
-        res.rejoined
-          ? "Welcomed back an existing player"
-          : res.created
-            ? `Added ${addName.trim() || "player"}`
-            : "Added existing player to this group",
-      );
-      setAddName("");
-      setAddPhone("");
-      setShowAdd(false);
-      await loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add player");
-    } finally {
+    const club = orgId;
+    const r = await callAction(() => createPlayer(club, addName, addPhone || undefined), "Failed to add player");
+    if (!r.ok) {
+      toast.error(r.message);
       setAdding(false);
+      return;
     }
+    const res = r.value;
+    toast.success(
+      res.rejoined
+        ? "Welcomed back an existing player"
+        : res.created
+          ? `Added ${addName.trim() || "player"}`
+          : "Added existing player to this group",
+    );
+    setAddName("");
+    setAddPhone("");
+    setShowAdd(false);
+    await loadPlayers(includeFormer);
+    setAdding(false);
   }
 
   async function handleRemoveAlias(userId: string, alias: string) {
     if (!orgId) return;
     if (!confirm(`Remove alias "${alias}"? Next time MatchTime sees that pushname, it'll fall back to fuzzy matching.`)) return;
-    try {
-      await removePlayerAlias(userId, orgId, alias);
-      setPlayers((prev) =>
-        prev.map((p) =>
-          p.id === userId ? { ...p, aliases: p.aliases.filter((a) => a.alias !== alias) } : p,
-        ),
-      );
-      toast.success(`Removed alias "${alias}"`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => removePlayerAlias(userId, club, alias), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    setPlayers((prev) =>
+      prev.map((p) =>
+        p.id === userId ? { ...p, aliases: p.aliases.filter((a) => a.alias !== alias) } : p,
+      ),
+    );
+    toast.success(`Removed alias "${alias}"`);
   }
 
   async function handleConfirm(userId: string) {
     if (!orgId) return;
-    try {
-      await confirmProvisionalPlayer(userId, orgId);
-      toast.success("Player confirmed");
-      loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => confirmProvisionalPlayer(userId, club), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    toast.success("Player confirmed");
+    loadPlayers(includeFormer);
   }
 
   async function handleRemove(userId: string) {
     if (!orgId) return;
     if (!confirm("Remove this player? Their attendance and rating history is kept, but they won't appear in future matches, and MatchTime won't bring them back as a guest through the player pool or a friend's link. Adding them back yourself undoes this.")) return;
-    try {
-      const res = await removeProvisionalPlayer(userId, orgId);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success("Player removed");
-      loadPlayers(includeFormer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
+    const club = orgId;
+    const r = await callAction(() => removeProvisionalPlayer(userId, club), "Failed");
+    if (!r.ok) return toast.error(r.message);
+    toast.success("Player removed");
+    loadPlayers(includeFormer);
   }
 
   if (loading) return <div className="p-10 text-center text-slate-400">Loading…</div>;

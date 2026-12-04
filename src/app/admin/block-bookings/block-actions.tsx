@@ -17,6 +17,7 @@ import {
   bulkRestoreMatches,
   deleteBlockBooking,
 } from "@/app/actions/block-bookings";
+import { callAction } from "@/lib/action-result";
 
 interface BlockMatch {
   id: string;
@@ -49,33 +50,39 @@ export function BlockActions({
     (m) => new Date(m.dateIso).getTime() > now && m.status === "CANCELLED",
   );
 
+  // A refusal (nothing to act on) comes back as `{ ok: false, error }` and
+  // is toasted as written; a thrown error shows the fallback, because Next
+  // hides its message in production (lib/action-result.ts).
   async function run(kind: "cancel" | "restore" | "delete") {
     setBusy(kind);
-    try {
-      if (kind === "cancel") {
-        const res = await bulkCancelMatches({
-          matchIds: futureLive.map((m) => m.id),
-          announce: false,
-        });
-        toast.success(`${res.cancelled} matches cancelled (silently).`);
-      } else if (kind === "restore") {
-        const res = await bulkRestoreMatches({
-          matchIds: futureCancelled.map((m) => m.id),
-        });
-        toast.success(`${res.restored} matches restored.`);
-      } else {
-        const res = await deleteBlockBooking(blockId);
-        toast.success(
-          `Block deleted: ${res.deletedMatches} empty matches removed, ${res.detachedMatches} kept (history).`,
-        );
-      }
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
-    } finally {
-      setBusy(null);
-      setConfirming(null);
+    let done: string | null = null;
+    let failed: string | null = null;
+    if (kind === "cancel") {
+      const r = await callAction(
+        () => bulkCancelMatches({ matchIds: futureLive.map((m) => m.id), announce: false }),
+        "Action failed",
+      );
+      if (r.ok) done = `${r.value.cancelled} matches cancelled (silently).`;
+      else failed = r.message;
+    } else if (kind === "restore") {
+      const r = await callAction(
+        () => bulkRestoreMatches({ matchIds: futureCancelled.map((m) => m.id) }),
+        "Action failed",
+      );
+      if (r.ok) done = `${r.value.restored} matches restored.`;
+      else failed = r.message;
+    } else {
+      const r = await callAction(() => deleteBlockBooking(blockId), "Action failed");
+      if (r.ok) {
+        done = `Block deleted: ${r.value.deletedMatches} empty matches removed, ${r.value.detachedMatches} kept (history).`;
+      } else failed = r.message;
     }
+    if (done) {
+      toast.success(done);
+      router.refresh();
+    } else if (failed) toast.error(failed);
+    setBusy(null);
+    setConfirming(null);
   }
 
   if (confirming) {

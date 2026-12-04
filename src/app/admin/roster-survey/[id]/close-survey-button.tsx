@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { Loader2, Lock, Unlock } from "lucide-react";
 import { closeSurvey, reopenSurvey } from "@/app/actions/roster-survey";
+import { callAction } from "@/lib/action-result";
 
 export function CloseSurveyButton({
   surveyId,
@@ -15,18 +16,13 @@ export function CloseSurveyButton({
   const [pending, start] = useTransition();
 
   function toggle() {
+    // A thrown error shows the fallback, never its message: Next hides it
+    // in production (lib/action-result.ts).
     start(async () => {
-      try {
-        if (status === "open") {
-          await closeSurvey(surveyId);
-          toast.success("Survey closed.");
-        } else {
-          await reopenSurvey(surveyId);
-          toast.success("Survey reopened.");
-        }
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed");
-      }
+      const closing = status === "open";
+      const r = await callAction(() => (closing ? closeSurvey(surveyId) : reopenSurvey(surveyId)), "Failed");
+      if (!r.ok) toast.error(r.message);
+      else toast.success(closing ? "Survey closed." : "Survey reopened.");
     });
   }
 
