@@ -1,0 +1,127 @@
+/**
+ * Batched e2e runs and the free-memory floor.
+ *
+ * Owner's decision (4 Dec 2026): web e2e runs a few spec files at a time,
+ * each batch on a FRESH server and a fresh embedded Postgres, both killed
+ * by pid when the batch ends, and a batch stops the moment the machine's
+ * free memory drops under 8 GB. One server serving the whole web folder
+ * is what grew to 12 GB.
+ *
+ *   npm run test:e2e:web                         every web spec, 8 files a batch
+ *   npm run test:e2e:web -- --size 4             4 a batch
+ *   npm run test:e2e:web -- --start 6            resume from batch 6
+ *   npm run test:e2e:web -- --start 2 --end 2    just batch 2
+ *   tsx e2e/run.ts --batch api web --grep pay    several folders, flags to every batch
+ *
+ * Folders come first: a Playwright flag takes the next word as its value
+ * when that word is not itself a flag.
+ *
+ * The pure half lives here; run.ts does the processes.
+ */
+import { readdirSync, statSync } from "node:fs";
+import path from "node:path";
+
+export const DEFAULT_BATCH_SIZE = 8;
+export const MIN_FREE_GB_ENV = "MT_E2E_MIN_FREE_GB";
+export const DEFAULT_MIN_FREE_GB = 8;
+/** Escape hatch for the whole-web-folder refusal in an unbatched run. */
+export const UNBATCHED_ENV = "MT_E2E_UNBATCHED";
+
+const GB = 1024 ** 3;
+
+/** Spec files grouped by folder, each folder in name order, cut into
+ *  chunks of `size`. A batch never spans two folders. */
+export function planBatches(files: string[], size: number): string[][] {
+  if (!Number.isInteger(size) || size < 1) throw new Error(`e2e: batch size must be a whole number of at least 1, got ${size}`);
+  const byDir = new Map<string, string[]>();
+  for (const f of files) {
+    const dir = path.posix.dirname(f);
+    byDir.set(dir, [...(byDir.get(dir) ?? []), f]);
+  }
+  const batches: string[][] = [];
+  for (const dir of [...byDir.keys()].sort()) {
+    const list = byDir.get(dir)!.sort();
+    for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
+  }
+  return batches;
+}
+
+/** Every `*.spec.ts` under e2e/<dir>, as Playwright filters relative to e2e/. */
+export function listSpecFiles(e2eRoot: string, dirs: string[]): string[] {
+  const out: string[] = [];
+  const walk = (abs: string) => {
+    for (const name of readdirSync(abs)) {
+      const p = path.join(abs, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith(".spec.ts")) out.push(path.relative(e2eRoot, p).split(path.sep).join("/"));
+    }
+  };
+  for (const d of dirs) walk(path.join(e2eRoot, d));
+  return out;
+}
+
+export interface BatchArgs {
+  dirs: string[];
+  size: number;
+  /** 1-based batch to start from (resume after a stop). */
+  start: number;
+  /** 1-based last batch to run, inclusive; null for the last one. */
+  end: number | null;
+  /** Flags forwarded to every batch's `playwright test`. */
+  passthrough: string[];
+}
+
+const normDir = (d: string) => d.replace(/\\/g, "/").replace(/^e2e\//, "").replace(/\/+$/, "");
+
+export function parseBatchArgs(argv: string[]): BatchArgs {
+  const dirs: string[] = [];
+  const passthrough: string[] = [];
+  let size = DEFAULT_BATCH_SIZE;
+  let start = 1;
+  let end: number | null = null;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--size" || a === "--start" || a === "--end") {
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 1) throw new Error(`e2e: ${a} needs a whole number of at least 1`);
+      if (a === "--size") size = n;
+      else if (a === "--start") start = n;
+      else end = n;
+    } else if (a.startsWith("-")) {
+      passthrough.push(a);
+      // A flag's value rides along with it ("--grep pay").
+      if (i + 1 < argv.length && !argv[i + 1].startsWith("-")) passthrough.push(argv[++i]);
+    } else {
+      dirs.push(normDir(a));
+    }
+  }
+  if (dirs.length === 0) throw new Error("e2e: --batch needs at least one spec folder, e.g. `--batch web`");
+  if (end !== null && end < start) throw new Error(`e2e: --end ${end} is before --start ${start}`);
+  return { dirs, size, start, end, passthrough };
+}
+
+/** Is this an unbatched run of a whole folder (e.g. all of web/ on one server)? */
+export function isWholeFolderSelection(args: string[], dir: string): boolean {
+  return args.some((a) => !a.startsWith("-") && normDir(a) === dir);
+}
+
+export function minFreeBytes(env: Record<string, string | undefined> = process.env): number {
+  const raw = env[MIN_FREE_GB_ENV];
+  if (raw === undefined || raw === "") return DEFAULT_MIN_FREE_GB * GB;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`e2e: ${MIN_FREE_GB_ENV}="${raw}" is not a number of GB`);
+  return n * GB;
+}
+
+export const fmtGb = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
+
+export function memoryVerdict(freeBytes: number, floorBytes: number): { ok: true } | { ok: false; message: string } {
+  if (freeBytes >= floorBytes) return { ok: true };
+  return {
+    ok: false,
+    message:
+      `e2e: STOPPED: free system memory is ${fmtGb(freeBytes)}, under the ${fmtGb(floorBytes)} floor.\n` +
+      `  Other sessions on this machine need that memory, so the run stops rather than starve them.\n` +
+      `  Free some memory and resume with --start <batch>, or set ${MIN_FREE_GB_ENV} to change the floor.`,
+  };
+}

@@ -11,9 +11,46 @@ LLM is stubbed.
 ```bash
 npm run test:e2e            # full run (provisions everything itself)
 npm run test:e2e -- web/pay.spec.ts   # one file; args forwarded to playwright
+npm run test:e2e:web        # every web spec, in batches (see below)
 npm run test:e2e:ui         # Playwright UI mode
 npm run test:sim            # just the group-simulator scenario matrix (e2e/sim/)
 ```
+
+### Production server, batches and the memory floor (4 Dec 2026)
+
+`next dev` grew past 10 to 12 GB on Windows during the web specs and
+starved every other session; `--max-old-space-size` did not hold it. So:
+
+- **The suite runs against a production build.** run.ts runs `next build`
+  into `.e2e/next` (never `.next`, so a developer's build is safe) with the
+  server's own test env, once, after the seed, and reuses it while the
+  sources and that env are unchanged (`e2e/helpers/server-mode.ts`;
+  `MT_E2E_FORCE_BUILD=1` rebuilds). Playwright's `webServer` then runs
+  `next start`. Every server-side env var, the LLM stub files and the empty
+  `ANTHROPIC_API_KEY` included, is still read at request time from the same
+  `buildTestEnv()` overlay; only `NEXT_PUBLIC_*` is inlined at build time.
+  The build itself never sees a model key. `MT_E2E_SERVER=dev` opts back
+  into `next dev`, and nothing else does.
+- **Web specs run in batches**: `npm run test:e2e:web` runs `e2e/web` 8
+  files at a time (`--size 4`, `--start 6` to resume, `--end 6` to stop
+  after one), each batch with a fresh server and a fresh embedded Postgres.
+  After every batch, whatever this checkout's Next server or Postgres left
+  alive is killed by pid (`e2e/helpers/procs.ts`), including the orphaned
+  Postgres `io_worker` child that used to hold the db port on Windows.
+  Postgres is stopped with `pg_ctl stop -m fast` first, so its children
+  exit cleanly. An unbatched run of the whole `web/` folder is refused
+  (`MT_E2E_UNBATCHED=1` overrides).
+- **The memory floor**: the run checks free system memory before every
+  batch and every 2 s during the build and each batch, and stops (exit 3,
+  the running child's tree killed) the moment it drops under 8 GB
+  (`MT_E2E_MIN_FREE_GB` changes the floor). Each batch reports the Next
+  server's peak memory, sampled every 5 s.
+- **One seam the production build closes**: `stubSeamAllowed()`
+  (`src/lib/pipeline/who-is-who.ts`) turns the person-picker stub off when
+  `NODE_ENV` is `production`, which `next build` bakes in. A spec that
+  drives `/api/whatsapp/analyze` into identify-batch therefore meets the
+  real picker with no key on the production server; if one depends on the
+  stubbed picker, run it with `MT_E2E_SERVER=dev`.
 
 That single command:
 
@@ -27,9 +64,11 @@ That single command:
 3. `prisma db push` (this repo's schema-sync mechanism) + seeds the
    fixture world (`e2e/helpers/seed.ts`) via tsx.
 4. Writes `.env.e2e` (gitignored) documenting the test DB URL and ports.
-5. Runs Playwright; its `webServer` boots `next dev` on this checkout's
-   app port with a pinned env (`e2e/helpers/env.ts → buildTestEnv()`).
-6. Stops the embedded Postgres.
+5. Makes (or reuses) the production build in `.e2e/next`, then runs
+   Playwright; its `webServer` boots `next start` on this checkout's app
+   port with a pinned env (`e2e/helpers/env.ts → buildTestEnv()`).
+6. Kills any leftover server process by pid and stops the embedded
+   Postgres (`pg_ctl stop`, then a by-pid sweep).
 
 `npx playwright test` directly is **blocked** (the config throws unless
 launched through the orchestrator) so the suite can never run against an

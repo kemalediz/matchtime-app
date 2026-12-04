@@ -1,0 +1,102 @@
+/**
+ * Batched e2e runs (owner's decision, 4 Dec 2026): web specs run a few
+ * files at a time, a fresh server per batch, and a batch stops when the
+ * machine's free memory drops under 8 GB.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_BATCH_SIZE,
+  MIN_FREE_GB_ENV,
+  isWholeFolderSelection,
+  memoryVerdict,
+  minFreeBytes,
+  parseBatchArgs,
+  planBatches,
+} from "./batches";
+
+const GB = 1024 ** 3;
+
+describe("planBatches", () => {
+  it("keeps each folder's files together, in order, in chunks of the batch size", () => {
+    const files = ["web/c.spec.ts", "web/a.spec.ts", "web/b.spec.ts", "api/z.spec.ts", "web/d.spec.ts"];
+    expect(planBatches(files, 2)).toEqual([
+      ["api/z.spec.ts"],
+      ["web/a.spec.ts", "web/b.spec.ts"],
+      ["web/c.spec.ts", "web/d.spec.ts"],
+    ]);
+  });
+
+  it("never mixes two folders in one batch", () => {
+    const plan = planBatches(["sim/vets/a.spec.ts", "sim/b.spec.ts", "sim/vets/c.spec.ts"], 10);
+    expect(plan).toEqual([["sim/b.spec.ts"], ["sim/vets/a.spec.ts", "sim/vets/c.spec.ts"]]);
+  });
+
+  it("refuses a batch size that is not a positive whole number", () => {
+    expect(() => planBatches(["web/a.spec.ts"], 0)).toThrow();
+    expect(() => planBatches(["web/a.spec.ts"], 1.5)).toThrow();
+  });
+});
+
+describe("parseBatchArgs", () => {
+  it("reads folders, size and a resume point, and forwards Playwright flags to every batch", () => {
+    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--grep", "pay"])).toEqual({
+      dirs: ["web"],
+      size: 4,
+      start: 3,
+      end: 5,
+      passthrough: ["--grep", "pay"],
+    });
+  });
+
+  it("defaults to the default size, from the first batch to the last", () => {
+    expect(parseBatchArgs(["web/"])).toEqual({ dirs: ["web"], size: DEFAULT_BATCH_SIZE, start: 1, end: null, passthrough: [] });
+  });
+
+  it("refuses an end before the start", () => {
+    expect(() => parseBatchArgs(["web", "--start", "4", "--end", "2"])).toThrow(/--end/);
+  });
+
+  it("strips an e2e/ prefix so both spellings name the same folder", () => {
+    expect(parseBatchArgs(["e2e/web", "api"]).dirs).toEqual(["web", "api"]);
+  });
+
+  it("needs at least one folder", () => {
+    expect(() => parseBatchArgs([])).toThrow(/folder/);
+    expect(() => parseBatchArgs(["--size", "3"])).toThrow(/folder/);
+  });
+});
+
+describe("isWholeFolderSelection", () => {
+  it("spots a run of the whole web folder on one server", () => {
+    for (const a of [["web"], ["web/"], ["e2e/web"], ["e2e/web/", "--reporter", "line"]]) {
+      expect(isWholeFolderSelection(a, "web")).toBe(true);
+    }
+  });
+
+  it("lets a single file or a pattern through", () => {
+    expect(isWholeFolderSelection(["web/pay.spec.ts"], "web")).toBe(false);
+    expect(isWholeFolderSelection(["sim/"], "web")).toBe(false);
+    expect(isWholeFolderSelection([], "web")).toBe(false);
+  });
+});
+
+describe("the memory floor", () => {
+  it("is 8 GB unless the run says otherwise", () => {
+    expect(minFreeBytes({})).toBe(8 * GB);
+    expect(minFreeBytes({ [MIN_FREE_GB_ENV]: "6" })).toBe(6 * GB);
+  });
+
+  it("refuses a floor that is not a number", () => {
+    expect(() => minFreeBytes({ [MIN_FREE_GB_ENV]: "lots" })).toThrow(MIN_FREE_GB_ENV);
+  });
+
+  it("passes above the floor and stops under it, saying how much was free and what the floor is", () => {
+    expect(memoryVerdict(9 * GB, 8 * GB)).toEqual({ ok: true });
+    const v = memoryVerdict(7.5 * GB, 8 * GB);
+    expect(v.ok).toBe(false);
+    if (!v.ok) {
+      expect(v.message).toContain("7.5 GB");
+      expect(v.message).toContain("8.0 GB");
+    }
+  });
+});
