@@ -75,6 +75,18 @@ vi.mock("@/lib/admin-channel", async (orig) => ({
   ],
 }));
 
+// A month in SIGN-UP (its list open): stubbed only when a test sets it,
+// so every other case reads the real (empty) live months.
+const signupStub: { months: Array<{ id: string; monthStart: string; fixture: { orgId: string; venue: string; dayOfWeek: number } }> | null } = { months: null };
+vi.mock("@/lib/month-signup", async (orig) => {
+  const real = await orig<typeof import("@/lib/month-signup")>();
+  return {
+    ...real,
+    signupListPosts: async (...a: Parameters<typeof real.signupListPosts>) =>
+      signupStub.months ? { posts: [], months: signupStub.months } : real.signupListPosts(...a),
+  };
+});
+
 import { computeDuePosts } from "@/lib/bot-scheduler";
 import { t } from "@/lib/i18n/t";
 
@@ -197,6 +209,8 @@ const announce = (out: Awaited<ReturnType<typeof run>>) => out.find((i) => i.key
 beforeEach(() => {
   for (const k of Object.keys(overrides)) delete overrides[k];
   adminChannel.on = false;
+  signupStub.months = null;
+  delete features.listAnnouncer;
   features.squadMode = "monthly";
   features.language = "en";
 });
@@ -399,4 +413,133 @@ describe("the owner's day-before nudges in a monthly club", () => {
     const out = await run({ running: true, matches: [m], now: SUN_6PM });
     expect(out.some((i) => i.key === cancelKey(m.id))).toBe(false);
   });
+});
+
+// Review of 097ae71a (4 Dec 2026): what was still sent on a held month's
+// game, and on a month started late on match day.
+describe("a held month, a month in sign-up, a lifted hold: match day", () => {
+  const two = () => [att("Payg One", 0), att("Payg Two", 1)];
+  const MATCH_DAY_0830 = new Date("2026-11-09T08:30:00.000Z");
+  /** 3h before kick-off: the organiser started the month here (17:30). */
+  const PRE_3H = new Date("2026-11-09T17:30:00.000Z");
+  /** 1.5h before: still inside the 2 hours of sign-up (until 19:30). */
+  const PRE_90M = new Date("2026-11-09T19:00:00.000Z");
+  const SEEDED = new Date("2026-11-03T08:05:00.000Z");
+  const chases: Array<{ name: string; now: Date; key: (id: string) => string }> = [
+    { name: "the match-day morning chase", now: MATCH_DAY_0830, key: (id) => `${id}:chase-match-day-morning:2026-11-09` },
+    { name: "the 3-4h pre-kickoff chase", now: PRE_3H, key: (id) => `${id}:chase-pre-kickoff` },
+    { name: "the 2h last-chance plea", now: PRE_90M, key: (id) => `${id}:pre-kickoff` },
+  ];
+  const gearKey = (id: string) => `${id}:football-gear-reminder`;
+  /** The month started late: its list is open (sign-up), regulars not on yet. */
+  const inSignup = () => {
+    signupStub.months = [{ id: "month-nov", monthStart: "2026-11-01", fixture: { orgId: ORG.id, venue: "Oaks Park High School football field", dayOfWeek: 1 } }];
+  };
+  const has = (out: Awaited<ReturnType<typeof run>>, key: string) => out.some((i) => i.key === key || i.key.startsWith(`${key}:`));
+
+  describe("gap 1: the gear reminder 2 hours before kick-off", () => {
+    it("REGRESSION GUARD, weekly: it goes out", async () => {
+      features.squadMode = "weekly";
+      const out = await run({ matches: [match({ attendances: two() })], now: PRE_90M });
+      expect(has(out, gearKey("m-mon-9-nov"))).toBe(true);
+    });
+    it("REGRESSION GUARD, a running month, seeded: it goes out", async () => {
+      const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+      const out = await run({ running: true, matches: [m], now: PRE_90M });
+      expect(has(out, gearKey(m.id))).toBe(true);
+    });
+    it("a month in sign-up (started late): it still goes out, the game is on", async () => {
+      inSignup();
+      const out = await run({ matches: [match({ attendances: two() })], now: PRE_90M });
+      expect(has(out, gearKey("m-mon-9-nov"))).toBe(true);
+    });
+    it("a HELD month: nothing (the organiser was told nothing is posted for that game)", async () => {
+      const out = await run({ matches: [match({ attendances: two() })], now: PRE_90M, heldKey: true });
+      expect(has(out, gearKey("m-mon-9-nov"))).toBe(false);
+    });
+    it("UNCHANGED, a running month not yet seeded onto the game: it goes out, the game is on", async () => {
+      const out = await run({ running: true, matches: [match({ attendances: two() })], now: PRE_90M });
+      expect(has(out, gearKey("m-mon-9-nov"))).toBe(true);
+    });
+  });
+
+  for (const c of chases) {
+    describe(`${c.name}`, () => {
+      it("gap 2, organisers announce, a HELD month: no 'squad short' notice to the organisers", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now, heldKey: true });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("REGRESSION GUARD, organisers announce, weekly: the organisers' notice goes out", async () => {
+        features.squadMode = "weekly";
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(out.some((i) => i.key === `${c.key(m.id)}:u-owner`)).toBe(true);
+      });
+      it("UNCHANGED, organisers announce, monthly with no month yet: the organisers' notice still goes out", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(out.some((i) => i.key === `${c.key(m.id)}:u-owner`)).toBe(true);
+      });
+      it("gap 3, a month in sign-up (started late on match day): nothing counts only the INs", async () => {
+        inSignup();
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("gap 3, organisers announce, a month in sign-up: no notice to the organisers either", async () => {
+        inSignup();
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      // The seed failed or was skipped (the sweep threw in the poll right
+      // after sign-up ended, or a stale earlier UPCOMING game of the fixture
+      // made the seeder pass this one): the month runs, its regulars are not
+      // on the game, and the squad is only whoever said IN.
+      it("a RUNNING month not yet seeded onto the game: no group chase", async () => {
+        const m = match({ attendances: two() });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("a RUNNING month not yet seeded, organisers announce: no notice to the organisers", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("REGRESSION GUARD, a running month, seeded: the chase goes out", async () => {
+        const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(true);
+      });
+      it("REGRESSION GUARD, organisers announce, a running month, seeded: the organisers' notice goes out", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(out.some((i) => i.key === `${c.key(m.id)}:u-owner`)).toBe(true);
+      });
+      it("REGRESSION GUARD, weekly: the group chase goes out", async () => {
+        features.squadMode = "weekly";
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(true);
+      });
+      it("a LIFTED hold (held record still there, the month since started and seeded): the chase is back", async () => {
+        const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+        const out = await run({ running: true, heldKey: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(true);
+      });
+    });
+  }
 });

@@ -1476,6 +1476,21 @@ async function computeForMatch(
    * Fri 4 Dec 2026: "Still *14 short*" went out on December's first game).
    */
   const heldMonth = monthly?.held === true;
+  /**
+   * The month's regulars are not on this match: the month is still in
+   * SIGN-UP (a month started late, even on match day: sign-up then runs two
+   * hours, `signupEndsAt`), HELD for its organiser (`held` comes with
+   * `signup`), or RUNNING but not seeded onto this game (the seed failed or
+   * was skipped: the sweep threw in the poll after sign-up ended, or a
+   * stale earlier game of the fixture made the seeder pass this one). The
+   * squad on the match is only whoever said IN, so the chases that count it
+   * and ask for more ("Still 14 short") say nothing, to the group or to the
+   * organisers (review of 097ae71a, 4 Dec 2026), and the day-before nudges
+   * wait (`regularsNotOnYet`). Once the regulars are seeded a chase whose
+   * window is still open goes out with their count; a lifted hold is a
+   * started month, so its chases are back.
+   */
+  const monthRegularsNotOn = monthly !== null && (monthly.signup === true || !monthly.seeded);
   // THE GROUP'S LANGUAGE (`Organisation.language`), once per match. Read
   // defensively: the unit-test fixtures build `activity.org` by hand and
   // some omit it; Prisma always selects it. Unknown or missing is English,
@@ -3027,8 +3042,7 @@ async function computeForMatch(
     // "Match in trouble: only 0 confirmed" went to the owner on the Sunday
     // of a club that plays from the month's list. Held until the regulars
     // are on it; from then the count is theirs and the nudge is true.
-    const regularsNotOnYet =
-      noMonthYet || (monthly !== null && (monthly.signup === true || !monthly.seeded));
+    const regularsNotOnYet = noMonthYet || monthRegularsNotOn;
     const isDayBefore = hoursUntilMatch >= 12 && hoursUntilMatch <= 36 && !regularsNotOnYet;
 
     // 10:00 — switch-to-smaller-format nudge
@@ -3171,6 +3185,8 @@ async function computeForMatch(
         inLive &&
         isMatchDay &&
         inMorningWindow &&
+        // Sign-up, held, or not seeded: the regulars are not on the match.
+        !monthRegularsNotOn &&
         // 2026-10-06: the group was told "On it, DM'd N recent players"
         // for this same need in the last three hours, so a second ask
         // for the same place says nothing new. The key is NOT claimed:
@@ -3183,9 +3199,9 @@ async function computeForMatch(
         // GROUP's hours start at 09:00, so there it waits for the 3h chase.)
         if (organisers) {
           if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-        } else if (noMonthYet || heldMonth) {
+        } else if (noMonthYet) {
           // A monthly club with no month yet: "N more needed" would ask
-          // the paid-up regulars to say IN. A held month: nothing is posted.
+          // the paid-up regulars to say IN.
         } else if (
           matchMorningMessageSent({
             now,
@@ -3217,12 +3233,13 @@ async function computeForMatch(
         !sentKeys.has(key) &&
         placesOpen &&
         inLive &&
+        !monthRegularsNotOn &&
         hoursUntilMatch <= 4 &&
         hoursUntilMatch >= 3
       ) {
         if (organisers) {
           if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-        } else if (noMonthYet || heldMonth) {
+        } else if (noMonthYet) {
           // As the morning chase above.
         } else {
           const chase = await chaseText("chase-pre-kickoff", key, () =>
@@ -3250,6 +3267,7 @@ async function computeForMatch(
     if (
       !sentKeys.has(key) &&
       need > 0 &&
+      !monthRegularsNotOn &&
       hoursUntilMatch <= 2 &&
       hoursUntilMatch > 0.5 &&
       (m.status === "TEAMS_PUBLISHED" || m.status === "TEAMS_GENERATED" || m.status === "UPCOMING")
@@ -3257,7 +3275,7 @@ async function computeForMatch(
       // The organisers' notice only while the squad is short (see 4c).
       if (organisers) {
         if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-      } else if (noMonthYet || heldMonth) {
+      } else if (noMonthYet) {
         // As the chases above.
       } else {
         const chase = await chaseText("pre-kickoff-short", key, () =>
@@ -3284,11 +3302,16 @@ async function computeForMatch(
   //       A CLUB SETTING (Kemal, 2026-10-15, `OrgFeatures.gearReminder`):
   //       off for a new club, on for every club that existed before it,
   //       whoever announces the list. Off: not sent anywhere.
+  //       A HELD month (review of 097ae71a, 4 Dec 2026): not sent, as the
+  //       chases. The organisers were told nothing is posted for its games.
+  //       A month in sign-up still gets it: its game is on, and the reminder
+  //       counts nobody.
   {
     const key = `${matchId}:football-gear-reminder`;
     const isFootball = sport.name.trim().toLowerCase().startsWith("football");
     if (
       features.gearReminder !== false &&
+      !heldMonth &&
       !sentKeys.has(key) &&
       isFootball &&
       hoursUntilMatch <= 2 &&
