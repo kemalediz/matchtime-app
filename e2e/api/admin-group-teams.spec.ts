@@ -321,7 +321,7 @@ test("after approval, a drop-out is told to the admin group once, with the teams
   expect(notice).toHaveLength(1);
   expect(notice[0].kind).toBe("admin-group-message");
   expect(notice[0].text).toMatch(/Tom Third is out, (Red|Yellow) has a place open\./);
-  expect(notice[0].text).toContain("✅ *Final teams*");
+  expect(notice[0].text).toContain("📋 *Current teams*");
 
   // Kemal, 2026-10-30: the team sheet only when asked, tagged. The change is
   // told; no picture is queued.

@@ -858,6 +858,8 @@ const SAMPLES: SampleArgs = {
   tp_ask_yes_post: null,
   tp_final_footer: null,
   tp_final_reply_quiet: null,
+  tp_header_current: { kickoff: "20:00", venue: "Goals Sutton" },
+  tp_teams_updated: null,
   tp_final_reply_posted: null,
   tp_no_teams: null,
   tp_no_match: null,

@@ -433,10 +433,22 @@ describe("the words", () => {
     );
   });
 
-  it("final teams say so", () => {
-    const text = buildTeamsText({ lang: "en", final: true, announce: true, ...TEAMS });
+  it("final teams say so where MatchTime announces them", () => {
+    const text = buildTeamsText({ lang: "en", final: true, announce: false, ...TEAMS });
     expect(text.startsWith("✅ *Final teams*: 20:00 at Goals Sutton")).toBe(true);
+    expect(text).toContain("These are final.");
     expect(text).not.toContain("YES");
+  });
+
+  // T452 (Kemal, 4 Dec 11:44): where the organisers announce, the teams
+  // can change until the last moment; no word about final or approving.
+  it("where the organisers announce: the teams in force, a neutral heading, no footer, EN and TR", () => {
+    const en = buildTeamsText({ lang: "en", final: true, announce: true, ...TEAMS });
+    expect(en.startsWith("📋 *Current teams*: 20:00 at Goals Sutton")).toBe(true);
+    expect(en).not.toMatch(/final|YES|approv/i);
+    const tr = buildTeamsText({ lang: "tr", final: true, announce: true, ...TEAMS });
+    expect(tr.startsWith("📋 *Şu anki takımlar*: 20:00, Goals Sutton")).toBe(true);
+    expect(tr).not.toMatch(/kesin|EVET|onay/i);
   });
 
   it("a change notice lists what changed, then the teams", () => {

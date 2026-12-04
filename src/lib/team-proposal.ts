@@ -39,7 +39,8 @@
  * AN EARLIER SET OF TEAMS (2026-10-30, FNF HQ): every sheet posted here is
  * kept (`team-sheet-history.ts`); "restore" brings back the one a reply
  * quotes, "set" makes a pasted sheet the teams. Both only after every fact
- * holds (`checkSheetFacts`), and both as a proposal needing YES.
+ * holds (`checkSheetFacts`), and both as a proposal needing YES, except a
+ * tagged "set" where the organisers announce (T452, below).
  *
  * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED (Kemal, 2026-11-27: "this
  * group is manually doing the teams, not using MT"). FNF's admins write the
@@ -48,11 +49,14 @@
  * out both teams, `setPostedTeams` makes them the teams: the same checks as
  * a pasted sheet (every name placed on ONE confirmed player by who-is-who,
  * nobody twice, every confirmed player on a side, the sides even), then the
- * same write, and the teams are FINAL, approved by the organiser who sent
- * them, as their YES would. Nothing is said or posted anywhere, and no YES
- * is asked. Anything that does not hold writes nothing (logged, ids and
- * counts): a half-applied sheet would be wrong teams nobody asked for. A
- * later posted sheet replaces an earlier one.
+ * same write, and the teams are the ones in force, approved by the
+ * organiser who sent them, as their YES would. Nothing is said or posted
+ * anywhere, and no YES is asked. Anything that does not hold writes
+ * nothing (logged, ids and counts): a half-applied sheet would be wrong
+ * teams nobody asked for. A later posted sheet replaces an earlier one, up
+ * to kick-off. The same sheet pasted with a tag (T452, Kemal 4 Dec 11:44:
+ * "no point saying or asking if it is final or not") does the same and
+ * gets one short reply, "Teams updated.".
  *
  * NO TEAM SHEET PICTURE ON ITS OWN (Kemal, 2026-10-30: "it can only be
  * generated when they tag matchtime while asking to generate"). Neither the
@@ -189,6 +193,8 @@ export type TeamReplyOutcome =
   | "teams-suggested-final"
   | "teams-suggest-none"
   | "teams-final"
+  /** An organiser's tagged whole sheet put in force (T452). */
+  | "teams-updated"
   | "teams-not-asked"
   | "teams-restored"
   | "teams-set"
@@ -563,7 +569,8 @@ export async function handleTeamCommand(args: {
   body?: string;
   senderName?: string | null;
   /** The organisers' own teams posted untagged in HQ (2026-11-27,
-   *  `setPostedTeams`): a "set" only, final at once, nothing said. */
+   *  `setPostedTeams`): a "set" only; it replaces the teams in force,
+   *  nothing said. */
   posted?: boolean;
   deps?: TeamProposalDeps;
 }): Promise<TeamReply> {
@@ -1150,9 +1157,12 @@ export async function compareQuotedSheet(orgId: string, quoted: StoredTeamSheet,
  * two sides the teams extractor read from a pasted sheet, each name placed
  * on a confirmed player by the model's pick (`people`). Either way, only when
  * every fact holds (every player on it is in the squad, every confirmed
- * player has a side, the sides are even), and then as a proposal needing
- * YES, saying when it is an earlier sheet. The current proposal is never
- * approved by this. A YES then approves exactly these teams.
+ * player has a side, the sides are even). An organiser's own sheet (posted
+ * untagged, or a tagged SET where the organisers announce, inside the
+ * posted-sheet window) replaces the teams in force at once; the latest
+ * sheet wins (T452, `setPostedSheet`). Otherwise a proposal needing YES,
+ * saying when it is an earlier sheet, and a YES then approves exactly
+ * these teams.
  */
 async function setWholeSheet(a: {
   orgId: string;
@@ -1166,8 +1176,8 @@ async function setWholeSheet(a: {
   people: PersonPicks | undefined;
   clubNameOf: ReadonlyMap<string, string>;
   announce: boolean;
-  /** The organisers' own teams posted untagged (2026-11-27): final at
-   *  once, no proposal, no sheet kept, nothing said. */
+  /** The organisers' own teams posted untagged (2026-11-27): they
+   *  replace the teams in force, no proposal, no sheet kept, nothing said. */
   posted?: boolean;
   senderUserId?: string;
 }): Promise<TeamReply> {
@@ -1226,15 +1236,15 @@ async function setWholeSheet(a: {
     return { outcome: "teams-sheet-invalid", replyText: lines.join(" ") };
   }
 
-  // The organisers' own teams: written if they differ, then final,
-  // approved by the sender, nothing kept as a sheet. Posted untagged
-  // (2026-11-27): nothing said. Pasted with a tag where the organisers
-  // announce the teams (Kemal, 4 Dec, T452: no second YES): one short
-  // reply. Both only for a game within the posted-sheet window, so a
-  // recap of the game just played never makes next week's teams final;
-  // outside it a tagged sheet is a proposal. Where MatchTime announces
-  // the teams, the YES is what posts them in the players' group, so a
-  // tagged sheet is still a proposal there.
+  // The organisers' own teams replace the teams in force, every time, up
+  // to kick-off: written if they differ, no YES, nothing kept as a sheet.
+  // Posted untagged (2026-11-27): nothing said. Pasted with a tag where the
+  // organisers announce the teams (Kemal, 4 Dec, T452): one short reply,
+  // never a word about final. Both only for a game within the posted-sheet
+  // window, so a recap of the game just played never sets next week's
+  // teams; outside it a tagged sheet is a proposal. Where MatchTime
+  // announces the teams, the YES is what posts them in the players' group,
+  // so a tagged sheet is still a proposal there.
   if (a.posted || (a.command.kind === "set" && a.announce && inPostedTeamsWindow(match, now))) {
     return setPostedSheet({ orgId: a.orgId, lang, messageId: a.messageId, now, match, target, tagged: !a.posted, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
   }
@@ -1269,14 +1279,17 @@ async function setWholeSheet(a: {
  * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED IN HQ (2026-11-27), or pasted
  * with a tag where the organisers announce the teams (T452, 4 Dec), once
  * every fact holds (`setWholeSheet`). The same write as a pasted sheet when they
- * differ from the teams as they stand, then final as a YES makes them
- * (`answerTeamsYes`): the proposal approved by the sender with these teams
- * as the ones told, the match TEAMS_PUBLISHED. So no "Teams ready"
- * proposal, no reminder and no YES follow. Untagged, nothing is said in
- * HQ; tagged (asked of MatchTime), one short line says the teams are
- * final. Nothing is posted in the players' group, and no sheet is kept
- * (MatchTime posted none). A pasted squad list waiting for YES is left
- * alone.
+ * differ from the teams as they stand, then put in force as a YES puts
+ * them (`answerTeamsYes`): the proposal approved by the sender with these
+ * teams as the ones told, the match TEAMS_PUBLISHED, so the reminders, the
+ * team sheet and the web read them as the teams. A later sheet replaces
+ * them the same way, up to kick-off (T452, Kemal 4 Dec 11:44: "the teams
+ * can change until the last moment"). So no "Teams ready" proposal, no
+ * reminder and no YES follow. Untagged, nothing is said in HQ; tagged
+ * (asked of MatchTime), one short line, "Teams updated.", never a word
+ * about final. Nothing is posted in the players' group, and no sheet is
+ * kept (MatchTime posted none). A pasted squad list waiting for YES is
+ * left alone.
  */
 async function setPostedSheet(a: {
   orgId: string;
@@ -1326,9 +1339,9 @@ async function setPostedSheet(a: {
     return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_game_closed : null };
   }
   console.log(
-    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, ${a.tagged ? "confirmed in HQ" : "nothing said"}`,
+    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, in force, ${a.tagged ? "told in HQ" : "nothing said"}`,
   );
-  if (a.tagged) return { outcome: "teams-final", replyText: s.tp_final_reply_quiet };
+  if (a.tagged) return { outcome: "teams-updated", replyText: done.same ? s.tp_restore_same : s.tp_teams_updated };
   return { outcome: done.same ? "teams-posted-same" : "teams-posted", replyText: null };
 }
 
