@@ -44,6 +44,9 @@ export interface ActionRequestCount {
  *     then ended, finished or aborted.
  */
 const kept = new WeakMap<Request, string>();
+/** Playwright's words for a page, context or browser that has gone, and
+ *  for the test's own teardown disposing an answer. */
+const GONE = /has been closed|has been disposed|Test ended/i;
 
 /** Keep a copy of every server action's answer on this page. Call before
  *  the page loads; only POSTs with a `next-action` header are touched.
@@ -57,12 +60,16 @@ export async function keepActionAnswers(page: Page): Promise<void> {
     let headers: Record<string, string>;
     let body: Buffer;
     try {
-      const res = await route.fetch();
+      // No timeout of its own: a slow action is the test's to time out,
+      // never turned into a network error here.
+      const res = await route.fetch({ timeout: 0 });
       status = res.status();
       headers = res.headers();
       body = await res.body();
-    } catch {
-      // The test ended, or the page went away, with this action in flight.
+    } catch (err) {
+      // Only when the test ended, or the page or context went away, with
+      // this action in flight. Anything else is a real failure: rethrown.
+      if (!page.isClosed() && !GONE.test(String(err))) throw err;
       await route.abort().catch(() => {});
       return;
     }

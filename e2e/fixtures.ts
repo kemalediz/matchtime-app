@@ -94,24 +94,22 @@ const SESSION_COOKIES = ["authjs.session-token", "__Secure-authjs.session-token"
  * the real /r/<token> flow, and return only once the SERVER says this
  * browser is that user.
  *
- * Switching users in one context used to race (traced 4 Dec 2026 on the
- * production build): the /r page's SessionProvider asks
- * `/api/auth/session` with the OLD user's cookie while `signIn` posts the
- * magic link, and that endpoint re-issues the old user's session cookie
- * on every answer. When its answer lands after the callback's, the old
- * user's cookie overwrites the new one, and the page carries on as the
- * old user (mom-web: an admin page rendered for a player and redirected
- * home). So the old session cookie is dropped first, as a browser holding
- * no session would tap the link, and the helper waits for the session to
- * name `userId`, not for a URL or a timeout. Other cookies (the active
- * club) are kept, as before.
+ * It starts from a browser with no session (the session cookie dropped,
+ * the open page left first), so a spec's setup never depends on how a
+ * switch between users behaves. That switch is an app behaviour with its
+ * own spec, e2e/web/auth-switch-user.spec.ts: it found (traced, 4 Dec
+ * 2026, production server) that the /r page's SessionProvider asked
+ * `/api/auth/session` with the OLD user's cookie while the link signed
+ * in, and an answer landing after the sign-in put the old user's cookie
+ * back. The app fix is src/lib/session-provider-start.ts. Other cookies
+ * (the active club) are kept.
  */
 export async function signInAs(page: Page, userId: string, nextPath?: string, opts: { orgId?: string } = {}): Promise<void> {
   const context = page.context();
   // Leave the app first, so the page that is still open sends nothing
   // more. Clearing the cookie with that page open was not enough
   // (billing-stripe, 4 Dec 2026: still the old user after the spec's own
-  // clearCookies); the likely cause, not traced, is a session request from
+  // clearCookies). Not traced; the likely cause is a session request from
   // that page answering after the clear.
   await page.goto("about:blank");
   for (const name of SESSION_COOKIES) await context.clearCookies({ name });
