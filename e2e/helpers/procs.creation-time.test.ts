@@ -1,12 +1,9 @@
 /**
- * WIP (red, 4 Dec 2026): review blocker 1 on adfe1efe. Windows keeps a dead
- * parent's pid on its children and reuses pids, so a parent pid proves
- * nothing. A child counts only when created at or after its parent; run
- * identity is pid plus creation time, not the command line; Postgres is
- * the executable name; kills go one verified pid at a time, never
- * taskkill /T. These tests fail until procs.ts gains Proc.start,
- * isPostgres and stillSameProcesses (and orphanedPostgresChildren takes
- * the recorded {pid, startMs} from postmaster.pid).
+ * Review blocker 1 on adfe1efe. Windows keeps a dead parent's pid on its
+ * children and reuses pids, so a parent pid proves nothing. A child counts
+ * only when created at or after its parent; run identity is pid plus
+ * creation time, not the command line; Postgres is the executable name;
+ * kills go one verified pid at a time, never taskkill /T.
  */
 import { describe, expect, it } from "vitest";
 import * as procs from "./procs";
@@ -20,7 +17,7 @@ const api = procs as unknown as {
   RunPids: new (root: number) => { observe(ps: P[]): void; stillAlive(ps: P[]): P[] };
 };
 
-describe("creation time decides parenthood (WIP, red)", () => {
+describe("creation time decides parenthood", () => {
   it("never takes in an orphan whose dead parent's pid was reused by one of ours", () => {
     const ours = p(500, 10, "node playwright test", "node.exe", 9000);
     const stray = p(600, 500, "chrome.exe --type=renderer", "chrome.exe", 2000);

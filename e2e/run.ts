@@ -136,15 +136,17 @@ import {
   unbatchedWebRefusal,
 } from "./helpers/selection";
 import {
+  type PostmasterRecord,
   type Proc,
   RunPids,
   appServerLeftovers,
   clusterProcesses,
   descendantsOf,
-  killTree,
+  killVerified,
   listProcesses,
   listeningPids,
   orphanedPostgresChildren,
+  parsePostmasterPid,
   serverRoots,
 } from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
@@ -329,6 +331,14 @@ function rssOfTrees(procs: Proc[], roots: number[]): number {
   return total;
 }
 
+/** Kill a guarded child and everything created under it, by pid and
+ *  creation time (helpers/procs.ts killVerified), never by a tree kill. */
+async function killRunTree(rootPid: number, run: RunPids): Promise<void> {
+  const procs = await listProcesses();
+  run.observe(procs);
+  await killVerified([...descendantsOf(procs, rootPid), ...run.stillAlive(procs)]);
+}
+
 /**
  * `run()`, guarded: the free-memory floor is checked every 2 s while the
  * child runs, and the moment it is crossed the child's whole tree is
@@ -344,6 +354,8 @@ function runGuarded(
   opts: { label: string; sample: "child" | "server" },
 ): Promise<GuardedResult> {
   return new Promise((resolve, reject) => {
+    // Nothing created before this moment can be this run's (helpers/procs.ts).
+    const startedAt = Date.now();
     const child: ChildProcess = spawn(cmd, args, {
       cwd: REPO_ROOT,
       stdio: "inherit",
@@ -354,7 +366,7 @@ function runGuarded(
     let sampling = false;
     // Every pid seen under this child: how the after-batch sweep knows the
     // server is this run's (helpers/procs.ts RunPids), never by binary path.
-    const run = new RunPids(child.pid ?? -1);
+    const run = new RunPids(child.pid ?? -1, startedAt);
     const memTimer = setInterval(() => {
       if (stopped) return;
       const free = os.freemem();
@@ -363,9 +375,9 @@ function runGuarded(
       stopped = `${v.message}\n  (crossed during ${opts.label})`;
       console.error(
         `\n[e2e] free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
-          `killing pid ${child.pid} and its tree.`,
+          `killing pid ${child.pid} and what it started, one verified pid at a time.`,
       );
-      if (child.pid) void killTree(child.pid);
+      if (child.pid) void killRunTree(child.pid, run);
     }, 2_000);
     const sampleTimer = setInterval(async () => {
       if (sampling) return;
@@ -467,11 +479,12 @@ async function sweepAppServer(run: RunPids | null): Promise<void> {
   const procs = await listProcesses();
   const listeners = await listeningPids(E2E.APP_PORT);
   const { ours, foreign } = run ? appServerLeftovers(procs, listeners, run) : { ours: [], foreign: procs.filter((p) => listeners.includes(p.pid)) };
-  const targets = new Map(ours.map((p) => [p.pid, p] as const));
-  for (const p of run?.stillAlive(procs) ?? []) targets.set(p.pid, p);
-  for (const p of targets.values()) {
-    console.log(`[e2e] killing leftover process pid ${p.pid} of this run (and its tree).`);
-    await killTree(p.pid, procs);
+  const targets = new Map<number, Proc>();
+  for (const p of [...ours, ...(run?.stillAlive(procs) ?? [])])
+    for (const d of descendantsOf(procs, p.pid)) targets.set(d.pid, d);
+  if (targets.size) {
+    console.log(`[e2e] killing leftover process(es) of this run, one verified pid at a time: ${[...targets.keys()].join(", ")}.`);
+    await killVerified([...targets.values()]);
   }
   if (foreign.length) {
     console.warn(
@@ -481,10 +494,10 @@ async function sweepAppServer(run: RunPids | null): Promise<void> {
   }
 }
 
-function readPostmasterPid(): number | undefined {
+/** The postmaster this checkout's postmaster.pid names: pid and start time. */
+function readPostmasterRecord(): PostmasterRecord | undefined {
   try {
-    const n = Number(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8").split(/\r?\n/)[0]);
-    return Number.isInteger(n) && n > 0 ? n : undefined;
+    return parsePostmasterPid(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8"));
   } catch {
     return undefined;
   }
@@ -513,9 +526,9 @@ async function pgCtlBinary(): Promise<string | null> {
  * (helpers/procs.ts clusterProcesses; never by binary path).
  */
 async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
-  const postmasterPid = readPostmasterPid();
+  const recorded = readPostmasterRecord();
   const pgCtl = await pgCtlBinary();
-  if (pgCtl && postmasterPid) {
+  if (pgCtl && recorded) {
     await new Promise<void>((resolve) =>
       execFile(pgCtl, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
         resolve(),
@@ -530,11 +543,12 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
     }
   }
   const procs = await listProcesses();
-  // A recorded pid now held by a live process that does not serve this
-  // data dir is a reused pid, and clusterProcesses ignores it.
-  for (const p of clusterProcesses(procs, E2E.DATA_DIR, postmasterPid)) {
-    console.log(`[e2e] killing leftover Postgres process pid ${p.pid}.`);
-    await killTree(p.pid, procs);
+  // The recorded pid counts only while its creation time fits the start
+  // time postmaster.pid records; a later holder of the pid is left alone.
+  const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded);
+  if (leftovers.length) {
+    console.log(`[e2e] killing leftover Postgres process(es), one verified pid at a time: ${leftovers.map((p) => p.pid).join(", ")}.`);
+    await killVerified(leftovers);
   }
 }
 
@@ -544,9 +558,10 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
  *  postmaster this checkout's postmaster.pid still names; kill it. */
 async function reapOrphanedPostgres(): Promise<void> {
   const procs = await listProcesses();
-  for (const p of orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterPid())) {
-    console.log(`[e2e] killing orphaned Postgres child pid ${p.pid} (its postmaster is gone).`);
-    await killTree(p.pid, procs);
+  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord());
+  if (orphans.length) {
+    console.log(`[e2e] killing orphaned Postgres child pid(s) ${orphans.map((p) => p.pid).join(", ")} (their postmaster is gone).`);
+    await killVerified(orphans);
   }
 }
 
