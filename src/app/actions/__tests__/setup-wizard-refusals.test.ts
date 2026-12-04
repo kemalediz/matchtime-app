@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   authed: true,
+  admin: true,
   orgBySlug: null as null | { id: string },
   session: null as null | { id: string; orgId: string | null; enrichmentStatus: string },
   transaction: vi.fn(),
@@ -23,7 +24,12 @@ const m = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (m.authed ? { user: { id: "owner-a" } } : null) }));
-vi.mock("@/lib/org", () => ({ requireOrgAdmin: async () => undefined, setCurrentOrgId: async () => undefined }));
+vi.mock("@/lib/org", () => ({
+  requireOrgAdmin: async () => {
+    if (!m.admin) throw new Error("Admin access required");
+  },
+  setCurrentOrgId: async () => undefined,
+}));
 vi.mock("@/lib/self-join-flag", () => ({ selfJoinEnabledForRequest: async () => false }));
 vi.mock("@/lib/venue-location", () => ({ dropOrphanPin: vi.fn() }));
 vi.mock("@/lib/venue-location-schedule", () => ({ scheduleVenueResolve: vi.fn(), scheduleVenueResolveForOrg: vi.fn() }));
@@ -55,6 +61,7 @@ const wizard = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   m.authed = true;
+  m.admin = true;
   m.orgBySlug = null;
   m.session = { id: "onb", orgId: "club", enrichmentStatus: "proposed" };
   m.transaction.mockRejectedValue(new Error("reached the transaction"));
@@ -96,15 +103,22 @@ describe("parseChatUpload", () => {
 describe("applyEnrichment", () => {
   const input = { sessionId: "onb", players: [], phones: [], schedule: { dayOfWeek: null, time: null, venue: null, playersPerSide: null } };
 
-  it("returns a setup session that no longer exists as a refusal", async () => {
+  // A session id is a guessable path segment: a missing session, one with
+  // no club, and somebody else's club's session all fail the SAME way
+  // (the admin check's own error), so a signed-in stranger cannot tell
+  // which ids exist. The page itself already says "expired or not found"
+  // on load; the form shows its fallback for this.
+  it("fails a missing session exactly like a session the caller does not administer", async () => {
+    m.admin = false;
+    const notAdmin = await applyEnrichment(input).catch((e: Error) => e.message);
+    m.admin = true;
     m.session = null;
-    await expect(applyEnrichment(input)).resolves.toEqual({ ok: false, error: "Setup session not found" });
-    expect(m.sessionUpdate).not.toHaveBeenCalled();
-  });
-
-  it("returns a session with no club as a refusal", async () => {
+    const missing = await applyEnrichment(input).catch((e: Error) => e.message);
     m.session = { id: "onb", orgId: null, enrichmentStatus: "proposed" };
-    await expect(applyEnrichment(input)).resolves.toEqual({ ok: false, error: "This setup session has no organisation" });
+    const noClub = await applyEnrichment(input).catch((e: Error) => e.message);
+    expect(notAdmin).toBe("Admin access required");
+    expect(missing).toBe(notAdmin);
+    expect(noClub).toBe(notAdmin);
     expect(m.sessionUpdate).not.toHaveBeenCalled();
   });
 

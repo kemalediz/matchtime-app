@@ -107,6 +107,38 @@ describe("deleteOrganisation", () => {
     await expect(deleteOrganisation("org1", "riverside-fc")).rejects.toThrow(/authenticated/i);
     expect(wipeOrg).not.toHaveBeenCalled();
   });
+
+  it("tells a non-owner nothing: the same refusal whether the club exists and whatever slug they guess", async () => {
+    // The owner check runs on the id alone, before the club is read, so a
+    // signed-in stranger cannot probe which ids exist or which slug is right.
+    membershipFindUnique.mockResolvedValue(null);
+    const right = await deleteOrganisation("org1", "riverside-fc");
+    const wrongSlug = await deleteOrganisation("org1", "guess");
+    orgFindUnique.mockResolvedValue(null);
+    const missing = await deleteOrganisation("no-such-org", "guess");
+    expect(right).toEqual({ ok: false, error: "Only the org owner can delete an organisation" });
+    expect(wrongSlug).toEqual(right);
+    expect(missing).toEqual(right);
+    expect(orgFindUnique).not.toHaveBeenCalled();
+    expect(wipeOrg).not.toHaveBeenCalled();
+  });
+});
+
+describe("markOrganisationDormant and reactivateOrganisation tell a non-owner nothing", () => {
+  it("the same refusal whether the club exists and whatever slug they guess", async () => {
+    const { markOrganisationDormant, reactivateOrganisation } = await import("../org");
+    membershipFindUnique.mockResolvedValue({ role: "ADMIN", leftAt: null });
+    const NOT_OWNER = { ok: false, error: "Only the org owner can change an organisation's lifecycle" };
+    expect(await markOrganisationDormant("org1", "riverside-fc")).toEqual(NOT_OWNER);
+    expect(await markOrganisationDormant("org1", "guess")).toEqual(NOT_OWNER);
+    expect(await reactivateOrganisation("org1")).toEqual(NOT_OWNER);
+    membershipFindUnique.mockResolvedValue(null);
+    orgFindUnique.mockResolvedValue(null);
+    expect(await markOrganisationDormant("no-such-org", "guess")).toEqual(NOT_OWNER);
+    expect(await reactivateOrganisation("no-such-org")).toEqual(NOT_OWNER);
+    expect(orgFindUnique).not.toHaveBeenCalled();
+    expect(orgUpdate).not.toHaveBeenCalled();
+  });
 });
 
 describe("createOrganisation (/create-org, self-join off)", () => {
@@ -128,6 +160,15 @@ describe("createOrganisation (/create-org, self-join off)", () => {
     orgFindUnique.mockResolvedValue(null);
     const r = await createOrganisation({ name: "R", slug: "r-fc" });
     expect(r).toEqual({ ok: false, error: "Organisation name must be at least 2 characters" });
+    expect(orgCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["too short (a name like Çağ makes the slug 'a')", "a", "The short name must be at least 2 characters"],
+    ["too long", "a".repeat(51), "The short name must be at most 50 characters"],
+  ])("returns a short name that is %s in plain words", async (_label, slug, error) => {
+    orgFindUnique.mockResolvedValue(null);
+    expect(await createOrganisation({ name: "Çağ FC", slug })).toEqual({ ok: false, error });
     expect(orgCreate).not.toHaveBeenCalled();
   });
 

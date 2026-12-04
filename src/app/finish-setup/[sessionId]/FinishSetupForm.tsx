@@ -80,9 +80,9 @@ export function FinishSetupForm({ sessionId, roster, unresolved, schedule, posit
   async function onApply() {
     setPending(true);
     setError(null);
-    // A refusal (the setup session is gone) is returned and shown as
-    // written; a thrown error shows the fallback, because Next hides its
-    // message in production (lib/action-result.ts).
+    // A thrown error (including a setup link that is gone or not ours)
+    // shows the fallback, never its message: Next hides it in production
+    // (lib/action-result.ts).
     const input = {
       sessionId,
       players: rows.map((row) => ({

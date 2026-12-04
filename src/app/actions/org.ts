@@ -146,17 +146,19 @@ export async function deleteOrganisation(orgId: string, confirmSlug: string): Pr
   if (!session?.user?.id) throw new Error("Not authenticated");
 
   // Refusals are returned, not thrown (lib/action-result.ts), and all of
-  // them come before the wipe.
+  // them come before the wipe. The owner check runs on the id alone and
+  // FIRST: a non-owner gets the same refusal whether the club exists and
+  // whatever slug they typed, so the action cannot be used to probe ids.
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) {
+    return refusal("Only the org owner can delete an organisation");
+  }
+
   const org = await db.organisation.findUnique({
     where: { id: orgId },
     select: { id: true, name: true, slug: true },
   });
   if (!org) return refusal("Organisation not found");
   if (org.slug !== confirmSlug) return refusal("Slug confirmation didn't match");
-
-  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) {
-    return refusal("Only the org owner can delete an organisation");
-  }
 
   const { wipeOrg } = await import("@/lib/wipe-org");
   await wipeOrg(orgId);
@@ -225,15 +227,16 @@ export async function markOrganisationDormant(orgId: string, confirmSlug: string
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
-  // Refusals are returned, not thrown (lib/action-result.ts), before any write.
+  // Refusals are returned, not thrown (lib/action-result.ts), before any
+  // write. The owner check comes first, on the id alone (see deletion).
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
+
   const org = await db.organisation.findUnique({
     where: { id: orgId },
     select: { id: true, name: true, slug: true, dormantAt: true },
   });
   if (!org) return refusal("Organisation not found");
   if (org.slug !== confirmSlug) return refusal("Slug confirmation didn't match");
-
-  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
 
   // Idempotent, and deliberately NOT a re-stamp: `dormantAt` records
   // when the club actually went, which is what the cleanup script and
@@ -264,13 +267,14 @@ export async function reactivateOrganisation(orgId: string): Promise<{ ok: true 
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
+  // The owner check first, on the id alone (see deletion).
+  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
+
   const org = await db.organisation.findUnique({
     where: { id: orgId },
     select: { id: true, dormantAt: true },
   });
   if (!org) return refusal("Organisation not found");
-
-  if (!(await isOrgOwnerOrSuperadmin(session.user.id, orgId))) return refusal(NOT_LIFECYCLE_OWNER);
 
   if (org.dormantAt === null) return { ok: true }; // already live — nothing to undo
 

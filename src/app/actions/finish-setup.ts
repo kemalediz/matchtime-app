@@ -24,7 +24,6 @@ import { activityVenueReset } from "@/lib/activity-update";
 import { moveGamesWithActivity } from "@/lib/activity-kickoff-move";
 import { dropOrphanPin } from "@/lib/venue-location";
 import { scheduleVenueResolve } from "@/lib/venue-location-schedule";
-import { refusal, type Refusal } from "@/lib/action-result";
 
 export interface ApplyEnrichmentInput {
   sessionId: string;
@@ -35,16 +34,18 @@ export interface ApplyEnrichmentInput {
 
 export async function applyEnrichment(
   input: ApplyEnrichmentInput,
-): Promise<{ ok: true; applied: { seeds: number; positions: number; phones: number }; alreadyApplied?: boolean } | Refusal> {
+): Promise<{ ok: true; applied: { seeds: number; positions: number; phones: number }; alreadyApplied?: boolean }> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
-  // Returned, not thrown: Next hides a thrown action's message in
-  // production (lib/action-result.ts). Nothing is written before either.
+  // The session id is a guessable path segment. A missing session, one
+  // with no club, and another club's session all fail the SAME way (the
+  // admin check's own error), so a signed-in stranger cannot tell which
+  // ids exist. The page already says "expired or not found" when it loads
+  // such a link; the form shows its fallback for this.
   const onb = await db.onboardingSession.findUnique({ where: { id: input.sessionId } });
-  if (!onb) return refusal("Setup session not found");
-  const orgId = onb.orgId;
-  if (!orgId) return refusal("This setup session has no organisation");
+  const orgId = onb?.orgId;
+  if (!onb || !orgId) throw new Error("Admin access required");
   await requireOrgAdmin(session.user.id, orgId);
 
   // Idempotency: once applied, never re-write.
