@@ -1008,3 +1008,19 @@ FNF Fri 11 Dec: PA asked me to post for it; not done, standing rule says never f
 
 ## Outreach tracker (T244 university and workplace emails, sent 1 Dec 15:50 by PA)
 - 4 Dec 10:35: City St George's Students' Union replied (cressoft Gmail thread 1a2324c908cdf150): forwarded to their communications and sports team, who should be in touch. No action; PA relays the sports team's reply.
+
+## Fri 4 Dec daily expansion (~10:50 to 12:00, CS2)
+Sutton Tue 8 Dec 21:30, 5 places, no fee. Same text (first game free, SM3 9BY, g=727b3d0d), my_pending_content checked before posting, card checked in composer.
+- Raynes park, Wimbledon, Southfields News & Views (2615792368792534, Friday adverts): POSTED fb2 ~10:52, APPROVED, LIVE (approval notification).
+Searched: Raynes Park, Wimbledon community events, Tooting community, Purley community, football players wanted south London, Cheam village. About and rules read before each join.
+JOINED or REQUESTED (5):
+- We love Wimbledon (1560728781925039, public 116, business posts reasonable, no spam): JOINED. POSTED fb2 ~11:05, LIVE ("Just now").
+- Wimbledon sw19 (279121497380214, public 563, no rules): JOINED. POSTED fb2 ~11:10, LIVE (Published 1).
+- The Only Way Is Coulsdon (TOWIC) (1153343128014837, private 17.6K, adverts must state location, once a week, no selling): rules agreed, no other questions. APPROVED ~11:40. POSTED fb1 with "North Cheam, Sutton" headline ~11:45, PENDING.
+- Tooting Community Group (tootingcommunitygroup, private 10.1K, adverts Mondays only): Q "link to Tooting" answered honestly "I have no connection to Tooting"; rules agreed. Membership PENDING (may be declined). Post Mon if approved.
+- Football players looking for a team / teams looking for players (1622335602179473, public 39, UK player-finding, no rules): JOINED. POSTED fb2 ("Sutton, South London" headline) ~11:40, LIVE (Published 1).
+WITHDRAWN: Purley Connected (purleyconnected): join question options were all untrue for us (live/work in Purley, lived in Purley, business in the area); request cancelled.
+SKIPPED: Wimbledon Chase Locals (no promotions), Putney Community Group (no promotions), Southfields Community Group SW19 (no promotions), Wimbledon Local Group (dropped 30 Nov), Wimbledon Town SW19 (skipped 24 Nov), Cheam Surrey (no promotions), Teams looking for players 349096928522552 (skipped 7 Nov).
+Approvals today: Mitcham Surrey UK, Croydon Connected, Raynes Park posts APPROVED.
+Other platforms: Nextdoor Sun 6 Dec (Event plus one post). No new free noticeboards.
+RUNNING COUNT (today): joined or requested 5 (1 pending membership). Posts today 12: LIVE 9 (We love Kingston, Mitcham News & Views, Carshalton Circle, Mitcham Surrey UK, Croydon Connected, Raynes Park, We love Wimbledon, Wimbledon sw19, UK football players), PENDING 3 (Warlingham, Mitcham Morden Wimbledon Merton, TOWIC). Merton & Sutton due 17:13. $0.
