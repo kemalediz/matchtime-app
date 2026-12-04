@@ -1477,17 +1477,20 @@ async function computeForMatch(
    */
   const heldMonth = monthly?.held === true;
   /**
-   * The month's list is not on this match: the month is still in SIGN-UP
-   * (a month started late, even on match day: sign-up then runs two hours,
-   * `signupEndsAt`) or HELD for its organiser (`held` comes with `signup`).
-   * The squad on the match is only whoever said IN, so the chases that
-   * count it and ask for more ("Still 14 short") say nothing, to the group
-   * or to the organisers (review of 097ae71a, 4 Dec 2026). The month's own
-   * sign-up list is its post. Once sign-up ends the regulars are seeded in
-   * the same poll and a chase whose window is still open goes out with
-   * their count; a lifted hold is a started month, so its chases are back.
+   * The month's regulars are not on this match: the month is still in
+   * SIGN-UP (a month started late, even on match day: sign-up then runs two
+   * hours, `signupEndsAt`), HELD for its organiser (`held` comes with
+   * `signup`), or RUNNING but not seeded onto this game (the seed failed or
+   * was skipped: the sweep threw in the poll after sign-up ended, or a
+   * stale earlier game of the fixture made the seeder pass this one). The
+   * squad on the match is only whoever said IN, so the chases that count it
+   * and ask for more ("Still 14 short") say nothing, to the group or to the
+   * organisers (review of 097ae71a, 4 Dec 2026), and the day-before nudges
+   * wait (`regularsNotOnYet`). Once the regulars are seeded a chase whose
+   * window is still open goes out with their count; a lifted hold is a
+   * started month, so its chases are back.
    */
-  const monthListNotOnMatch = monthly?.signup === true;
+  const monthRegularsNotOn = monthly !== null && (monthly.signup === true || !monthly.seeded);
   // THE GROUP'S LANGUAGE (`Organisation.language`), once per match. Read
   // defensively: the unit-test fixtures build `activity.org` by hand and
   // some omit it; Prisma always selects it. Unknown or missing is English,
@@ -3039,8 +3042,7 @@ async function computeForMatch(
     // "Match in trouble: only 0 confirmed" went to the owner on the Sunday
     // of a club that plays from the month's list. Held until the regulars
     // are on it; from then the count is theirs and the nudge is true.
-    const regularsNotOnYet =
-      noMonthYet || (monthly !== null && (monthly.signup === true || !monthly.seeded));
+    const regularsNotOnYet = noMonthYet || monthRegularsNotOn;
     const isDayBefore = hoursUntilMatch >= 12 && hoursUntilMatch <= 36 && !regularsNotOnYet;
 
     // 10:00 — switch-to-smaller-format nudge
@@ -3183,8 +3185,8 @@ async function computeForMatch(
         inLive &&
         isMatchDay &&
         inMorningWindow &&
-        // Sign-up or held: the month's list is not on the match yet.
-        !monthListNotOnMatch &&
+        // Sign-up, held, or not seeded: the regulars are not on the match.
+        !monthRegularsNotOn &&
         // 2026-10-06: the group was told "On it, DM'd N recent players"
         // for this same need in the last three hours, so a second ask
         // for the same place says nothing new. The key is NOT claimed:
@@ -3231,7 +3233,7 @@ async function computeForMatch(
         !sentKeys.has(key) &&
         placesOpen &&
         inLive &&
-        !monthListNotOnMatch &&
+        !monthRegularsNotOn &&
         hoursUntilMatch <= 4 &&
         hoursUntilMatch >= 3
       ) {
@@ -3265,7 +3267,7 @@ async function computeForMatch(
     if (
       !sentKeys.has(key) &&
       need > 0 &&
-      !monthListNotOnMatch &&
+      !monthRegularsNotOn &&
       hoursUntilMatch <= 2 &&
       hoursUntilMatch > 0.5 &&
       (m.status === "TEAMS_PUBLISHED" || m.status === "TEAMS_GENERATED" || m.status === "UPCOMING")

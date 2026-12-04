@@ -457,6 +457,10 @@ describe("a held month, a month in sign-up, a lifted hold: match day", () => {
       const out = await run({ matches: [match({ attendances: two() })], now: PRE_90M, heldKey: true });
       expect(has(out, gearKey("m-mon-9-nov"))).toBe(false);
     });
+    it("UNCHANGED, a running month not yet seeded onto the game: it goes out, the game is on", async () => {
+      const out = await run({ running: true, matches: [match({ attendances: two() })], now: PRE_90M });
+      expect(has(out, gearKey("m-mon-9-nov"))).toBe(true);
+    });
   });
 
   for (const c of chases) {
@@ -496,6 +500,40 @@ describe("a held month, a month in sign-up, a lifted hold: match day", () => {
         const m = match({ attendances: two() });
         const out = await run({ matches: [m], now: c.now });
         expect(has(out, c.key(m.id))).toBe(false);
+      });
+      // The seed failed or was skipped (the sweep threw in the poll right
+      // after sign-up ended, or a stale earlier UPCOMING game of the fixture
+      // made the seeder pass this one): the month runs, its regulars are not
+      // on the game, and the squad is only whoever said IN.
+      it("a RUNNING month not yet seeded onto the game: no group chase", async () => {
+        const m = match({ attendances: two() });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("a RUNNING month not yet seeded, organisers announce: no notice to the organisers", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two() });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(false);
+      });
+      it("REGRESSION GUARD, a running month, seeded: the chase goes out", async () => {
+        const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(true);
+      });
+      it("REGRESSION GUARD, organisers announce, a running month, seeded: the organisers' notice goes out", async () => {
+        features.listAnnouncer = "organisers";
+        adminChannel.on = true;
+        const m = match({ attendances: two(), rollingSeededAt: SEEDED });
+        const out = await run({ running: true, matches: [m], now: c.now });
+        expect(out.some((i) => i.key === `${c.key(m.id)}:u-owner`)).toBe(true);
+      });
+      it("REGRESSION GUARD, weekly: the group chase goes out", async () => {
+        features.squadMode = "weekly";
+        const m = match({ attendances: two() });
+        const out = await run({ matches: [m], now: c.now });
+        expect(has(out, c.key(m.id))).toBe(true);
       });
       it("a LIFTED hold (held record still there, the month since started and seeded): the chase is back", async () => {
         const m = match({ attendances: two(), rollingSeededAt: SEEDED });

@@ -44,9 +44,10 @@ describe("the scheduler adds it only on the organisers' short-squad notices", ()
       // inside the organisers' branch, never a players' group post.
       expect(line).toMatch(/^\s*if \(isShort\) await toOrganisers\(key, "chase", \{ partnerOffer: await partnerOffer\(\), poolBand: await poolBand\(\) \}\);$/);
       expect(lines[i - 1]).toMatch(/^\s*if \(organisers\) \{$/);
-      // A monthly club with no month yet: quiet for players. (A held month
-      // or one in sign-up never reaches this branch: `monthListNotOnMatch`
-      // keeps the chase from being due at all, to organisers or players.)
+      // A monthly club with no month yet: quiet for players. (A month held,
+      // in sign-up or not seeded onto the game never reaches this branch:
+      // `monthRegularsNotOn` keeps the chase from being due at all, to
+      // organisers or players.)
       expect(lines[i + 1]).toMatch(/^\s*\} else if \(noMonthYet\) \{$/);
     });
   });
