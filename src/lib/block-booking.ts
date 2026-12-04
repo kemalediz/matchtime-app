@@ -110,7 +110,7 @@ export function generateBlockOccurrences(spec: BlockSpec): BlockOccurrence[] {
   const { startDate, endDate, count, dayOfWeek, time, deadlineHours } = spec;
 
   if (!DATE_RE.test(startDate)) {
-    throw new UserFacingError(`Bad startDate "${startDate}", expected YYYY-MM-DD`);
+    throw new UserFacingError("Pick a valid start date.");
   }
   if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
     throw new Error(`Bad dayOfWeek ${dayOfWeek}, expected 0 (Sun) … 6 (Sat)`);
@@ -118,19 +118,19 @@ export function generateBlockOccurrences(spec: BlockSpec): BlockOccurrence[] {
   const hasEnd = endDate !== undefined;
   const hasCount = count !== undefined;
   if (hasEnd === hasCount) {
-    throw new UserFacingError("Provide exactly one of endDate or count");
+    throw new UserFacingError("Give either an end date or a number of games.");
   }
   if (hasEnd) {
     if (!DATE_RE.test(endDate!)) {
-      throw new UserFacingError(`Bad endDate "${endDate}", expected YYYY-MM-DD`);
+      throw new UserFacingError("Pick a valid end date.");
     }
     if (endDate! < startDate) {
-      throw new UserFacingError("endDate is before startDate");
+      throw new UserFacingError("The end date can't be before the start date.");
     }
   }
   if (hasCount) {
     if (!Number.isInteger(count!) || count! < 1 || count! > MAX_BLOCK_MATCHES) {
-      throw new UserFacingError(`count must be 1…${MAX_BLOCK_MATCHES}`);
+      throw new UserFacingError(`The number of games must be from 1 to ${MAX_BLOCK_MATCHES}.`);
     }
   }
 
@@ -145,7 +145,7 @@ export function generateBlockOccurrences(spec: BlockSpec): BlockOccurrence[] {
     if (hasCount && out.length >= count!) break;
     if (out.length >= MAX_BLOCK_MATCHES) {
       throw new UserFacingError(
-        `Block would exceed ${MAX_BLOCK_MATCHES} matches, narrow the date range`,
+        `That would be more than ${MAX_BLOCK_MATCHES} games. Pick a shorter date range.`,
       );
     }
     // londonDateTimeToUtc validates the "HH:mm" and is DST-safe PER DATE.

@@ -203,7 +203,7 @@ export async function createBlockBooking(input: BlockBookingInput): Promise<
     input.costPerMatch !== undefined &&
     (!Number.isFinite(input.costPerMatch) || input.costPerMatch < 0)
   ) {
-    return refusal("costPerMatch must be a non-negative number");
+    return refusal("The cost per game can't be below zero.");
   }
 
   // Existing block-less matches sitting in duplicate slots get adopted so

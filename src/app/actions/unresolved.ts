@@ -177,7 +177,7 @@ export async function assignUnresolvedToPlayer(args: {
         "Ask the player to send another message, or add them from the Players page.",
     );
   }
-  if (key.length < 2) return refusal("Pushname too short to alias");
+  if (key.length < 2) return refusal("That WhatsApp name is too short to link.");
 
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId: args.userId, orgId: args.orgId } },

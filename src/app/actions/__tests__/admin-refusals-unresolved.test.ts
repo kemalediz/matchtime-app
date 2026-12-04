@@ -63,7 +63,7 @@ describe("assignUnresolvedToPlayer", () => {
   });
 
   it("a name too short to link is a refusal", async () => {
-    await expect(assignUnresolvedToPlayer({ ...ARGS, pushname: "P" })).resolves.toEqual({ ok: false, error: "Pushname too short to alias" });
+    await expect(assignUnresolvedToPlayer({ ...ARGS, pushname: "P" })).resolves.toEqual({ ok: false, error: "That WhatsApp name is too short to link." });
     expect(m.aliasCreate).not.toHaveBeenCalled();
   });
 

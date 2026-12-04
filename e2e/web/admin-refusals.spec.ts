@@ -48,8 +48,15 @@ test("Generate match twice: the second click says the game already exists, and m
   const afterFirst = await games();
   expect(afterFirst - before).toBeLessThanOrEqual(1);
 
+  // The second click must show its OWN "already exists" toast: if the first
+  // click was refused too (its game already on that day), a leftover toast
+  // must not stand in for this one. Wait for the first toast to go (they
+  // close on their own after a few seconds), then click.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 20_000 });
   await generate.click();
-  await expect(toast(page, "Match already exists for this date")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Match already exists for this date" })).toHaveCount(1, {
+    timeout: 15_000,
+  });
   await expect(genericToasts(page)).toHaveCount(0);
   expect(await games()).toBe(afterFirst);
 });

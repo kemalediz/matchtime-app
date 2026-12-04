@@ -75,8 +75,9 @@ describe("previewBlockBooking / createBlockBooking", () => {
 
   it("an end date before the start is a refusal, and nothing is written", async () => {
     const input = { activityId: "act-1", startDate: "2027-01-05", endDate: "2027-01-01" };
-    await expect(previewBlockBooking(input)).resolves.toEqual({ ok: false, error: "endDate is before startDate" });
-    await expect(createBlockBooking(input)).resolves.toEqual({ ok: false, error: "endDate is before startDate" });
+    const error = "The end date can't be before the start date.";
+    await expect(previewBlockBooking(input)).resolves.toEqual({ ok: false, error });
+    await expect(createBlockBooking(input)).resolves.toEqual({ ok: false, error });
     expect(m.transaction).not.toHaveBeenCalled();
   });
 
@@ -90,7 +91,7 @@ describe("previewBlockBooking / createBlockBooking", () => {
   it("a cost below zero is a refusal, and nothing is written", async () => {
     await expect(createBlockBooking({ ...BLOCK, costPerMatch: -5 })).resolves.toEqual({
       ok: false,
-      error: "costPerMatch must be a non-negative number",
+      error: "The cost per game can't be below zero.",
     });
     expect(m.transaction).not.toHaveBeenCalled();
   });
