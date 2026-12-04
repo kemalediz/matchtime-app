@@ -1046,17 +1046,19 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     expect(store.tables.teamAssignment).toEqual(before);
   });
 
-  // Kemal, 4 Dec 2026 (T452): "Why do I have to repeat myself to get it
-  // final". An organiser's tagged whole sheet, in a club whose organisers
-  // announce the teams, is final at once, as their untagged one is; the
-  // tagged message gets one short reply. Nothing goes to the players' group.
-  describe("set by an organiser, tagged, organisers announcing: final at once", () => {
-    it("over MatchTime's proposed teams: the sheet is the teams, TEAMS_PUBLISHED, approved by the sender, no YES waiting, one short reply", async () => {
+  // Kemal, 4 Dec 2026 (T452, changed 11:44): "the teams can change until
+  // the last moment, we just need to preserve its final state". An
+  // organiser's tagged whole sheet, in a club whose organisers announce the
+  // teams, simply replaces the teams in force, as their untagged one does;
+  // no YES, and nothing said about final. The tagged message gets one short
+  // reply. Nothing goes to the players' group.
+  describe("set by an organiser, tagged, organisers announcing: the latest sheet is the teams", () => {
+    it("over MatchTime's proposed teams: the sheet is the teams in force, no YES waiting, 'Teams updated.'", async () => {
       seedSheet();
       await cmd("teams");
       expect(proposal()).toMatchObject({ state: "proposed" });
       const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] });
-      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Teams updated." });
       expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
       expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
       expect(proposal()).toMatchObject({ state: "approved", approvedAt: NOON, approvedByUserId: "u-admin" });
@@ -1065,26 +1067,26 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       expect(await yes()).toBeNull();
     });
 
-    it("no teams yet: the sheet is written and final", async () => {
+    it("no teams yet: the sheet is written and in force", async () => {
       const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] });
-      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Teams updated." });
       expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
       expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
       expect(groupJobs()).toEqual([]);
     });
 
-    it("exactly the teams as they stand: still made final, nothing rewritten", async () => {
+    it("exactly the teams as they stand: said so, nothing rewritten, still in force", async () => {
       seedSheet();
       await cmd("teams");
       const before = store.tables.teamAssignment.map((r) => ({ ...r }));
       const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
-      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Those are the teams as they stand." });
       expect(store.tables.teamAssignment).toEqual(before);
       expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
       expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
     });
 
-    it("a name problem still refuses, nothing written, nothing made final", async () => {
+    it("a name problem still refuses, nothing written", async () => {
       seedSheet();
       const before = store.tables.teamAssignment.map((r) => ({ ...r }));
       const r = await run({ kind: "set", red: ["Ali", "Zed"], yellow: ["Tom", "Shehryar"] });
@@ -1096,7 +1098,27 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
 
     it("in Turkish", async () => {
       const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
-      expect(r).toEqual({ outcome: "teams-final", replyText: "Takımlar kesinleşti." });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Takımlar güncellendi." });
+    });
+
+    it("two sheets in a row, the second over teams already in force: the second wins, each time 'Teams updated.'", async () => {
+      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] })).replyText).toBe("Teams updated.");
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Teams updated." });
+      expect([teamOf("u-ali"), teamOf("u-bilal"), teamOf("u-tom"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
+      expect(proposal()).toMatchObject({ state: "approved" });
+      expect(groupJobs()).toEqual([]);
+    });
+
+    it("a sheet after a YES made MatchTime's teams final: still replaces them", async () => {
+      seedSheet();
+      await cmd("teams");
+      await yes();
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-updated", replyText: "Teams updated." });
+      expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
     });
 
     // The untagged path's window (POSTED_TEAMS_WINDOW_MS, review of #638):
@@ -1105,7 +1127,7 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     const setAt = (now: Date, lang = "en") =>
       handleTeamCommand({ addressed: true, orgId: ORG, lang, command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-w", now, deps: quiet });
 
-    it("the game just played, next week's game more than 48 hours out: a proposal needing YES, not final", async () => {
+    it("the game just played, next week's game more than 48 hours out: a proposal needing YES, not put in force", async () => {
       const tuesdayNight = new Date(KICKOFF.getTime() - 70 * 60 * 60 * 1000);
       store.tables.match.push({ id: "m-last", activityId: "act", date: new Date(tuesdayNight.getTime() - 2 * 60 * 60 * 1000), status: "COMPLETED", teamLabels: [], maxPlayers: 4 });
       const r = await setAt(tuesdayNight);
@@ -1115,9 +1137,9 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       expect(proposal()).toMatchObject({ state: "proposed" });
     });
 
-    it("the game within 48 hours: final", async () => {
+    it("the game within 48 hours: in force", async () => {
       const r = await setAt(new Date(KICKOFF.getTime() - 47 * 60 * 60 * 1000));
-      expect(r.outcome).toBe("teams-final");
+      expect(r.outcome).toBe("teams-updated");
       expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
     });
 
@@ -1183,7 +1205,7 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       ]);
       const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar"] });
       expect(r.replyText).not.toBe("I can't find Umar in the squad.");
-      expect(r.outcome).toBe("teams-final");
+      expect(r.outcome).toBe("teams-updated");
       expect(teamOf("u-noor")).toBe("YELLOW");
       expect(teamOf("u-umar")).toBeUndefined();
     });
@@ -1214,7 +1236,7 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
         ["u-noor", "Umar Noor", true],
         ["u-umar", "Umar", false],
       ]);
-      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-final");
+      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-updated");
       expect(teamOf("u-noor")).toBe("YELLOW");
     });
   });
@@ -1259,6 +1281,15 @@ describe("the organisers' own teams, posted untagged in HQ (FNF 2026-11-27)", ()
     nothingSaid();
     // Nothing waits for a YES any more.
     expect(await yes()).toBeNull();
+  });
+
+  it("two posted sheets in a row: the second replaces the first, nothing said", async () => {
+    expect((await post(["Ali", "Tom"], ["Bilal", "Shehryar"])).applied).toBe(true);
+    expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+    const r = await post(["Ali", "Bilal"], ["Tom", "Shehryar"], quiet, NOON, "wa-posted-2");
+    expect(r).toEqual({ outcome: "teams-posted", applied: true });
+    expect([teamOf("u-ali"), teamOf("u-bilal"), teamOf("u-tom"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
+    nothingSaid();
   });
 
   it("with no teams yet: set and final, and no 'Teams ready' proposal or reminder follows", async () => {

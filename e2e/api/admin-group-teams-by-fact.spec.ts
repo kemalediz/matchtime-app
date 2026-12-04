@@ -14,7 +14,8 @@
  *      those teams back as a proposal needing YES (found by the post's
  *      WhatsApp id, stamped on the Pi's ack), and approves nothing; a YES
  *      then approves exactly that sheet. A pasted sheet, tagged by an
- *      organiser where the organisers announce, is final at once (T452).
+ *      organiser where the organisers announce, replaces the teams in
+ *      force, and a later one replaces it again (T452), no YES.
  *
  * The fixture club plays TODAY at 22:00 London, 2-a-side: Alex Admin
  * (OWNER), Colin Collector, Pat Player, Tom Third confirmed.
@@ -177,14 +178,25 @@ test("'These are the final teams' replying to an EARLIER sheet: those teams back
   expect(await sheet(db)).toEqual(earlier);
 });
 
-// Kemal, 4 Dec 2026 (T452): the organisers announce here, so an
-// organiser's tagged whole sheet is final at once, no second YES.
-test("a pasted sheet, tagged by the owner: set as the teams and final at once", async ({ request, db }) => {
-  const out = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Tom\nBibs\n1. Colin\n2. Pat", { botMentioned: true });
-  expect(out).toMatchObject({ outcome: "teams-final", replyText: "Teams are final." });
+// Kemal, 4 Dec 2026 (T452, 11:44): the organisers announce here, so an
+// organiser's tagged whole sheet replaces the teams in force, no YES and
+// no word about final; a later sheet replaces it again.
+test("pasted sheets, tagged by the owner: each replaces the teams, the latest wins", async ({ request, db }) => {
+  const first = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Tom\nBibs\n1. Colin\n2. Pat", { botMentioned: true });
+  expect(first.outcome).toBe("teams-updated");
+  // The teams the earlier test left may already be these.
+  expect(["Teams updated.", "Those are the teams as they stand."]).toContain(first.replyText);
   expect(await teamOf(db, U.admin)).toBe("RED");
   expect(await teamOf(db, U.third)).toBe("RED");
   expect(await teamOf(db, U.collector)).toBe("YELLOW");
+  expect(await teamOf(db, U.player)).toBe("YELLOW");
+  expect(await status(db)).toBe("TEAMS_PUBLISHED");
+
+  const second = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Colin\nBibs\n1. Tom\n2. Pat", { botMentioned: true });
+  expect(second).toMatchObject({ outcome: "teams-updated", replyText: "Teams updated." });
+  expect(await teamOf(db, U.admin)).toBe("RED");
+  expect(await teamOf(db, U.collector)).toBe("RED");
+  expect(await teamOf(db, U.third)).toBe("YELLOW");
   expect(await teamOf(db, U.player)).toBe("YELLOW");
   expect(await status(db)).toBe("TEAMS_PUBLISHED");
 });
