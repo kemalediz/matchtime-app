@@ -18,6 +18,7 @@ import { dayTimeLabel, timeLabel, weekdayTimeLabel } from "./i18n/dates";
 import { canTakeFreePlace, normaliseBenchPickMode, ORGANISER_PICK_BENCH_NOTE } from "./squad-capacity";
 import { loadReclaimUserIds } from "./squad-reclaim";
 import { lockTeamSlots, type SlotFillTx } from "./team-slot-fill";
+import { UserFacingError } from "./action-result";
 
 /**
  * The per-match squad lock the bench fill and the team-slot writers take
@@ -197,7 +198,9 @@ export async function registerAttendance(
         select: { id: true, date: true },
       });
       if (inFlight) {
-        throw new Error(
+        // A UserFacingError: the web "I'm in" action returns it to the
+        // page instead of throwing it (lib/action-result.ts).
+        throw new UserFacingError(
           `Previous match (${inFlight.date.toISOString().slice(0, 10)}) hasn't been completed yet, so you can't register for the next one yet.`,
         );
       }
@@ -592,7 +595,9 @@ export async function cancelAttendance(
     where: { matchId_userId: { matchId, userId } },
   });
 
-  if (!attendance) throw new Error("Not attending this match");
+  // UserFacingErrors: the web "Drop out" action returns them to the page
+  // instead of throwing them (lib/action-result.ts).
+  if (!attendance) throw new UserFacingError("Not attending this match");
 
   // ── Rolling squad: an OUT after the drop-out deadline (plan 1.6) ────
   // Still recorded (a squad that lists someone who has told us they are
@@ -624,7 +629,7 @@ export async function cancelAttendance(
       where: { id: fresh.id, status: fresh.status },
       data: { status: "DROPPED", benchByChoice: false },
     });
-    if (count === 0) throw new Error("The squad changed while this drop was being written; nothing was changed");
+    if (count === 0) throw new UserFacingError("The squad changed while this drop was being written; nothing was changed");
     await recordAttendanceEvent(
       tx,
       {

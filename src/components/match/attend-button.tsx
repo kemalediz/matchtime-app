@@ -5,6 +5,7 @@ import { Check, X, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { attendMatch, dropFromMatch } from "@/app/actions/attendance";
 import { t } from "@/lib/i18n/t";
+import { callAction } from "@/lib/action-result";
 
 type Status = "CONFIRMED" | "BENCH" | "DROPPED" | null;
 
@@ -32,30 +33,26 @@ export function AttendButton({
 
   const isAttending = currentStatus === "CONFIRMED" || currentStatus === "BENCH";
 
+  // A refusal (not in the group, an earlier game still open) comes back as
+  // `{ ok: false, error }` and is toasted as written; a thrown error shows
+  // the fallback, because Next hides its message in production
+  // (lib/action-result.ts).
   async function handleAttend() {
     setLoading(true);
-    try {
-      // The toast says what the write did: "You're in" only for CONFIRMED.
-      const res = await attendMatch(matchId);
-      toast.success(t(lang).web_attend_toast(res));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to sign up");
-    } finally {
-      setLoading(false);
-    }
+    const r = await callAction(() => attendMatch(matchId), "Failed to sign up");
+    // The toast says what the write did: "You're in" only for CONFIRMED.
+    if (r.ok) toast.success(t(lang).web_attend_toast(r.value));
+    else toast.error(r.message);
+    setLoading(false);
   }
 
   async function handleDrop() {
     setLoading(true);
     setConfirmOpen(false);
-    try {
-      await dropFromMatch(matchId);
-      toast.success("You've dropped out. We'll miss you!");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to drop out");
-    } finally {
-      setLoading(false);
-    }
+    const r = await callAction(() => dropFromMatch(matchId), "Failed to drop out");
+    if (r.ok) toast.success("You've dropped out. We'll miss you!");
+    else toast.error(r.message);
+    setLoading(false);
   }
 
   if (isPastDeadline) {

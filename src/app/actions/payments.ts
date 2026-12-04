@@ -28,6 +28,7 @@ import { markDirectPaymentPending, resolvePayContext } from "@/lib/direct-paymen
 import { unwaiveMatchFee, waiveMatchFee } from "@/lib/fee-waiver";
 import { formatLondon } from "@/lib/london-time";
 import { announcePaymentsLiveIfJustLive, readPaymentLiveState } from "@/lib/payments-live-announce";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 // ── Connect onboarding (money collector links their bank) ────────────
 
@@ -177,31 +178,31 @@ export async function resetCollectorConnect(orgId: string): Promise<{ ok: true }
 
 // ── Player pays ──────────────────────────────────────────────────────
 
-/** The pay guards, as a throw: the pay page shows the message as a
- *  toast. The guards themselves live in lib/direct-payment.ts, shared
- *  with settle-directly and the "Paid" DM. */
-async function loadPayContext(userId: string, matchId: string) {
-  const ctx = await resolvePayContext(userId, matchId);
-  if (!ctx.ok) throw new Error(ctx.reason);
-  return ctx;
-}
-
 /** Card / Pay by Bank → create a Checkout session on the connected
- *  account and return its URL for the client to redirect to. */
+ *  account and return its URL for the client to redirect to.
+ *
+ *  A refusal the player can meet (the shared pay guards in
+ *  lib/direct-payment.ts, a switched-off method, a bank not yet
+ *  connected) is RETURNED and the pay page toasts it: Next hides the
+ *  message of a thrown server action error in a production build
+ *  (lib/action-result.ts). Not being signed in, or Stripe itself
+ *  failing, is still thrown; the page shows its own fallback. */
 export async function payByMethod(
   matchId: string,
   method: "card" | "pay_by_bank",
   quantity = 1,
-): Promise<{ url: string }> {
+): Promise<{ ok: true; url: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const userId = session.user.id;
-  const { match, org, base } = await loadPayContext(userId, matchId);
+  const ctx = await resolvePayContext(userId, matchId);
+  if (!ctx.ok) return refusal(ctx.reason);
+  const { match, org, base } = ctx;
 
-  if (method === "card" && !org.payMethodCard) throw new Error("Card payments are off");
-  if (method === "pay_by_bank" && !org.payMethodPayByBank) throw new Error("Pay by Bank is off");
+  if (method === "card" && !org.payMethodCard) return refusal("Card payments are off");
+  if (method === "pay_by_bank" && !org.payMethodPayByBank) return refusal("Pay by Bank is off");
   if (!org.stripeConnectAccountId || !org.stripeChargesEnabled) {
-    throw new Error("The organiser hasn't finished connecting their bank yet");
+    return refusal("The organiser hasn't finished connecting their bank yet");
   }
 
   const qty = Math.max(1, Math.min(10, Math.floor(quantity)));
@@ -232,18 +233,19 @@ export async function payByMethod(
     // they tapped direct first and then changed their mind.
     data: { paymentMethod: method, paymentAmount: total, paymentQuantity: qty, directPendingAt: null },
   });
-  return { url };
+  return { ok: true, url };
 }
 
 /** "Pay the collector directly" → flag pending + DM the collector to
  *  confirm. The whole behaviour is `markDirectPaymentPending`, shared with
  *  a player who DMs MatchTime "Paid" (lib/payment-claim.ts). Never sets
- *  paidAt: only `confirmDirectPayment` below does, for a direct payment. */
-export async function payDirect(matchId: string, quantity = 1): Promise<{ ok: true }> {
+ *  paidAt: only `confirmDirectPayment` below does, for a direct payment.
+ *  Its refusals are returned, as `payByMethod`'s are. */
+export async function payDirect(matchId: string, quantity = 1): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const r = await markDirectPaymentPending({ userId: session.user.id, matchId, quantity, via: "pay-page" });
-  if (!r.ok) throw new Error(r.reason);
+  if (!r.ok) return refusal(r.reason);
   return { ok: true };
 }
 

@@ -8,6 +8,7 @@ import { Send, Trophy, Star } from "lucide-react";
 import { toast } from "sonner";
 import { submitRatings, submitMoMVote } from "@/app/actions/ratings";
 import { t } from "@/lib/i18n/t";
+import { callAction } from "@/lib/action-result";
 
 interface Player {
   id: string;
@@ -75,32 +76,49 @@ export default function RatePlayersPage() {
 
   async function handleSubmit() {
     setSubmitting(true);
-    try {
-      const res = await submitRatings(matchId, {
-        ratings: Object.entries(ratings).map(([playerId, score]) => ({ playerId, score })),
-      });
-      if (momVote && momPick) await submitMoMVote(matchId, { playerId: momPick });
-      // If a few players in this (possibly stale) tab had been
-      // merged-away/removed since the page loaded, the server skips
-      // them instead of failing the whole submission — still a success
-      // for everyone that saved.
-      if (res && res.skipped > 0) {
-        toast.success(
-          `Ratings submitted for ${res.saved} player${res.saved === 1 ? "" : "s"}. ` +
-            `${res.skipped} player${res.skipped === 1 ? " was" : "s were"} removed since you opened this page. Refresh to rate ${res.skipped === 1 ? "them" : "the rest"}.`,
-        );
-      } else {
-        toast.success("Ratings submitted! Thanks for voting.");
-      }
-      // Land them straight on their own season stats — they're signed
-      // in via the magic link and just engaged with ratings, so it's
-      // the perfect payoff moment (Kemal 2026-06-01).
-      router.push("/profile/stats");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to submit");
-    } finally {
+    // A refusal (window closed, not in the squad) comes back as
+    // `{ ok: false, error }` and is toasted as written; a thrown error
+    // shows the fallback, because Next hides its message in production
+    // (lib/action-result.ts).
+    const rated = await callAction(
+      () =>
+        submitRatings(matchId, {
+          ratings: Object.entries(ratings).map(([playerId, score]) => ({ playerId, score })),
+        }),
+      "Failed to submit",
+    );
+    if (!rated.ok) {
+      toast.error(rated.message);
       setSubmitting(false);
+      return;
     }
+    if (momVote && momPick) {
+      const pick = momPick;
+      const voted = await callAction(() => submitMoMVote(matchId, { playerId: pick }), "Failed to submit");
+      if (!voted.ok) {
+        toast.error(voted.message);
+        setSubmitting(false);
+        return;
+      }
+    }
+    const res = rated.value;
+    // If a few players in this (possibly stale) tab had been
+    // merged-away/removed since the page loaded, the server skips
+    // them instead of failing the whole submission — still a success
+    // for everyone that saved.
+    if (res.skipped > 0) {
+      toast.success(
+        `Ratings submitted for ${res.saved} player${res.saved === 1 ? "" : "s"}. ` +
+          `${res.skipped} player${res.skipped === 1 ? " was" : "s were"} removed since you opened this page. Refresh to rate ${res.skipped === 1 ? "them" : "the rest"}.`,
+      );
+    } else {
+      toast.success("Ratings submitted! Thanks for voting.");
+    }
+    setSubmitting(false);
+    // Land them straight on their own season stats — they're signed
+    // in via the magic link and just engaged with ratings, so it's
+    // the perfect payoff moment (Kemal 2026-06-01).
+    router.push("/profile/stats");
   }
 
   if (loading) {
