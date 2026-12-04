@@ -102,7 +102,7 @@ describe("the web onboarding wizard", () => {
         players: [{ name: "Yeni" }],
         activity: { ...ACTIVITY, sportKey, matchDurationMins: 60 },
       }),
-    ).rejects.toThrow("Pick a sport");
+    ).resolves.toEqual({ ok: false, error: "Pick a sport" });
     expect(m.transaction).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,7 @@ import { revalidatePath } from "next/cache";
 import { scheduleVenueResolveForOrg } from "@/lib/venue-location-schedule";
 import { VENUE_MIN_LENGTH, VENUE_TOO_SHORT } from "@/lib/activity-update";
 import { newClubQuietHoursFields } from "@/lib/message-hours";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 /**
  * Server-side counterpart for the onboarding wizard (/onboarding).
@@ -52,15 +53,17 @@ export interface ParsedChatSummary {
  * admin might scrap and re-upload. Expensive LLM analysis happens in a
  * separate action once the admin confirms the player list.
  */
-export async function parseChatUpload(fileText: string): Promise<ParsedChatSummary> {
+export async function parseChatUpload(fileText: string): Promise<ParsedChatSummary | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
   // Cap at ~5MB of text to protect the server; typical 2-year chat for a
   // 14-person group is <2MB.
   const MAX = 5 * 1024 * 1024;
+  // Returned, not thrown: Next hides a thrown action's message in
+  // production (lib/action-result.ts).
   if (fileText.length > MAX) {
-    throw new Error(`Chat export too large (${Math.round(fileText.length / 1024 / 1024)}MB). Max 5MB.`);
+    return refusal(`Chat export too large (${Math.round(fileText.length / 1024 / 1024)}MB). Max 5MB.`);
   }
 
   const parsed = parseWhatsAppChat(fileText, { recentMessageLimit: 1 });
@@ -175,39 +178,42 @@ export interface WizardResult {
  * behind. On conflicting slug the admin gets a clear error and can pick
  * a new name.
  */
-export async function createOrgFromWizard(data: WizardSubmission): Promise<WizardResult> {
+export async function createOrgFromWizard(data: WizardSubmission): Promise<WizardResult | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
+  // Every refusal below is returned, not thrown (Next hides a thrown
+  // action's message in production, lib/action-result.ts), and all of
+  // them come before the transaction.
   // Self-join (slice 4): with the flag on, a club is created only
   // through the setup form, as a draft. This wizard would make an
   // approved club around the one-club and daily caps.
-  if (await selfJoinEnabledForRequest()) throw new Error("Please use the club setup form.");
+  if (await selfJoinEnabledForRequest()) return refusal("Please use the club setup form.");
   const userId = session.user.id;
 
   // Validate inputs cheaply up-front.
   if (!data.orgName || data.orgName.trim().length < 2) {
-    throw new Error("Organisation name is required");
+    return refusal("Organisation name is required");
   }
   // Only a live sport (`LIVE_SPORTS`): the picker shows no other, and the
   // server refuses one sent anyway.
   const preset = isLivePreset(data.activity.sportKey) ? findPreset(data.activity.sportKey) : undefined;
-  if (!preset) throw new Error("Pick a sport");
+  if (!preset) return refusal("Pick a sport");
   if (data.players.length === 0) {
-    throw new Error("Add at least one player");
+    return refusal("Add at least one player");
   }
   if (!/^\d{2}:\d{2}$/.test(data.activity.time)) {
-    throw new Error("Time must be HH:MM");
+    return refusal("Time must be HH:MM");
   }
 
   const slug = slugify(data.orgName);
   // One minimum for a venue everywhere (activity-update.ts). Left empty it
   // is "TBD", as before; one character is refused, as the edit refuses it.
   const typedVenue = data.activity.venue.trim();
-  if (typedVenue.length > 0 && typedVenue.length < VENUE_MIN_LENGTH) throw new Error(VENUE_TOO_SHORT);
+  if (typedVenue.length > 0 && typedVenue.length < VENUE_MIN_LENGTH) return refusal(VENUE_TOO_SHORT);
 
   const conflict = await db.organisation.findUnique({ where: { slug } });
   if (conflict) {
-    throw new Error(`"${slug}" is already taken. Pick a different organisation name.`);
+    return refusal(`"${slug}" is already taken. Pick a different organisation name.`);
   }
 
   // Pre-resolve phone numbers to existing users so we don't create dupes.

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { UserPlus, X } from "lucide-react";
-import { addPlayerToMatch } from "@/app/actions/players";
+import { addPlayerToMatch, type AddToMatchResult } from "@/app/actions/players";
+import { callAction } from "@/lib/action-result";
 
 interface ExistingPlayer {
   id: string;
@@ -63,32 +64,34 @@ export function AddPlayerToMatch({
       return;
     }
     setBusy(true);
-    try {
-      const input = selected
-        ? { userId: selected.id }
-        : { name: query, phone: phone || undefined };
-      const res = await addPlayerToMatch(matchId, input, bench ? "BENCH" : "CONFIRMED");
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(
-        res.benchedFull
-          ? "The squad is full, so they're on the bench. They move up if a place opens."
-          : res.ratingDmSent
-            ? "Added, rating link sent to them"
-            : res.created
-              ? "Player created & added"
-              : "Added to match",
-      );
-      reset();
-      setOpen(false);
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to add player");
-    } finally {
-      setBusy(false);
+    const input = selected
+      ? { userId: selected.id }
+      : { name: query, phone: phone || undefined };
+    // A refusal (an invalid phone, a number already on MatchTime) is
+    // toasted as written; a thrown error shows the fallback, because Next
+    // hides its message in production (lib/action-result.ts).
+    const r = await callAction<Extract<AddToMatchResult, { ok: true }>>(
+      () => addPlayerToMatch(matchId, input, bench ? "BENCH" : "CONFIRMED"),
+      "Failed to add player",
+    );
+    setBusy(false);
+    if (!r.ok) {
+      toast.error(r.message);
+      return;
     }
+    const res = r.value;
+    toast.success(
+      res.benchedFull
+        ? "The squad is full, so they're on the bench. They move up if a place opens."
+        : res.ratingDmSent
+          ? "Added, rating link sent to them"
+          : res.created
+            ? "Player created & added"
+            : "Added to match",
+    );
+    reset();
+    setOpen(false);
+    router.refresh();
   }
 
   if (!open) {

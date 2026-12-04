@@ -86,7 +86,10 @@ describe("flag ON: club creation goes through the self-join path only", () => {
   beforeEach(() => flag.mockResolvedValue(true));
 
   it("createOrganisation (the old form) refuses", async () => {
-    await expect(createOrganisation({ name: "Sunday League FC", slug: "sunday-league-fc" })).rejects.toThrow();
+    expect(await createOrganisation({ name: "Sunday League FC", slug: "sunday-league-fc" })).toEqual({
+      ok: false,
+      error: "Please use the club setup form.",
+    });
     expect(dbMock.organisation.create).not.toHaveBeenCalled();
   });
 
@@ -97,7 +100,7 @@ describe("flag ON: club creation goes through the self-join path only", () => {
         players: [{ name: "Ali" }],
         activity: { sportKey: "football-7aside", name: "", dayOfWeek: 2, time: "21:30", venue: "x", matchDurationMins: 60 },
       } as never),
-    ).rejects.toThrow();
+    ).resolves.toEqual({ ok: false, error: "Please use the club setup form." });
   });
 
   it("createSelfJoinClubAction creates the draft and makes it the current club", async () => {

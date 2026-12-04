@@ -26,6 +26,7 @@ import {
   type WizardSubmission,
 } from "@/app/actions/onboarding";
 import type { OnboardingAnalysis } from "@/lib/onboarding-analyzer";
+import { callAction } from "@/lib/action-result";
 import { findPreset } from "@/lib/sport-presets";
 import { liveSportPresets } from "@/lib/pool/sports";
 import { SeedInput } from "@/components/seed-input";
@@ -78,9 +79,17 @@ export default function OnboardingWizard() {
 
   async function handleUpload(file: File) {
     setBusy(true);
+    // Refusals (an export too large) are returned and shown as written; a
+    // thrown error shows the fallback, because Next hides its message in
+    // production (lib/action-result.ts). The same holds for every step.
     try {
       const text = await file.text();
-      const summary = await parseChatUpload(text);
+      const r = await callAction(() => parseChatUpload(text), "Parse failed");
+      if (!r.ok) {
+        toast.error(r.message);
+        return;
+      }
+      const summary = r.value;
       setParsed(summary);
       setChatText(text);
       setOrgName(summary.groupName ?? guessNameFromFilename(file.name) ?? "");
@@ -104,7 +113,9 @@ export default function OnboardingWizard() {
       }));
       setStep("players");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Parse failed");
+      // Reading the file itself failed.
+      console.error(err);
+      toast.error("Parse failed");
     } finally {
       setBusy(false);
     }
@@ -154,7 +165,9 @@ export default function OnboardingWizard() {
         );
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Analysis failed");
+      // Optional step: the wizard carries on with the manual defaults.
+      console.error(err);
+      toast.error("Analysis failed");
       setAnalysisSkipped(true);
     } finally {
       setBusy(false);
@@ -163,29 +176,33 @@ export default function OnboardingWizard() {
 
   async function handleCommit() {
     setBusy(true);
-    try {
-      const active = players.filter((p) => !p.excluded && p.name.trim());
-      const res = await createOrgFromWizard({
-        orgName,
-        paymentHolderName: paymentHolderName.trim() || undefined,
-        players: active.map((p) => ({
-          name: p.name.trim(),
-          phone: p.phone.trim() || undefined,
-          seedRating: p.seedRating ?? undefined,
-        })),
-        activity,
-      });
-      toast.success(
-        `Created ${res.slug}. ${res.playersCreated} new, ${res.playersLinkedExisting} linked.` +
-          (res.playersSkippedExisting > 0
-            ? ` ${res.playersSkippedExisting} number(s) already on MatchTime were not added; those players can join through your WhatsApp group.`
-            : ""),
-      );
-      router.push("/admin");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create");
+    const active = players.filter((p) => !p.excluded && p.name.trim());
+    const submission: WizardSubmission = {
+      orgName,
+      paymentHolderName: paymentHolderName.trim() || undefined,
+      players: active.map((p) => ({
+        name: p.name.trim(),
+        phone: p.phone.trim() || undefined,
+        seedRating: p.seedRating ?? undefined,
+      })),
+      activity,
+    };
+    // Refusals (name taken, a missing field) are returned and shown as
+    // written; a thrown error shows the fallback (lib/action-result.ts).
+    const r = await callAction(() => createOrgFromWizard(submission), "Failed to create");
+    if (!r.ok) {
+      toast.error(r.message);
       setBusy(false);
+      return;
     }
+    const res = r.value;
+    toast.success(
+      `Created ${res.slug}. ${res.playersCreated} new, ${res.playersLinkedExisting} linked.` +
+        (res.playersSkippedExisting > 0
+          ? ` ${res.playersSkippedExisting} number(s) already on MatchTime were not added; those players can join through your WhatsApp group.`
+          : ""),
+    );
+    router.push("/admin");
   }
 
   return (

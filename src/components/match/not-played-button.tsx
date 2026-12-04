@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CircleSlash, RotateCcw } from "lucide-react";
 import { cancelMatch, restorePlayedMatch } from "@/app/actions/matches";
 import { t } from "@/lib/i18n/t";
+import { callAction } from "@/lib/action-result";
 
 /**
  * "This game didn't happen" on a past match's page (2026-10-28, Kemal), for
@@ -34,16 +35,21 @@ export function NotPlayedButton({
 
   async function confirm() {
     setBusy(true);
-    try {
-      const r = mode === "mark" ? await cancelMatch(matchId) : await restorePlayedMatch(matchId);
-      if (r.message) toast.success(r.message, { duration: 10_000 });
+    // A refusal (too old, has a score, nothing to put back) is toasted as
+    // written; a thrown error shows the fallback, because Next hides its
+    // message in production (lib/action-result.ts).
+    const r = await callAction<{ message: string | null }>(
+      () => (mode === "mark" ? cancelMatch(matchId) : restorePlayedMatch(matchId)),
+      s.not_played_failed,
+    );
+    if (r.ok) {
+      if (r.value.message) toast.success(r.value.message, { duration: 10_000 });
       setConfirming(false);
       router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : s.not_played_failed);
-    } finally {
-      setBusy(false);
+    } else {
+      toast.error(r.message);
     }
+    setBusy(false);
   }
 
   if (!confirming) {

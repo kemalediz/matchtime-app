@@ -77,7 +77,13 @@ export const clubNameSchema = z.string().trim().min(CLUB_NAME_MIN).max(CLUB_NAME
 
 export const createOrgSchema = z.object({
   name: z.string().min(2, "Organisation name must be at least 2 characters"),
-  slug: z.string().min(2).max(50).regex(/^[a-z0-9-]+$/, "URL slug must be lowercase letters, numbers and hyphens only"),
+  // Plain words for every rule: /create-org shows the message as written
+  // (a name like "Çağ" makes the slug "a").
+  slug: z
+    .string()
+    .min(2, "The short name must be at least 2 characters")
+    .max(50, "The short name must be at most 50 characters")
+    .regex(/^[a-z0-9-]+$/, "URL slug must be lowercase letters, numbers and hyphens only"),
 });
 
 export const seedRatingSchema = z.object({

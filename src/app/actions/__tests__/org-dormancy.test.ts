@@ -62,7 +62,7 @@ beforeEach(() => {
 describe("markOrganisationDormant", () => {
   it("sets dormantAt for an OWNER who types the slug back", async () => {
     const { markOrganisationDormant } = await actions();
-    await markOrganisationDormant("org1", "sutton-lads");
+    expect(await markOrganisationDormant("org1", "sutton-lads")).toEqual({ ok: true });
 
     expect(orgUpdate).toHaveBeenCalledTimes(1);
     const arg = orgUpdate.mock.calls[0][0] as { where: { id: string }; data: { dormantAt: Date } };
@@ -81,14 +81,15 @@ describe("markOrganisationDormant", () => {
 
   it("refuses a mistyped slug and writes nothing", async () => {
     const { markOrganisationDormant } = await actions();
-    await expect(markOrganisationDormant("org1", "sutton-fc")).rejects.toThrow(/slug/i);
+    // Returned, not thrown: Next hides a thrown action's message in production.
+    expect(await markOrganisationDormant("org1", "sutton-fc")).toMatchObject({ ok: false, error: expect.stringMatching(/slug/i) });
     expect(orgUpdate).not.toHaveBeenCalled();
   });
 
   it("refuses a plain ADMIN — this is an OWNER/superadmin act, like deletion", async () => {
     membershipFindUnique.mockResolvedValue({ role: "ADMIN", leftAt: null });
     const { markOrganisationDormant } = await actions();
-    await expect(markOrganisationDormant("org1", "sutton-lads")).rejects.toThrow(/owner/i);
+    expect(await markOrganisationDormant("org1", "sutton-lads")).toMatchObject({ ok: false, error: expect.stringMatching(/owner/i) });
     expect(orgUpdate).not.toHaveBeenCalled();
   });
 
@@ -117,7 +118,7 @@ describe("markOrganisationDormant", () => {
   it("refuses an org that does not exist", async () => {
     orgFindUnique.mockResolvedValue(null);
     const { markOrganisationDormant } = await actions();
-    await expect(markOrganisationDormant("nope", "whatever")).rejects.toThrow(/not found/i);
+    expect(await markOrganisationDormant("nope", "whatever")).toMatchObject({ ok: false, error: expect.stringMatching(/not found/i) });
   });
 });
 
@@ -132,14 +133,14 @@ describe("reactivateOrganisation", () => {
   it("needs no typed confirmation — waking a club up is not destructive", async () => {
     orgFindUnique.mockResolvedValue(ALREADY);
     const { reactivateOrganisation } = await actions();
-    await expect(reactivateOrganisation("org1")).resolves.toBeUndefined();
+    await expect(reactivateOrganisation("org1")).resolves.toEqual({ ok: true });
   });
 
   it("still refuses a plain ADMIN", async () => {
     orgFindUnique.mockResolvedValue(ALREADY);
     membershipFindUnique.mockResolvedValue({ role: "ADMIN", leftAt: null });
     const { reactivateOrganisation } = await actions();
-    await expect(reactivateOrganisation("org1")).rejects.toThrow(/owner/i);
+    expect(await reactivateOrganisation("org1")).toMatchObject({ ok: false, error: expect.stringMatching(/owner/i) });
     expect(orgUpdate).not.toHaveBeenCalled();
   });
 

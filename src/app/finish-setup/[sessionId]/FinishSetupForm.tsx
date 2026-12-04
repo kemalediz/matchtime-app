@@ -19,6 +19,7 @@ import type {
   CapturedSchedule,
 } from "@/lib/onboarding-enrichment-reconcile";
 import { applyEnrichment } from "@/app/actions/finish-setup";
+import { callAction } from "@/lib/action-result";
 import { SeedInput } from "@/components/seed-input";
 import { SectionInfo } from "@/components/info/section-info";
 import { confidenceBadge, displayEvidence } from "@/lib/info-copy";
@@ -79,31 +80,34 @@ export function FinishSetupForm({ sessionId, roster, unresolved, schedule, posit
   async function onApply() {
     setPending(true);
     setError(null);
-    try {
-      await applyEnrichment({
-        sessionId,
-        players: rows.map((r) => ({
-          userId: r.matchedUserId,
-          name: r.name,
-          position: r.position,
-          seedRating: r.seedRating,
-        })),
-        phones: Object.entries(phones)
-          .filter(([, v]) => v.trim() !== "")
-          .map(([userId, phone]) => ({ userId, phone: phone.trim() })),
-        schedule: {
-          dayOfWeek: dayOfWeek === "" ? null : Number(dayOfWeek),
-          time: time.trim() === "" ? null : time.trim(),
-          venue: venue.trim() === "" ? null : venue.trim(),
-          playersPerSide: playersPerSide.trim() === "" ? null : Number(playersPerSide),
-        },
-      });
-      setDone(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
-    } finally {
-      setPending(false);
+    // A thrown error (including a setup link that is gone or not ours)
+    // shows the fallback, never its message: Next hides it in production
+    // (lib/action-result.ts).
+    const input = {
+      sessionId,
+      players: rows.map((row) => ({
+        userId: row.matchedUserId,
+        name: row.name,
+        position: row.position,
+        seedRating: row.seedRating,
+      })),
+      phones: Object.entries(phones)
+        .filter(([, v]) => v.trim() !== "")
+        .map(([userId, phone]) => ({ userId, phone: phone.trim() })),
+      schedule: {
+        dayOfWeek: dayOfWeek === "" ? null : Number(dayOfWeek),
+        time: time.trim() === "" ? null : time.trim(),
+        venue: venue.trim() === "" ? null : venue.trim(),
+        playersPerSide: playersPerSide.trim() === "" ? null : Number(playersPerSide),
+      },
+    };
+    const r = await callAction(() => applyEnrichment(input), "Something went wrong");
+    setPending(false);
+    if (!r.ok) {
+      setError(r.message);
+      return;
     }
+    setDone(true);
   }
 
   if (done) {

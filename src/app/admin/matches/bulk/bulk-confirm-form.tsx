@@ -11,11 +11,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, Undo2, XCircle } from "lucide-react";
 import { formatLondon } from "@/lib/london-time";
+import { callAction } from "@/lib/action-result";
 import {
   bulkCancelMatches,
   bulkRestoreMatches,
 } from "@/app/actions/block-bookings";
-import { callAction } from "@/lib/action-result";
 
 interface Row {
   id: string;
@@ -64,25 +64,26 @@ export function BulkConfirmForm({
     setSubmitting(true);
     // A refusal comes back as `{ ok: false, error }` and is toasted as
     // written; a thrown error shows the fallback, because Next hides its
-    // message in production (lib/action-result.ts).
-    let done: string | null = null;
-    let failed: string | null = null;
+    // message in production (lib/action-result.ts). An empty pick is
+    // stopped above, before any call.
     if (mode === "cancel") {
       const r = await callAction(() => bulkCancelMatches({ matchIds: ids, announce }), "Action failed");
       if (r.ok) {
-        done =
+        toast.success(
           `${r.value.cancelled} matches cancelled` +
-          (r.value.announced ? ", one announcement queued for the group." : " silently, no group message.");
-      } else failed = r.message;
+            (r.value.announced
+              ? ", one announcement queued for the group."
+              : " silently, no group message."),
+        );
+        router.refresh();
+      } else toast.error(r.message);
     } else {
       const r = await callAction(() => bulkRestoreMatches({ matchIds: ids }), "Action failed");
-      if (r.ok) done = `${r.value.restored} matches restored (no group message).`;
-      else failed = r.message;
+      if (r.ok) {
+        toast.success(`${r.value.restored} matches restored (no group message).`);
+        router.refresh();
+      } else toast.error(r.message);
     }
-    if (done) {
-      toast.success(done);
-      router.refresh();
-    } else if (failed) toast.error(failed);
     setSubmitting(false);
   }
 

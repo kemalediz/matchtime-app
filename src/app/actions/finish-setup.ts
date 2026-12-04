@@ -38,10 +38,14 @@ export async function applyEnrichment(
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
+  // The session id is a guessable path segment. A missing session, one
+  // with no club, and another club's session all fail the SAME way (the
+  // admin check's own error), so a signed-in stranger cannot tell which
+  // ids exist. The page already says "expired or not found" when it loads
+  // such a link; the form shows its fallback for this.
   const onb = await db.onboardingSession.findUnique({ where: { id: input.sessionId } });
-  if (!onb) throw new Error("Setup session not found");
-  const orgId = onb.orgId;
-  if (!orgId) throw new Error("This setup session has no organisation");
+  const orgId = onb?.orgId;
+  if (!onb || !orgId) throw new Error("Admin access required");
   await requireOrgAdmin(session.user.id, orgId);
 
   // Idempotency: once applied, never re-write.
