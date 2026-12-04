@@ -70,7 +70,9 @@ export async function callAction<T>(
   let result: T | Refusal;
   try {
     result = await run();
-  } catch {
+  } catch (err) {
+    // Keep the error (and Next's digest) in the console for support.
+    console.error(err);
     return { ok: false, message: fallback };
   }
   if (isRefusal(result)) return { ok: false, message: result.error };

@@ -7,7 +7,8 @@
  *   - quantity stepper reprices every method live
  *   - "pay directly" marks direct-pending, DMs the collector ONCE
  *     (e013b6d: repeat taps must not re-notify)
- *   - card/bank reach the Stripe boundary and surface its error here
+ *   - card/bank with no connected bank: refused before Stripe, and the
+ *     player sees the real reason, never Next's generic error
  *     (Stripe itself is external — never driven in tests)
  *   - already-paid players see the settled state
  */
@@ -56,7 +57,7 @@ test("quantity stepper reprices all methods", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Pay by Bank/ })).toContainText("£8.33");
 });
 
-test("card/bank click reaches the Stripe boundary (external — not driven)", async ({ page }) => {
+test("card/bank with no connected bank shows the real reason (Stripe not driven)", async ({ page }) => {
   await signInAs(page, U.player, `/pay/${MATCH.pay}`);
   await page.waitForURL(`**/pay/${MATCH.pay}`);
 
