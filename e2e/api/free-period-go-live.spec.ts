@@ -283,11 +283,22 @@ test("a held club's free months start when it goes LIVE: silent and unbilled whi
   const endDay = formatLondon(ends, "EEE d MMM");
 
   // Where a free period counted from the approval would have ended, and
-  // the day after its grace week: still free, nothing said. (Skipped when
-  // that day is already inside the real free period's last nine days,
-  // which it never is for a 19 day hold.)
-  for (const at of [londonAt(fromApproval, 1, "12:00"), londonAt(fromApproval, 8, "12:00")]) {
-    expect(at.getTime()).toBeLessThan(londonAt(ends, -9, "09:00").getTime());
+  // the day after its grace week: still free, nothing said. The second is
+  // skipped when that day is already inside the real free period's last
+  // nine days, where the first reminder is due. A 19 day hold does not
+  // always keep it out: three calendar months are counted from each date,
+  // so when the approval's end falls in February and the go-live's in
+  // March the two ends are only 16 or 17 days apart (run 4 Dec 2026:
+  // approved 15 Nov, ends 15 Feb and 4 Mar 2027, so "day after the grace
+  // week" was 23 Feb 12:00, three hours after the reminder at 23 Feb 09:00).
+  const firstReminder = londonAt(ends, -9, "09:00").getTime();
+  const beforeReminders = [londonAt(fromApproval, 1, "12:00"), londonAt(fromApproval, 8, "12:00")].filter(
+    (at) => at.getTime() < firstReminder,
+  );
+  // The day after the approval's end is always checked: the ends are at
+  // least HELD_DAYS - 3 days apart (asserted above).
+  expect(beforeReminders.length).toBeGreaterThanOrEqual(1);
+  for (const at of beforeReminders) {
     const report = await cron(request, at);
     const mine = report.clubs.find((c) => c.orgId === ORG);
     // Billing knows the club now, and has nothing to do for it yet.

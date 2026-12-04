@@ -344,7 +344,10 @@ test("after approval, a drop-out is told to the admin group once, with the teams
 test("a Turkish club gets Turkish", async ({ request, db }) => {
   await db.run(`UPDATE "Organisation" SET language = 'tr' WHERE id = $1`, [ORG_ID]);
   const out = await say(request, "takımlar");
-  expect(out.replyText).toContain("✅ *Kesin takımlar*");
+  // The organisers announce here, so the teams in force are the current
+  // ones, never "final" (T452, 4 Dec): tp_header_current in Turkish.
+  expect(out.replyText).toContain("📋 *Şu anki takımlar*");
+  expect(out.replyText).not.toContain("Kesin takımlar");
   expect((await say(request, "Zed'i taşı")).replyText).toBe("Zed takımlarda yok.");
   await db.run(`UPDATE "Organisation" SET language = 'en' WHERE id = $1`, [ORG_ID]);
 });

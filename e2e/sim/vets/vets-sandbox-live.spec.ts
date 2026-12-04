@@ -98,13 +98,24 @@ scenario.describe("the Vets sandbox", () => {
     // after tomorrow 13:00 always leaves this morning's window more than a
     // day ahead; plain "next Monday" is TONIGHT on a Monday, and then no
     // poll could announce it (failed Mon 16 Nov 2026).
-    const kickoff = nextMondayKickoff(new Date(london(londonDay(new Date()), "13:00").getTime() + 86_400_000));
+    //
+    // NOT its month's first Monday, and polled from three days before it,
+    // after that month's first game: a monthly club's FIRST month is held
+    // for the organiser once its list is due (from a week before the
+    // month's first game, `openDueMonthLists`), and a held month posts
+    // nothing, this announcement included (scenario A2). Run on Fri 4 Dec
+    // 2026 this picked Mon 7 Dec, polled from 4 Dec, and December was held.
+    let kickoff = nextMondayKickoff(new Date(london(londonDay(new Date()), "13:00").getTime() + 86_400_000));
+    while (Number(formatInTimeZone(kickoff, LONDON, "d")) <= 7) kickoff = nextMondayKickoff(kickoff);
     const v = await vetsClub(pool, "vets", { month: "none", kickoff });
-    // The Pi polls every 30 s; here every 30 minutes, from this morning
-    // 09:00 (the incident tick) to an hour after kickoff, claiming as the
+    // The Pi polls every 30 s; here every 30 minutes, from 09:00 London
+    // (the incident tick's hour) three days before kickoff, or this
+    // morning if that is later, to an hour after kickoff, claiming as the
     // Pi does so each post is handed out once.
     const all: Array<Instruction & { at: string }> = [];
-    const start = london(londonDay(new Date()), "09:00");
+    const start = new Date(
+      Math.max(london(londonDay(new Date()), "09:00").getTime(), london(londonDay(new Date(v.kickoff.getTime() - 3 * 86_400_000)), "09:00").getTime()),
+    );
     const end = new Date(v.kickoff.getTime() + 60 * 60_000);
     for (let t = start.getTime(); t <= end.getTime(); t += 30 * 60_000) {
       const { instructions } = await schedulerPoll(pool, v, new Date(t));
@@ -126,6 +137,38 @@ scenario.describe("the Vets sandbox", () => {
     // whoever said IN, which before the month exists is nobody by design.
     const nudges = all.filter((i) => /cancel-nudge|switch-nudge/.test(i.key ?? "") || /Match in trouble|Low numbers/.test(i.text ?? ""));
     expect(nudges, "the owner's day-before nudges").toEqual([]);
+  });
+
+  // ── A2 ─────────────────────────────────────────────────────────────
+  scenario("A2. the club's first month is HELD for the organiser: one notice to him, and nothing at all in the group for its first game", async ({ pool }) => {
+    // The first Monday of a month, polled from a week before it: the list
+    // for that month is due, but with no month before it MatchTime has no
+    // list of its own, so it holds the month and tells the organiser "I post
+    // nothing about <month>" (`tellMonthHeld`), and the day before, "I am
+    // posting nothing for it, that game included". Run on Fri 4 Dec 2026
+    // (scenario A then landed here), the match-day and pre-kickoff chases
+    // went out anyway: "Still *14 short*", "Still need 14".
+    let kickoff = nextMondayKickoff(new Date(london(londonDay(new Date()), "13:00").getTime() + 86_400_000));
+    while (Number(formatInTimeZone(kickoff, LONDON, "d")) > 7) kickoff = nextMondayKickoff(kickoff);
+    const v = await vetsClub(pool, "vets", { month: "none", kickoff });
+    const all: Array<Instruction & { at: string }> = [];
+    const start = new Date(
+      Math.max(london(londonDay(new Date()), "09:00").getTime(), london(londonDay(new Date(v.kickoff.getTime() - 7 * 86_400_000)), "09:00").getTime()),
+    );
+    const end = new Date(v.kickoff.getTime() + 60 * 60_000);
+    for (let t = start.getTime(); t <= end.getTime(); t += 30 * 60_000) {
+      const { instructions } = await schedulerPoll(pool, v, new Date(t));
+      for (const i of instructions) all.push({ ...i, at: new Date(t).toISOString() });
+    }
+    console.log(`[vets A2] ${all.length} instruction(s):\n${all.map((i) => `  ${i.at} ${i.kind} ${i.key ?? ""}: ${(i.text ?? "").slice(0, 160).replace(/\n/g, " | ")}`).join("\n")}`);
+
+    const month = formatInTimeZone(v.kickoff, LONDON, "MMMM");
+    const notice = all.filter((i) => (i.text ?? "").startsWith(`📋 The list for ${month} is due to open`));
+    expect(notice, "the held notice to the organiser").toHaveLength(1);
+    expect(notice[0].kind).toBe("dm");
+    expect(notice[0].text).toContain(`Until then I post nothing about ${month}.`);
+    // Nothing in the group: no announcement, no chase, no last-chance plea.
+    expect(all.filter((i) => i.kind === "group-message" || i.kind === "group-poll"), "group posts").toEqual([]);
   });
 
   // ── B ──────────────────────────────────────────────────────────────

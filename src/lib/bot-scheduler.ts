@@ -1145,7 +1145,7 @@ export async function computeDuePosts(
         ? { monthId: signupMonth.id, seeded: false, signup: true, members: [], paygPricePence }
         : heldMonths.some((h) => h.monthStart === londonMonthStart(m.date) && isSameRecurringFixture(h.fixture, m.activity))
           ? // Held, not started: treated as in sign-up, so nothing weekly goes out.
-            { monthId: "", seeded: false, signup: true, members: [], paygPricePence }
+            { monthId: "", seeded: false, signup: true, held: true, members: [], paygPricePence }
           : null;
     await computeForMatch(m, now, sentKeys, out, groupId, matches, features, admin, monthly, cancelledHolds, opts.poolEnv, opts.analysisPending === true);
   }
@@ -1297,6 +1297,10 @@ interface MonthlyMatchContext {
   /** The month is still in sign-up (slice 3): its list is the sign-up
    *  list, and the cold "say IN" announcement must not go out beside it. */
   signup?: boolean;
+  /** The month is HELD for its organiser and nobody has started it
+   *  (`tellMonthHeld`, month-signup.ts): the organisers were told nothing
+   *  is posted for its games until they start it. Comes with `signup`. */
+  held?: boolean;
   /** The month's regulars have been put onto this match. */
   seeded: boolean;
   members: WeekMember[];
@@ -1464,6 +1468,14 @@ async function computeForMatch(
    * Always false for a weekly club.
    */
   const noMonthYet = !monthly && features.squadMode === "monthly";
+  /**
+   * A month MatchTime HELD for its organiser, not started yet. The held
+   * notice and the day-before nudge told the organisers "I am posting
+   * nothing for it, that game included", so the chases that count the
+   * squad and ask for more stay quiet, as for `noMonthYet` (Vets sandbox,
+   * Fri 4 Dec 2026: "Still *14 short*" went out on December's first game).
+   */
+  const heldMonth = monthly?.held === true;
   // THE GROUP'S LANGUAGE (`Organisation.language`), once per match. Read
   // defensively: the unit-test fixtures build `activity.org` by hand and
   // some omit it; Prisma always selects it. Unknown or missing is English,
@@ -3171,9 +3183,9 @@ async function computeForMatch(
         // GROUP's hours start at 09:00, so there it waits for the 3h chase.)
         if (organisers) {
           if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-        } else if (noMonthYet) {
+        } else if (noMonthYet || heldMonth) {
           // A monthly club with no month yet: "N more needed" would ask
-          // the paid-up regulars to say IN.
+          // the paid-up regulars to say IN. A held month: nothing is posted.
         } else if (
           matchMorningMessageSent({
             now,
@@ -3210,7 +3222,7 @@ async function computeForMatch(
       ) {
         if (organisers) {
           if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-        } else if (noMonthYet) {
+        } else if (noMonthYet || heldMonth) {
           // As the morning chase above.
         } else {
           const chase = await chaseText("chase-pre-kickoff", key, () =>
@@ -3245,7 +3257,7 @@ async function computeForMatch(
       // The organisers' notice only while the squad is short (see 4c).
       if (organisers) {
         if (isShort) await toOrganisers(key, "chase", { partnerOffer: await partnerOffer(), poolBand: await poolBand() });
-      } else if (noMonthYet) {
+      } else if (noMonthYet || heldMonth) {
         // As the chases above.
       } else {
         const chase = await chaseText("pre-kickoff-short", key, () =>

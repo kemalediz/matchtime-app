@@ -321,6 +321,16 @@ describe("a monthly club with no month yet: no other weekly post asks the regula
       const out = await run({ matches: [m], now: c.now });
       expect(out.some((i) => i.key === c.key(m.id))).toBe(false);
     });
+    // Vets sandbox scenario A, run Fri 4 Dec 2026: Mon 7 Dec was December's
+    // first game, so the poll HELD December for the organiser and DMed him
+    // "I am posting nothing for it, that game included" (held_nudge). The
+    // match-day and pre-kickoff chases then went out anyway: "Still *14
+    // short*", "Still need 14". A held month posts nothing for its games.
+    it(`monthly, a HELD month (waiting for the organiser's list): ${c.name} does not`, async () => {
+      const m = world();
+      const out = await run({ matches: [m], now: c.now, heldKey: true });
+      expect(out.some((i) => i.key === c.key(m.id))).toBe(false);
+    });
   }
 
   it("a full squad of fourteen at 17:00 gets no weekly roster with its bench ask either", async () => {

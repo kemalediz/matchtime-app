@@ -1033,6 +1033,46 @@ describe("relink after a re-add (2026-10-11): removed while pending, added strai
     expect(dbMock.clubConnect.updateMany).toHaveBeenCalledTimes(1);
   });
 
+  // e2e self-join-relink, nightly run 4 Dec 2026: the same re-add delivered
+  // twice at once came back ["admin-group-candidate", "linked"]. The second
+  // delivery read "nothing linked here" (step 2) a moment BEFORE the first
+  // committed its relink, and the removed links a moment AFTER, so it found
+  // neither, fell through to the admin-group rule (the organiser also runs
+  // an approved club) and recorded the waiting club's group as a candidate.
+  describe("a duplicate delivery that reads around the other's commit", () => {
+    /** Step 2 finds nothing; any later read of "linked and waiting" finds the link the other delivery committed. */
+    const linkCommittedAfterStep2 = () => {
+      let reads = 0;
+      dbMock.clubConnect.findFirst.mockImplementation(async (a: { where?: Record<string, unknown> }) =>
+        a?.where?.status === "group_linked" && a.where.botRemovedAt === null && a.where.groupId === GROUP
+          ? reads++ === 0
+            ? null
+            : { id: "cc-ali", linkedAt: NOW }
+          : null,
+      );
+      // By the time the removed links are read, the relink has cleared botRemovedAt.
+      removedLinks([]);
+    };
+
+    it("the organiser also runs an approved club: already linked, never an admin-group candidate", async () => {
+      linkCommittedAfterStep2();
+      dbMock.user.findMany.mockResolvedValue([{ id: "u-ali" }]);
+      dbMock.membership.findMany.mockResolvedValue([{ userId: "u-ali", orgId: "org-x", org: { id: "org-x", name: "X", language: "en" } }]);
+      expect(await add({ participants: [] })).toEqual({ kind: "already-linked", connectId: "cc-ali" });
+      expect(dbMock.unsolicitedGroup.create).not.toHaveBeenCalled();
+      expect(dbMock.unsolicitedGroup.update).not.toHaveBeenCalled();
+      expect(dbMock.clubConnect.updateMany).not.toHaveBeenCalled();
+      expect(dbMock.platformJob.create).not.toHaveBeenCalled();
+    });
+
+    it("the organiser runs no other club: already linked, never recorded as unsolicited (it would be auto-left)", async () => {
+      linkCommittedAfterStep2();
+      expect(await add()).toEqual({ kind: "already-linked", connectId: "cc-ali" });
+      expect(dbMock.unsolicitedGroup.create).not.toHaveBeenCalled();
+      expect(dbMock.platformJob.create).not.toHaveBeenCalled();
+    });
+  });
+
   it("two deliveries racing: the one that loses the compare-and-set writes nothing more", async () => {
     dbMock.clubConnect.updateMany.mockResolvedValue({ count: 0 });
     expect(await add()).toEqual({ kind: "race-lost" });
