@@ -15,12 +15,11 @@ import { describe, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// The root layout loads Google fonts and the app shell; neither matters to
+// The root layout loads self-hosted fonts and the app shell; neither matters to
 // the exported metadata (same stubs as meta-domain-verification.test.ts).
-vi.mock("next/font/google", () => {
-  const font = () => ({ variable: "", className: "" });
-  return { Inter: font, Plus_Jakarta_Sans: font, Geist_Mono: font };
-});
+vi.mock("next/font/local", () => ({
+  default: () => ({ className: "", style: { fontFamily: "" } }),
+}));
 vi.mock("../globals.css", () => ({}));
 vi.mock("@/components/providers", () => ({ Providers: () => null }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: () => null }));
