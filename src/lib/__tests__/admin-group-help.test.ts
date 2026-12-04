@@ -24,11 +24,24 @@ const ALL = { squad: true, graphics: true, picks: true, paid: true };
 /** Every topic's lines for a club, as "help <topic>" shows them, one after another. */
 const topics = (p: HqHelpGates & { lang: string }) => HQ_HELP_TOPICS.map((tp) => buildHqTopicLines(tp, p)).filter(Boolean).join("\n");
 
+const EN_OWN = "📝 Post your own two teams here, one list for each side: I use them as the next game's teams, final, with no YES needed. Untagged I say nothing; tag me and I confirm. If I can't tell who a name is, or someone in the squad is left out, I leave the teams as they were.";
+const TR_OWN = '📝 Kendi iki takımınızı buraya yazın, her takım için bir liste: bunları bir sonraki maçın takımları olarak, EVET gerekmeden kesinleşmiş hâlde kullanırım. Beni etiketlemezseniz bir şey söylemem; etiketlerseniz onaylarım. Bir ismin kim olduğunu anlayamazsam ya da kadrodan biri dışarıda kalırsa takımları olduğu gibi bırakırım.';
+const EN_BACK_OWN = '↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*: I bring those teams back for your *@Match Time YES*.';
+const TR_BACK_OWN = '↩️ Önceki takım listelerimden birine *"@Match Time bunları kullan"* diye yanıt verin: o takımları *@Match Time EVET* yazmanız için geri getiririm.';
+const EN_BACK_OLD = '↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*, or tag me and paste the two teams: I bring those teams back for your *@Match Time YES*.';
+const TR_BACK_OLD = '↩️ Önceki takım listelerimden birine *"@Match Time bunları kullan"* diye yanıt verin ya da beni etiketleyip iki takımı yapıştırın: o takımları *@Match Time EVET* yazmanız için geri getiririm.';
+
 describe("the posted-teams line (2026-11-27)", () => {
   it("only where the organisers announce the teams, EN and TR", () => {
     const g = { squad: true, graphics: true, picks: true, paid: false };
-    expect(buildHqTopicLines("teams", { lang: "en", ...g, ownTeams: true })).toContain("📝 Post your own two teams here without tagging me");
-    expect(buildHqTopicLines("teams", { lang: "tr", ...g, ownTeams: true })).toContain("📝 Kendi iki takımınızı beni etiketlemeden");
+    expect(buildHqTopicLines("teams", { lang: "en", ...g, ownTeams: true })).toContain(EN_OWN);
+    expect(buildHqTopicLines("teams", { lang: "tr", ...g, ownTeams: true })).toContain(TR_OWN);
+    // A tagged pasted sheet is final there too (T452), so the earlier-sheet
+    // line no longer offers pasting the two teams for a YES.
+    expect(buildHqTopicLines("teams", { lang: "en", ...g, ownTeams: true })).toContain(EN_BACK_OWN);
+    expect(buildHqTopicLines("teams", { lang: "tr", ...g, ownTeams: true })).toContain(TR_BACK_OWN);
+    expect(buildHqTopicLines("teams", { lang: "en", ...g, ownTeams: false })).toContain(EN_BACK_OLD);
+    expect(buildHqTopicLines("teams", { lang: "tr", ...g, ownTeams: false })).toContain(TR_BACK_OLD);
     expect(buildHqTopicLines("teams", { lang: "en", ...g, ownTeams: false })).not.toContain("📝");
     expect(buildHqTopicLines("teams", { lang: "tr", ...g })).not.toContain("📝");
   });
@@ -55,8 +68,8 @@ describe("the HQ topics, English", () => {
       [
         `🟥🟦 *Teams*: ${tag}`,
         `🟥🟦 *"@Match Time show me the teams"*: the teams as they stand. *"@Match Time make the teams"*, *"@Match Time shuffle them again"*: new teams.`,
-        `↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*, or tag me and paste the two teams: I bring those teams back for your *@Match Time YES*.`,
-        `📝 Post your own two teams here without tagging me, one list for each side: I quietly use them as the next game's teams, final. If I can't tell who a name is, or someone in the squad is left out, I leave the teams as they were.`,
+        `↩️ Reply to one of my earlier team sheets with *"@Match Time use these"*: I bring those teams back for your *@Match Time YES*.`,
+        `📝 Post your own two teams here, one list for each side: I use them as the next game's teams, final, with no YES needed. Untagged I say nothing; tag me and I confirm. If I can't tell who a name is, or someone in the squad is left out, I leave the teams as they were.`,
         `🔁 *"@Match Time swap Sam and Alex"*, *"@Match Time move Sam to the other team"*: changes to the teams. On match day after kickoff, these and *"@Match Time put Ben in for Sam"* fix the game just played, and nothing is posted in the players' group.`,
         `✅ *@Match Time YES*: make the proposed teams final.`,
       ].join("\n"),

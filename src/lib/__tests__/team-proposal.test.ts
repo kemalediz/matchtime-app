@@ -971,8 +971,8 @@ const squadOf = (rows: Array<[string, string, boolean]>) => {
 };
 
 describe("restore and set: the teams of an earlier sheet, or of a pasted one, as a proposal needing YES", () => {
-  const run = (command: TeamCommand, quotedSheet: unknown = null) =>
-    handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-r", now: NOON, deps: quiet, quotedSheet: quotedSheet as never });
+  const run = (command: TeamCommand, quotedSheet: unknown = null, deps = quiet) =>
+    handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-r", now: NOON, deps, quotedSheet: quotedSheet as never });
   const sheets = () => store.tables.adminTeamSheet ?? [];
   const firstSheet = () => {
     const r = sheets()[0];
@@ -1046,20 +1046,74 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     expect(store.tables.teamAssignment).toEqual(before);
   });
 
-  it("set: a pasted sheet becomes the teams, proposed", async () => {
+  // Kemal, 4 Dec 2026 (T452): "Why do I have to repeat myself to get it
+  // final". An organiser's tagged whole sheet, in a club whose organisers
+  // announce the teams, is final at once, as their untagged one is; the
+  // tagged message gets one short reply. Nothing goes to the players' group.
+  describe("set by an organiser, tagged, organisers announcing: final at once", () => {
+    it("over MatchTime's proposed teams: the sheet is the teams, TEAMS_PUBLISHED, approved by the sender, no YES waiting, one short reply", async () => {
+      seedSheet();
+      await cmd("teams");
+      expect(proposal()).toMatchObject({ state: "proposed" });
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedAt: NOON, approvedByUserId: "u-admin" });
+      expect(groupJobs()).toEqual([]);
+      // No YES waits: a YES now is about nothing.
+      expect(await yes()).toBeNull();
+    });
+
+    it("no teams yet: the sheet is written and final", async () => {
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
+      expect(groupJobs()).toEqual([]);
+    });
+
+    it("exactly the teams as they stand: still made final, nothing rewritten", async () => {
+      seedSheet();
+      await cmd("teams");
+      const before = store.tables.teamAssignment.map((r) => ({ ...r }));
+      const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Teams are final." });
+      expect(store.tables.teamAssignment).toEqual(before);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_PUBLISHED");
+      expect(proposal()).toMatchObject({ state: "approved", approvedByUserId: "u-admin" });
+    });
+
+    it("a name problem still refuses, nothing written, nothing made final", async () => {
+      seedSheet();
+      const before = store.tables.teamAssignment.map((r) => ({ ...r }));
+      const r = await run({ kind: "set", red: ["Ali", "Zed"], yellow: ["Tom", "Shehryar"] });
+      expect(r).toEqual({ outcome: "teams-name-unclear", replyText: "I can't find Zed in the squad." });
+      expect(store.tables.teamAssignment).toEqual(before);
+      expect((store.tables.match[0] as Row).status).toBe("TEAMS_GENERATED");
+      expect(proposal()).toBeUndefined();
+    });
+
+    it("in Turkish", async () => {
+      const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+      expect(r).toEqual({ outcome: "teams-final", replyText: "Takımlar kesinleşti." });
+    });
+  });
+
+  it("set where MatchTime announces the teams: a pasted sheet becomes the teams, proposed (its players' group post waits for YES)", async () => {
     seedSheet();
-    const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] });
+    const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "shez"] }, null, loud);
     expect(r.outcome).toBe("teams-set");
     expect(r.replyText?.startsWith("These are the teams you sent. They need your *@Match Time YES*.\n\n📝 *Proposed teams*")).toBe(true);
     expect([teamOf("u-ali"), teamOf("u-tom"), teamOf("u-bilal"), teamOf("u-sheh")]).toEqual(["RED", "RED", "YELLOW", "YELLOW"]);
     expect(proposal()).toMatchObject({ state: "proposed" });
   });
 
-  it("set: a pasted sheet MatchTime posted before is named as the earlier one", async () => {
+  it("set where MatchTime announces the teams: a pasted sheet MatchTime posted before is named as the earlier one", async () => {
     seedSheet();
-    await cmd("teams");
-    await cmd("swap Bilal Tom");
-    const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] });
+    await cmd("teams", loud);
+    await cmd("swap Bilal Tom", loud);
+    const r = await run({ kind: "set", red: ["Ali", "Bilal"], yellow: ["Tom", "Shehryar"] }, null, loud);
     expect(r.outcome).toBe("teams-restored");
     expect(r.replyText).toMatch(/^These are the earlier teams, from /);
   });
@@ -1090,7 +1144,7 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
       ]);
       const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar"] });
       expect(r.replyText).not.toBe("I can't find Umar in the squad.");
-      expect(r.outcome).toBe("teams-set");
+      expect(r.outcome).toBe("teams-final");
       expect(teamOf("u-noor")).toBe("YELLOW");
       expect(teamOf("u-umar")).toBeUndefined();
     });
@@ -1121,14 +1175,14 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
         ["u-noor", "Umar Noor", true],
         ["u-umar", "Umar", false],
       ]);
-      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-set");
+      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-final");
       expect(teamOf("u-noor")).toBe("YELLOW");
     });
   });
 
-  it("set in Turkish", async () => {
+  it("set in Turkish, where MatchTime announces the teams", async () => {
     seedSheet();
-    const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+    const r = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Shehryar"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: loud });
     expect(r.replyText?.startsWith("Gönderdiğiniz takımlar bunlar. *@Match Time EVET* yazmanız gerekiyor.")).toBe(true);
   });
 });

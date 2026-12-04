@@ -13,7 +13,8 @@
  *   3. "These are the final teams", replying to an EARLIER sheet, brings
  *      those teams back as a proposal needing YES (found by the post's
  *      WhatsApp id, stamped on the Pi's ack), and approves nothing; a YES
- *      then approves exactly that sheet. A pasted sheet is set the same way.
+ *      then approves exactly that sheet. A pasted sheet, tagged by an
+ *      organiser where the organisers announce, is final at once (T452).
  *
  * The fixture club plays TODAY at 22:00 London, 2-a-side: Alex Admin
  * (OWNER), Colin Collector, Pat Player, Tom Third confirmed.
@@ -176,12 +177,14 @@ test("'These are the final teams' replying to an EARLIER sheet: those teams back
   expect(await sheet(db)).toEqual(earlier);
 });
 
-test("a pasted sheet: set as the teams, proposed again for YES", async ({ request, db }) => {
+// Kemal, 4 Dec 2026 (T452): the organisers announce here, so an
+// organiser's tagged whole sheet is final at once, no second YES.
+test("a pasted sheet, tagged by the owner: set as the teams and final at once", async ({ request, db }) => {
   const out = await say(request, "Use these\nNon Bibs\n1. Alex\n2. Tom\nBibs\n1. Colin\n2. Pat", { botMentioned: true });
-  expect(["teams-set", "teams-restored", "teams-restore-same"]).toContain(out.outcome);
+  expect(out).toMatchObject({ outcome: "teams-final", replyText: "Teams are final." });
   expect(await teamOf(db, U.admin)).toBe("RED");
   expect(await teamOf(db, U.third)).toBe("RED");
   expect(await teamOf(db, U.collector)).toBe("YELLOW");
   expect(await teamOf(db, U.player)).toBe("YELLOW");
-  if (out.outcome !== "teams-restore-same") expect(await status(db)).toBe("TEAMS_GENERATED");
+  expect(await status(db)).toBe("TEAMS_PUBLISHED");
 });

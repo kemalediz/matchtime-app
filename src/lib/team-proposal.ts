@@ -1226,9 +1226,16 @@ async function setWholeSheet(a: {
     return { outcome: "teams-sheet-invalid", replyText: lines.join(" ") };
   }
 
-  // The organisers' own teams (2026-11-27): written if they differ, then
-  // final, approved by the sender, and nothing said or kept as a sheet.
-  if (a.posted) return setPostedSheet({ orgId: a.orgId, messageId: a.messageId, now, match, target, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
+  // The organisers' own teams: written if they differ, then final,
+  // approved by the sender, nothing kept as a sheet. Posted untagged
+  // (2026-11-27): nothing said. Pasted with a tag where the organisers
+  // announce the teams (Kemal, 4 Dec, T452: no second YES): one short
+  // reply. Where MatchTime announces them, the YES is what posts them in
+  // the players' group, so a tagged sheet is still a proposal there. A
+  // game already played keeps its own fix below.
+  if (a.posted || (a.command.kind === "set" && a.announce && !isPlayed(match))) {
+    return setPostedSheet({ orgId: a.orgId, lang, messageId: a.messageId, now, match, target, tagged: !a.posted, ...(a.senderUserId ? { senderUserId: a.senderUserId } : {}) });
+  }
 
   // Exactly the teams as they stand: nothing to write.
   if (sheet.slots.every((x) => x.playing) && sameSheet(sidesOf(sheet), target)) {
@@ -1257,18 +1264,24 @@ async function setWholeSheet(a: {
 }
 
 /**
- * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED IN HQ (2026-11-27), once every
- * fact holds (`setWholeSheet`). The same write as a pasted sheet when they
+ * THE ORGANISERS' OWN TEAMS, POSTED UNTAGGED IN HQ (2026-11-27), or pasted
+ * with a tag where the organisers announce the teams (T452, 4 Dec), once
+ * every fact holds (`setWholeSheet`). The same write as a pasted sheet when they
  * differ from the teams as they stand, then final as a YES makes them
  * (`answerTeamsYes`): the proposal approved by the sender with these teams
  * as the ones told, the match TEAMS_PUBLISHED. So no "Teams ready"
- * proposal, no reminder and no YES follow. Nothing is said in HQ, nothing
- * is posted in the players' group, and no sheet is kept (MatchTime posted
- * none). A pasted squad list waiting for YES is left alone.
+ * proposal, no reminder and no YES follow. Untagged, nothing is said in
+ * HQ; tagged (asked of MatchTime), one short line says the teams are
+ * final. Nothing is posted in the players' group, and no sheet is kept
+ * (MatchTime posted none). A pasted squad list waiting for YES is left
+ * alone.
  */
 async function setPostedSheet(a: {
   orgId: string;
+  lang: string | null | undefined;
   messageId: string;
+  /** Asked of MatchTime with a tag: answered in one line. */
+  tagged: boolean;
   now: Date;
   match: MatchRow;
   target: SheetSide[];
@@ -1304,11 +1317,16 @@ async function setPostedSheet(a: {
     });
     return { same };
   });
+  const s = t(a.lang);
+  const kind = a.tagged ? "tagged" : "posted";
   if (!done) {
-    console.log(`[team-proposal] ${a.messageId}: posted teams on match ${match.id} not applied: the game is no longer open`);
-    return { outcome: "teams-no-match", replyText: null };
+    console.log(`[team-proposal] ${a.messageId}: ${kind} teams on match ${match.id} not applied: the game is no longer open`);
+    return { outcome: "teams-no-match", replyText: a.tagged ? s.tp_no_match : null };
   }
-  console.log(`[team-proposal] ${a.messageId}: posted teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, nothing said`);
+  console.log(
+    `[team-proposal] ${a.messageId}: ${kind} teams set on match ${match.id}, ${target.length} on the teams${done.same ? " (as they stood)" : ""}, final, ${a.tagged ? "confirmed in HQ" : "nothing said"}`,
+  );
+  if (a.tagged) return { outcome: "teams-final", replyText: s.tp_final_reply_quiet };
   return { outcome: done.same ? "teams-posted-same" : "teams-posted", replyText: null };
 }
 
