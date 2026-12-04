@@ -957,6 +957,19 @@ describe("a build only when asked of MatchTime by fact (a tag, or a reply to Mat
 });
 
 // ── 2026-10-30, FNF HQ: an earlier set of teams brought back ─────────
+/** Club members as [id, name, confirmed for the game]: the squad is the
+ *  confirmed ones, the rest are in the club but not playing. */
+const squadOf = (rows: Array<[string, string, boolean]>) => {
+  store.tables.user = rows.map(([id, name]) => ({ id, name }));
+  store.tables.membership = rows.map(([userId], i) => ({ id: `mem-${i}`, orgId: ORG, userId, leftAt: null, role: "PLAYER" }));
+  store.tables.attendance = rows.filter(([, , playing]) => playing).map(([userId], i) => ({ id: `att-${i}`, matchId: MATCH, userId, status: "CONFIRMED" }));
+  // The membership fake returns rows without the user relation: join it.
+  const mem = dbMock.membership as { findMany: ReturnType<typeof vi.fn> };
+  mem.findMany.mockImplementation(async () =>
+    (store.tables.membership ?? []).map((m) => ({ ...m, user: store.tables.user.find((u) => u.id === m.userId) ?? null })),
+  );
+};
+
 describe("restore and set: the teams of an earlier sheet, or of a pasted one, as a proposal needing YES", () => {
   const run = (command: TeamCommand, quotedSheet: unknown = null) =>
     handleTeamCommand({ addressed: true, orgId: ORG, lang: "en", command, senderUserId: "u-admin", messageId: "wa-r", now: NOON, deps: quiet, quotedSheet: quotedSheet as never });
@@ -1059,6 +1072,58 @@ describe("restore and set: the teams of an earlier sheet, or of a pasted one, as
     expect((await run({ kind: "set", red: ["Ali", "Bilal", "Tom"], yellow: ["Shehryar"] })).replyText).toBe("Those sides are uneven: Red 3, Yellow 1. Send them again with the sides even.");
     expect((await run({ kind: "set", red: ["Ali"], yellow: ["Tom"] })).replyText).toBe("On neither team: Bilal Ahmed, Shehryar Malik. Everyone in the squad needs a side.");
     expect(store.tables.teamAssignment).toEqual(before);
+  });
+
+  // FNF HQ, Fri 4 Dec 2026 10:49: an admin pasted the night's two teams,
+  // TAGGED. Tonight's squad has "Umar Noor"; the club also has plain
+  // "Umar", not playing. MatchTime answered "I can't find Umar in the
+  // squad." A pasted sheet is about this game's players, tagged or not, so
+  // its names are placed among the confirmed players only.
+  describe("set: names are placed among the game's confirmed players", () => {
+    it("the incident: 'Umar' with plain Umar not playing and Umar Noor confirmed is Umar Noor", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-umar", "Umar", false],
+      ]);
+      const r = await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar"] });
+      expect(r.replyText).not.toBe("I can't find Umar in the squad.");
+      expect(r.outcome).toBe("teams-set");
+      expect(teamOf("u-noor")).toBe("YELLOW");
+      expect(teamOf("u-umar")).toBeUndefined();
+    });
+
+    it("two confirmed players 'Umar' could be, neither plainly Umar: asked, never guessed, nothing written", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-khan", "Umar Khan", true],
+        ["u-sam", "Sam Six", true],
+      ]);
+      const r = await run({ kind: "set", red: ["Ali", "Tom", "Umar"], yellow: ["Bilal", "Sam", "Umar Khan"] });
+      expect(r.outcome).toBe("teams-name-unclear");
+      // Asks which one, naming both confirmed players in full; never refuses.
+      expect(r.replyText).toBe("Umar could be Umar Noor, Umar Khan; use the full name.");
+      expect(store.tables.teamAssignment ?? []).toEqual([]);
+      const tr = await handleTeamCommand({ addressed: true, orgId: ORG, lang: "tr", command: { kind: "set", red: ["Ali", "Tom", "Umar"], yellow: ["Bilal", "Sam", "Umar Khan"] }, senderUserId: "u-admin", messageId: "wa-tr", now: NOON, deps: quiet });
+      expect(tr.replyText).toBe("Umar şunlardan biri olabilir: Umar Noor, Umar Khan. Tam adını yazın.");
+    });
+
+    it("a namesake not playing never makes a name ambiguous: 'Umar Noor' with plain Umar off the game", async () => {
+      squadOf([
+        ["u-ali", "Ali Khan", true],
+        ["u-bilal", "Bilal Ahmed", true],
+        ["u-tom", "Tom Third", true],
+        ["u-noor", "Umar Noor", true],
+        ["u-umar", "Umar", false],
+      ]);
+      expect((await run({ kind: "set", red: ["Ali", "Tom"], yellow: ["Bilal", "Umar Noor"] })).outcome).toBe("teams-set");
+      expect(teamOf("u-noor")).toBe("YELLOW");
+    });
   });
 
   it("set in Turkish", async () => {
@@ -1177,17 +1242,6 @@ describe("the organisers' own teams, posted untagged in HQ (FNF 2026-11-27)", ()
   // says "Umar" and means Umar Noor. A posted sheet is about the players in
   // this game, so its names are placed among the CONFIRMED players only.
   describe("names are placed among the game's confirmed players", () => {
-    const squadOf = (rows: Array<[string, string, boolean]>) => {
-      store.tables.user = rows.map(([id, name]) => ({ id, name }));
-      store.tables.membership = rows.map(([userId], i) => ({ id: `mem-${i}`, orgId: ORG, userId, leftAt: null, role: "PLAYER" }));
-      store.tables.attendance = rows.filter(([, , playing]) => playing).map(([userId], i) => ({ id: `att-${i}`, matchId: MATCH, userId, status: "CONFIRMED" }));
-      // The membership fake returns rows without the user relation: join it.
-      const mem = dbMock.membership as { findMany: ReturnType<typeof vi.fn> };
-      mem.findMany.mockImplementation(async () =>
-        (store.tables.membership ?? []).map((m) => ({ ...m, user: store.tables.user.find((u) => u.id === m.userId) ?? null })),
-      );
-    };
-
     it("prod's shape: 'Umar' with plain Umar not playing and Umar Noor confirmed is Umar Noor", async () => {
       squadOf([
         ["u-ali", "Ali Khan", true],
