@@ -15,9 +15,11 @@ import { Eye, Loader2, CalendarPlus } from "lucide-react";
 import {
   previewBlockBooking,
   createBlockBooking,
+  type BlockBookingInput,
   type BlockPreviewRow,
 } from "@/app/actions/block-bookings";
 import { DAYS_OF_WEEK } from "@/lib/constants";
+import { callAction } from "@/lib/action-result";
 
 interface ActivityOption {
   id: string;
@@ -53,46 +55,57 @@ export function NewBlockForm({ activities }: { activities: ActivityOption[] }) {
 
   const activity = activities.find((a) => a.id === activityId);
 
-  function buildInput() {
-    if (!activityId) throw new Error("Pick an activity");
-    if (!startDate) throw new Error("Pick a start date");
+  /** The form as the actions take it, or what is missing (checked here,
+   *  before any call). */
+  function buildInput(): { ok: true; input: BlockBookingInput } | { ok: false; error: string } {
+    if (!activityId) return { ok: false, error: "Pick an activity" };
+    if (!startDate) return { ok: false, error: "Pick a start date" };
     return {
-      activityId,
-      startDate,
-      endDate: endMode === "endDate" ? endDate || undefined : undefined,
-      count: endMode === "count" ? parseInt(count, 10) : undefined,
-      time: time || undefined,
-      costPerMatch: costPerMatch ? parseFloat(costPerMatch) : undefined,
-      notes: notes || undefined,
+      ok: true,
+      input: {
+        activityId,
+        startDate,
+        endDate: endMode === "endDate" ? endDate || undefined : undefined,
+        count: endMode === "count" ? parseInt(count, 10) : undefined,
+        time: time || undefined,
+        costPerMatch: costPerMatch ? parseFloat(costPerMatch) : undefined,
+        notes: notes || undefined,
+      },
     };
   }
 
+  // A refusal (a range holding no game day, a cost below zero) comes back
+  // as `{ ok: false, error }` and is toasted as written; a thrown error
+  // shows the fallback, because Next hides its message in production
+  // (lib/action-result.ts).
   async function handlePreview(e: React.FormEvent) {
     e.preventDefault();
+    const built = buildInput();
+    if (!built.ok) return toast.error(built.error);
     setPreviewing(true);
-    try {
-      setPreview(await previewBlockBooking(buildInput()));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Preview failed");
-    } finally {
-      setPreviewing(false);
-    }
+    const r = await callAction(() => previewBlockBooking(built.input), "Preview failed");
+    if (r.ok) setPreview(r.value);
+    else toast.error(r.message);
+    setPreviewing(false);
   }
 
   async function handleCreate() {
+    const built = buildInput();
+    if (!built.ok) return toast.error(built.error);
     setCreating(true);
-    try {
-      const res = await createBlockBooking(buildInput());
-      toast.success(
-        `Block created: ${res.created} matches generated` +
-          (res.adopted > 0 ? `, ${res.adopted} existing adopted` : "") +
-          ". Nothing was posted to the group.",
-      );
-      router.push("/admin/block-bookings");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create");
+    const r = await callAction(() => createBlockBooking(built.input), "Failed to create");
+    if (!r.ok) {
+      toast.error(r.message);
       setCreating(false);
+      return;
     }
+    const res = r.value;
+    toast.success(
+      `Block created: ${res.created} matches generated` +
+        (res.adopted > 0 ? `, ${res.adopted} existing adopted` : "") +
+        ". Nothing was posted to the group.",
+    );
+    router.push("/admin/block-bookings");
   }
 
   const newCount = preview?.rows.filter((r) => !r.alreadyExists).length ?? 0;

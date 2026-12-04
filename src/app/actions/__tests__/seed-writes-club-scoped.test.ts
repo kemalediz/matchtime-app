@@ -138,11 +138,11 @@ describe("seedPlayerRating writes the club's opinion, not the person's", () => {
   it("rejects a player who is not a member of this club rather than writing nothing quietly", async () => {
     membershipUpdateMany.mockResolvedValue({ count: 0 });
 
-    await expect(seedPlayerRating(PLAYER, CLUB_A, 7)).rejects.toThrow(/member/i);
+    await expect(seedPlayerRating(PLAYER, CLUB_A, 7)).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/member/i) });
   });
 
   it("still refuses a rating outside 1 to 10, before any write", async () => {
-    await expect(seedPlayerRating(PLAYER, CLUB_A, 11)).rejects.toThrow(/between 1 and 10/);
+    await expect(seedPlayerRating(PLAYER, CLUB_A, 11)).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/between 1 and 10/) });
     expect(membershipWrites()).toEqual([]);
   });
 
@@ -152,7 +152,7 @@ describe("seedPlayerRating writes the club's opinion, not the person's", () => {
   });
 
   it("refuses something that is not a number, before any write", async () => {
-    await expect(seedPlayerRating(PLAYER, CLUB_A, Number.NaN)).rejects.toThrow(/between 1 and 10/);
+    await expect(seedPlayerRating(PLAYER, CLUB_A, Number.NaN)).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/between 1 and 10/) });
     expect(membershipWrites()).toEqual([]);
   });
 });

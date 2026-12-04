@@ -15,6 +15,7 @@ import {
   type UnresolvedGroup,
 } from "@/lib/unresolved-grouping";
 import { revalidatePath } from "next/cache";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 /**
  * #1 — "never silently drop": the admin-side surface for attendance
@@ -155,11 +156,15 @@ export async function assignUnresolvedToPlayer(args: {
   pushname: string;
   userId: string;
   applyLatestIntent: boolean;
-}): Promise<{ aliasCreated: boolean; applied: string | null }> {
+}): Promise<{ ok: true; aliasCreated: boolean; applied: string | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, args.orgId);
 
+  // The refusals below are RETURNED, before the alias or anything else is
+  // written: Next hides the message of a thrown server action error in a
+  // production build, and the page would show its generic line instead
+  // (lib/action-result.ts).
   const key = norm(args.pushname);
   // The unknown-sender bucket has no pushname to alias. The UI does not
   // offer the control for it, but the server action is the thing that
@@ -167,18 +172,18 @@ export async function assignUnresolvedToPlayer(args: {
   // placeholder would match nobody forever, and would quietly make the
   // NEXT nameless sender look resolved.
   if (key === UNKNOWN_SENDER_KEY || unresolvedKey(args.pushname) === UNKNOWN_SENDER_KEY) {
-    throw new Error(
+    return refusal(
       "Those messages arrived with no name at all, so there's nothing to link. " +
         "Ask the player to send another message, or add them from the Players page.",
     );
   }
-  if (key.length < 2) throw new Error("Pushname too short to alias");
+  if (key.length < 2) return refusal("That WhatsApp name is too short to link.");
 
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId: args.userId, orgId: args.orgId } },
     select: { userId: true },
   });
-  if (!membership) throw new Error("Player is not a member of this organisation");
+  if (!membership) return refusal("Player is not a member of this organisation");
 
   // 1. Alias (idempotent; refuse to steal another player's alias).
   const existing = await db.userAlias.findUnique({
@@ -187,7 +192,7 @@ export async function assignUnresolvedToPlayer(args: {
   });
   let aliasCreated = false;
   if (existing && existing.userId !== args.userId) {
-    throw new Error(`"${key}" is already linked to a different player`);
+    return refusal(`"${key}" is already linked to a different player`);
   }
   if (!existing) {
     await db.userAlias.create({
@@ -282,5 +287,5 @@ export async function assignUnresolvedToPlayer(args: {
 
   revalidatePath("/admin/unresolved");
   revalidatePath("/admin/players");
-  return { aliasCreated, applied };
+  return { ok: true, aliasCreated, applied };
 }

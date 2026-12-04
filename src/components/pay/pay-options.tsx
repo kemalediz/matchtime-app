@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Landmark, CreditCard, HandCoins, Minus, Plus } from "lucide-react";
 import { payByMethod, payDirect } from "@/app/actions/payments";
 import { gbp, totalForMethod, type MethodPrice } from "@/lib/payments";
+import { callAction } from "@/lib/action-result";
 
 const ICON: Record<string, React.ReactNode> = {
   pay_by_bank: <Landmark className="w-5 h-5" />,
@@ -25,21 +26,31 @@ export function PayOptions({
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // A refusal (bank not connected, method off, already paid) comes back
+  // as `{ ok: false, error }` and is toasted as written; a thrown error
+  // shows the fallback, because Next hides its message in production
+  // (lib/action-result.ts).
   async function choose(p: MethodPrice) {
     setBusy(p.method);
-    try {
-      if (p.method === "direct") {
-        await payDirect(matchId, qty);
-        toast.success(`Told ${collector ?? "the organiser"}, they'll confirm when it lands.`);
-        location.reload();
+    if (p.method === "direct") {
+      const r = await callAction(() => payDirect(matchId, qty), "Couldn't start payment");
+      if (!r.ok) {
+        toast.error(r.message);
+        setBusy(null);
         return;
       }
-      const { url } = await payByMethod(matchId, p.method, qty);
-      location.href = url; // redirect to Stripe Checkout
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't start payment");
-      setBusy(null);
+      toast.success(`Told ${collector ?? "the organiser"}, they'll confirm when it lands.`);
+      location.reload();
+      return;
     }
+    const method = p.method;
+    const r = await callAction(() => payByMethod(matchId, method, qty), "Couldn't start payment");
+    if (!r.ok) {
+      toast.error(r.message);
+      setBusy(null);
+      return;
+    }
+    location.href = r.value.url; // redirect to Stripe Checkout
   }
 
   return (

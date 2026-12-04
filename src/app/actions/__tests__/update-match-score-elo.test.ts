@@ -61,6 +61,13 @@ function expectedAfter(start: Record<string, number>, red: number, yellow: numbe
 
 const ratingsNow = () => Object.fromEntries(state.fake!.ratings);
 
+/** A save that must go through: a refusal here fails the test. */
+async function saved(red: number, yellow: number): Promise<{ eloNote: string | null }> {
+  const r = await updateMatchScore("m1", { redScore: red, yellowScore: yellow });
+  if ("ok" in r) throw new Error(`refused: ${r.error}`);
+  return r;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   sendRatingEmails.mockResolvedValue(undefined);
@@ -111,7 +118,7 @@ describe("updateMatchScore and the club's Elo", () => {
     const older = match({ redScore: 9, yellowScore: 6 });
     const later = match({ id: "m2", date: new Date("2026-10-13T19:30:00Z"), redScore: 2, yellowScore: 2 });
     state.fake = fakeScoreDb({ matches: [older, later], ratings: { ...carried } });
-    const en = await updateMatchScore("m1", { redScore: 6, yellowScore: 9 });
+    const en = await saved(6, 9);
     expect(en.eloNote).toMatch(/^Score saved\. The Elo ratings were not recalculated/);
     expect(state.fake.matches.get("m1")).toMatchObject({ redScore: 6, yellowScore: 9 });
     expect(ratingsNow()).toEqual(carried);
@@ -121,14 +128,14 @@ describe("updateMatchScore and the club's Elo", () => {
       ratings: { ...carried },
       language: "tr",
     });
-    const tr = await updateMatchScore("m1", { redScore: 6, yellowScore: 9 });
+    const tr = await saved(6, 9);
     expect(tr.eloNote).toMatch(/^Skor kaydedildi\. Bu maç için Elo puanları yeniden hesaplanmadı/);
     expect(`${en.eloNote}${tr.eloNote}`).not.toMatch(/[\u2013\u2014]/);
   });
 
   it("says nothing extra on an ordinary save", async () => {
-    expect((await updateMatchScore("m1", { redScore: 9, yellowScore: 6 })).eloNote).toBeNull();
-    expect((await updateMatchScore("m1", { redScore: 6, yellowScore: 9 })).eloNote).toBeNull();
+    expect((await saved(9, 6)).eloNote).toBeNull();
+    expect((await saved(6, 9)).eloNote).toBeNull();
   });
 
   it("a save on the dashboard closes a 'which team won?' the bot had open for the match (H1)", async () => {
@@ -149,9 +156,11 @@ describe("updateMatchScore and the club's Elo", () => {
 
   it("refuses a cancelled match, in the club's language, and writes nothing", async () => {
     state.fake = fakeScoreDb({ matches: [match({ status: "CANCELLED" })], ratings: { ...START } });
-    await expect(updateMatchScore("m1", { redScore: 2, yellowScore: 1 })).rejects.toThrow(
-      "This match hasn't been played, so it can't have a score yet.",
-    );
+    // Returned, not thrown: Next hides a thrown action's message in production.
+    await expect(updateMatchScore("m1", { redScore: 2, yellowScore: 1 })).resolves.toEqual({
+      ok: false,
+      error: "This match hasn't been played, so it can't have a score yet.",
+    });
     expect(state.fake!.matches.get("m1")).toMatchObject({ redScore: null, status: "CANCELLED" });
     expect(ratingsNow()).toEqual(START);
   });
@@ -163,15 +172,16 @@ describe("updateMatchScore and the club's Elo", () => {
       ratings: { ...START },
       language: "tr",
     });
-    await expect(updateMatchScore("m1", { redScore: 2, yellowScore: 1 })).rejects.toThrow(
-      "Bu maç henüz oynanmadı, bu yüzden skor girilemez.",
-    );
+    await expect(updateMatchScore("m1", { redScore: 2, yellowScore: 1 })).resolves.toEqual({
+      ok: false,
+      error: "Bu maç henüz oynanmadı, bu yüzden skor girilemez.",
+    });
     expect(state.fake!.matches.get("m1")).toMatchObject({ redScore: null, status: "TEAMS_PUBLISHED" });
   });
 
   it("a match with no teams: the score is saved and the admin is told no Elo was applied", async () => {
     state.fake = fakeScoreDb({ matches: [match({ teams: [] })], ratings: { ...START } });
-    const res = await updateMatchScore("m1", { redScore: 3, yellowScore: 1 });
+    const res = await saved(3, 1);
     expect(res.eloNote).toMatch(/^Score saved\. No teams are set for this match/);
     expect(ratingsNow()).toEqual(START);
   });

@@ -1764,6 +1764,9 @@ function cases(lang: Lang): Case[] {
     "RSQ5 carry over button",
     [wr.carry_over_button, wr.carry_over_hint({ dateLabel: lang === "tr" ? "2 Ekim Cuma" : "Fri 2 Oct" }), wr.carry_over_done({ count: 1 }), wr.carry_over_done({ count: 16 }), wr.carry_over_nothing].join("\n"),
   );
+  // NEW copy (2026-12-04), added deliberately: the button's message when
+  // the carry-over itself fails (it used to say "Nobody to carry over").
+  add("RSQ5b carry over failed", wr.carry_over_failed);
 
   // ── Weekly deadlines (2026-09-30, slice 3 of the Friday-group plan).
   //    NEW copy, added deliberately; no existing case changes. ──

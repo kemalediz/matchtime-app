@@ -18,6 +18,15 @@ import { appUrl } from "@/lib/app-url";
 import { weekdayLabel } from "@/lib/i18n/dates";
 import { normaliseLang } from "@/lib/i18n/lang";
 import { flexFormatCopy } from "@/lib/i18n/flex-format";
+import { isRefusal, refusal, refusalsReturned, type Refusal } from "@/lib/action-result";
+
+// The activities page's refusals an organiser can meet (a box filled in
+// wrong, a sport not offered, a range the game cannot take, next week's
+// game already made) are RETURNED as `{ ok: false, error }` and the page
+// toasts them: Next hides the message of a thrown server action error in a
+// production build (lib/action-result.ts). Not signed in, not an admin, a
+// missing activity and another club's sport are still thrown. Every
+// refusal comes before the first write.
 
 /** What a form sends for a picked place. Anything else on it is dropped. */
 type VenuePickInput = { placeId: string; sessionToken?: string | null };
@@ -36,7 +45,7 @@ export async function createActivity(formData: {
    *  place id and the suggestions' session token, nothing else. The
    *  server asks Google what the place is; see `parseVenuePick`. */
   venuePick?: VenuePickInput | null;
-}) {
+}): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -44,11 +53,16 @@ export async function createActivity(formData: {
 
   const { orgId, venuePick, ...rest } = formData;
   const pick = parseVenuePick(venuePick);
+  // A box filled in wrong is refused in the words an edit uses
+  // (activity-update.ts), never as the schema's raw list of issues.
+  const checked = activityUpdateData(rest, { feeSplitTotal: false, venue: null });
+  if (!checked.ok) return refusal(checked.error);
   const parsed = activitySchema.parse(rest);
 
   // The sport is this org's (stops cross-org writes) and offered: live
   // (`LIVE_SPORTS`), or one the club already plays.
-  await assertSportOfferedForGame(orgId, parsed.sportId);
+  const offered = await refusalsReturned(() => assertSportOfferedForGame(orgId, parsed.sportId));
+  if (isRefusal(offered)) return offered;
 
   const created = await db.activity.create({ data: { ...parsed, orgId }, select: { id: true } });
   // Venue location: looked up after the response, never part of the save.
@@ -58,6 +72,7 @@ export async function createActivity(formData: {
   else await scheduleVenueResolve(created.id);
 
   revalidatePath("/admin/activities");
+  return { ok: true };
 }
 
 export async function updateActivity(
@@ -79,7 +94,7 @@ export async function updateActivity(
      *  Ignored unless `venue` is sent in the same request. */
     venuePick?: VenuePickInput | null;
   }
-) {
+): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -91,10 +106,14 @@ export async function updateActivity(
   // Only named, checked fields are written, whatever the request carried
   // (src/lib/activity-update.ts). A field left out is left alone.
   const update = activityUpdateData(formData, { feeSplitTotal: activity.feeSplitTotal, venue: activity.venue });
-  if (!update.ok) throw new Error(update.error);
+  if (!update.ok) return refusal(update.error);
   const data = update.data;
 
-  if (data.sportId) await assertSportOfferedForGame(activity.orgId, data.sportId);
+  if (data.sportId) {
+    const sportId = data.sportId;
+    const offered = await refusalsReturned(() => assertSportOfferedForGame(activity.orgId, sportId));
+    if (isRefusal(offered)) return offered;
+  }
 
   // New venue words: the place linked to the old words is cleared in the
   // SAME write, so a stale location never stays attached to new text, and
@@ -134,6 +153,7 @@ export async function updateActivity(
   // The matches pages read each game's kickoff.
   revalidatePath("/matches");
   revalidatePath("/");
+  return { ok: true };
 }
 
 /**
@@ -143,7 +163,10 @@ export async function updateActivity(
  * format. A box not changed is not sent (`undefined`). The same save core
  * WhatsApp uses (`player-range-save.ts`).
  */
-export async function setActivityPlayerRange(activityId: string, range: { min?: number | null; max?: number | null }) {
+export async function setActivityPlayerRange(
+  activityId: string,
+  range: { min?: number | null; max?: number | null },
+): Promise<{ ok: true; minPlayers: number | null; maxPlayers: number | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const activity = await db.activity.findUnique({ where: { id: activityId }, select: { orgId: true, minPlayers: true, maxPlayers: true, org: { select: { language: true, openSquad: true } } } });
@@ -153,20 +176,20 @@ export async function setActivityPlayerRange(activityId: string, range: { min?: 
   // number, any whole number from 2, with no format to check it against.
   // The most box is not read (there is none while the squad has no limit).
   if (activity.org?.openSquad === true) {
-    if (range.min === undefined) return { minPlayers: activity.minPlayers, maxPlayers: activity.maxPlayers };
+    if (range.min === undefined) return { ok: true, minPlayers: activity.minPlayers, maxPlayers: activity.maxPlayers };
     const { saveOpenSquadMinimum } = await import("@/lib/open-squad-save");
     const o = await saveOpenSquadMinimum({ activityId, min: range.min, lang: activity.org.language });
-    if (o.outcome === "player-range-refused") throw new Error(o.replyText);
+    if (o.outcome === "player-range-refused") return refusal(o.replyText);
     revalidatePath("/admin/activities");
-    return { minPlayers: range.min, maxPlayers: activity.maxPlayers };
+    return { ok: true, minPlayers: range.min, maxPlayers: activity.maxPlayers };
   }
   const r = await savePlayerRange({ activityId, ...range });
   if (!r.ok && r.error === "switched-match") {
     const lang = normaliseLang(activity.org?.language);
-    throw new Error(flexFormatCopy(lang).rangeBlocked({ activityName: r.activityName, day: weekdayLabel(lang, r.matchDate), perSide: r.perSide, backTo: r.backTo }));
+    return refusal(flexFormatCopy(lang).rangeBlocked({ activityName: r.activityName, day: weekdayLabel(lang, r.matchDate), perSide: r.perSide, backTo: r.backTo }));
   }
   if (!r.ok) {
-    throw new Error(
+    return refusal(
       flexFormatCopy(activity.org?.language).rangeRefused({
         error: r.error === "not-found" ? "not-a-number" : r.error,
         field: r.field,
@@ -178,7 +201,7 @@ export async function setActivityPlayerRange(activityId: string, range: { min?: 
     );
   }
   revalidatePath("/admin/activities");
-  return { minPlayers: r.minPlayers, maxPlayers: r.maxPlayers };
+  return { ok: true, minPlayers: r.minPlayers, maxPlayers: r.maxPlayers };
 }
 
 export async function deleteActivity(activityId: string) {
@@ -198,7 +221,7 @@ export async function deleteActivity(activityId: string) {
   revalidatePath("/admin/activities");
 }
 
-export async function generateMatchesForActivity(activityId: string) {
+export async function generateMatchesForActivity(activityId: string): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -222,7 +245,7 @@ export async function generateMatchesForActivity(activityId: string) {
   const existing = await db.match.findFirst({
     where: { activityId, date: { gte: startOfDay, lt: endOfDay } },
   });
-  if (existing) throw new Error("Match already exists for this date");
+  if (existing) return refusal("Match already exists for this date");
 
   const deadline = new Date(matchDate.getTime() - activity.deadlineHours * 60 * 60 * 1000);
 
@@ -238,4 +261,5 @@ export async function generateMatchesForActivity(activityId: string) {
   revalidatePath("/matches");
   revalidatePath("/admin/activities");
   revalidatePath("/");
+  return { ok: true };
 }

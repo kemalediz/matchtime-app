@@ -102,7 +102,7 @@ describe("the web onboarding wizard", () => {
         players: [{ name: "Yeni" }],
         activity: { ...ACTIVITY, sportKey, matchDurationMins: 60 },
       }),
-    ).rejects.toThrow("Pick a sport");
+    ).resolves.toEqual({ ok: false, error: "Pick a sport" });
     expect(m.transaction).not.toHaveBeenCalled();
   });
 
@@ -134,7 +134,7 @@ describe("admin activities: a new weekly game", () => {
   });
 
   it.each(["s-net", "s-bb"])("createActivity refuses %s (not live, not played by the club)", async (sportId) => {
-    await expect(createActivity({ orgId: "org-a", sportId, ...ACTIVITY })).rejects.toThrow("not offered");
+    await expect(createActivity({ orgId: "org-a", sportId, ...ACTIVITY })).resolves.toMatchObject({ ok: false, error: expect.stringContaining("not offered") });
     expect(m.activityCreate).not.toHaveBeenCalled();
   });
 
@@ -144,7 +144,7 @@ describe("admin activities: a new weekly game", () => {
   });
 
   it("updateActivity refuses moving a game onto a sport that is not live", async () => {
-    await expect(updateActivity("act-7", { sportId: "s-net" })).rejects.toThrow("not offered");
+    await expect(updateActivity("act-7", { sportId: "s-net" })).resolves.toMatchObject({ ok: false, error: expect.stringContaining("not offered") });
     expect(m.activityUpdate).not.toHaveBeenCalled();
   });
 });

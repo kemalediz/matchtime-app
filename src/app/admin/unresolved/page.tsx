@@ -11,6 +11,7 @@ import {
   type FailedAttendanceWrite,
 } from "@/app/actions/unresolved";
 import { adminPlayerLabel } from "@/lib/admin-player-label";
+import { callAction } from "@/lib/action-result";
 
 interface Player {
   id: string;
@@ -48,10 +49,14 @@ export default function UnresolvedPage() {
 
   useEffect(() => {
     if (!orgId) return;
-    listUnresolved(orgId)
-      .then(setGroups)
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to load"))
-      .finally(() => setLoading(false));
+    const club = orgId;
+    // A thrown error shows the fallback, never its message: Next hides it
+    // in production (lib/action-result.ts).
+    void callAction(() => listUnresolved(club), "Failed to load").then((r) => {
+      if (r.ok) setGroups(r.value);
+      else toast.error(r.message);
+      setLoading(false);
+    });
     listFailedAttendanceWrites(orgId)
       .then(setFailed)
       .catch(() => {
@@ -67,25 +72,24 @@ export default function UnresolvedPage() {
       return;
     }
     setBusy(g.key);
-    try {
-      const res = await assignUnresolvedToPlayer({
-        orgId,
-        pushname: g.pushname,
-        userId,
-        applyLatestIntent,
-      });
-      const who = players.find((p) => p.id === userId)?.name ?? "player";
-      toast.success(
-        `Linked "${g.pushname}" → ${who}` +
-          (res.applied ? ` · applied ${res.applied}` : "") +
-          (res.aliasCreated ? "" : " (alias already existed)"),
-      );
-      setGroups((prev) => prev.filter((x) => x.key !== g.key));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
-    } finally {
-      setBusy(null);
-    }
+    // A refusal (a nameless sender, a name already linked to somebody
+    // else) comes back as `{ ok: false, error }` and is toasted as written;
+    // a thrown error shows the fallback (lib/action-result.ts).
+    const club = orgId;
+    const r = await callAction(
+      () => assignUnresolvedToPlayer({ orgId: club, pushname: g.pushname, userId, applyLatestIntent }),
+      "Failed",
+    );
+    setBusy(null);
+    if (!r.ok) return toast.error(r.message);
+    const res = r.value;
+    const who = players.find((p) => p.id === userId)?.name ?? "player";
+    toast.success(
+      `Linked "${g.pushname}" → ${who}` +
+        (res.applied ? ` · applied ${res.applied}` : "") +
+        (res.aliasCreated ? "" : " (alias already existed)"),
+    );
+    setGroups((prev) => prev.filter((x) => x.key !== g.key));
   }
 
   if (loading) return <div className="p-10 text-center text-slate-400">Loading…</div>;

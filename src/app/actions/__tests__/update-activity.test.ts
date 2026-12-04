@@ -156,9 +156,13 @@ describe("updateActivity: what is written", () => {
     expect(state.updates.map((u) => u.data)).toEqual([{ name: "Tuesday 7s" }, { name: "Tuesday 7s" }, { isActive: false }]);
   });
   it("a bad fee, or a fee on a game that splits the pitch: refused, nothing written", async () => {
-    await expect(updateActivity("a1", { name: "Tuesday 7s", feePerPlayer: "lots" })).rejects.toThrow("Enter a fee like 6 or 6.50, at most £100.");
+    // Returned, not thrown: a production build hides a thrown action's message (lib/action-result.ts).
+    await expect(updateActivity("a1", { name: "Tuesday 7s", feePerPlayer: "lots" })).resolves.toEqual({
+      ok: false,
+      error: "Enter a fee like 6 or 6.50, at most £100.",
+    });
     state.activity!.feeSplitTotal = true;
-    await expect(updateActivity("a1", { feePerPlayer: "6" })).rejects.toThrow("splits the pitch cost");
+    await expect(updateActivity("a1", { feePerPlayer: "6" })).resolves.toMatchObject({ ok: false, error: expect.stringContaining("splits the pitch cost") });
     expect(state.updates).toEqual([]);
   });
   it("a sport of another club is still refused", async () => {
@@ -201,7 +205,7 @@ describe("updateActivity: a new kickoff moves the games still to be played (Kema
 
   it("a refused save moves no game either", async () => {
     state.games = twoTuesdays();
-    await expect(updateActivity("a1", { time: "25:00" })).rejects.toThrow("Time must be HH:mm format");
+    await expect(updateActivity("a1", { time: "25:00" })).resolves.toEqual({ ok: false, error: "Time must be HH:mm format" });
     auth.mockResolvedValue({ user: { id: "u-player" } });
     await expect(updateActivity("a1", { time: "21:15" })).rejects.toThrow("Admin access required");
     expect(state.matchUpdates).toEqual([]);

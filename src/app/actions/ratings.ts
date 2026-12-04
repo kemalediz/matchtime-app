@@ -6,6 +6,13 @@ import { db } from "@/lib/db";
 import { ratingSchema, momVoteSchema } from "@/lib/validations";
 import { revalidatePath } from "next/cache";
 import { organisersPickMom } from "@/lib/mom-chooser";
+import { refusal } from "@/lib/action-result";
+
+// The rate page's refusals a player can meet (game not completed, window
+// closed, not in the squad) are RETURNED as `{ ok: false, error }` and the
+// page toasts them: Next hides the message of a thrown server action error
+// in a production build (lib/action-result.ts). Not signed in, a missing
+// match and internal failures are still thrown.
 
 export async function submitRatings(matchId: string, formData: { ratings: { playerId: string; score: number }[] }) {
   const session = await auth();
@@ -18,18 +25,18 @@ export async function submitRatings(matchId: string, formData: { ratings: { play
     include: { activity: true },
   });
   if (!match) throw new Error("Match not found");
-  if (match.status !== "COMPLETED") throw new Error("Match not completed yet");
+  if (match.status !== "COMPLETED") return refusal("Match not completed yet");
 
   // Check rating window
   const windowEnd = new Date(match.date.getTime() + match.activity.ratingWindowHours * 60 * 60 * 1000);
-  if (new Date() > windowEnd) throw new Error("Rating window has closed");
+  if (new Date() > windowEnd) return refusal("Rating window has closed");
 
   // Check voter attended
   const attendance = await db.attendance.findUnique({
     where: { matchId_userId: { matchId, userId: session.user.id } },
   });
   if (!attendance || attendance.status === "DROPPED") {
-    throw new Error("Only match participants can rate");
+    return refusal("Only match participants can rate");
   }
 
   // The set of player ids it's valid to rate for THIS match = its
@@ -114,7 +121,7 @@ export async function submitRatings(matchId: string, formData: { ratings: { play
   revalidatePath(`/matches/${matchId}`);
   revalidatePath(`/matches/${matchId}/rate`);
 
-  return { saved, skipped };
+  return { ok: true as const, saved, skipped };
 }
 
 /**
@@ -176,23 +183,23 @@ export async function submitMoMVote(matchId: string, formData: { playerId: strin
     include: { activity: { include: { org: { select: { momChosenBy: true } } } } },
   });
   if (!match) throw new Error("Match not found");
-  if (match.status !== "COMPLETED") throw new Error("Match not completed yet");
+  if (match.status !== "COMPLETED") return refusal("Match not completed yet");
   // The organisers pick Man of the Match in this club (mom-chooser.ts):
   // there is no vote, and a stale rate page must not add one beside the
   // organisers' pick (it would read as a tie). Nothing is written.
   if (organisersPickMom({ momChosenBy: match.activity.org.momChosenBy })) {
-    return { saved: false as const };
+    return { ok: true as const, saved: false as const };
   }
 
   // One window for every vote path (`mom-vote-window.ts`).
-  if (!momVoteOpen(match.date, match.activity.ratingWindowHours, new Date())) throw new Error("Rating window has closed");
+  if (!momVoteOpen(match.date, match.activity.ratingWindowHours, new Date())) return refusal("Rating window has closed");
 
   // Check voter attended
   const attendance = await db.attendance.findUnique({
     where: { matchId_userId: { matchId, userId: session.user.id } },
   });
   if (!attendance || attendance.status === "DROPPED") {
-    throw new Error("Only match participants can vote");
+    return refusal("Only match participants can vote");
   }
 
   // Same stale-snapshot guard as ratings: a voted player who's been
@@ -217,7 +224,7 @@ export async function submitMoMVote(matchId: string, formData: { playerId: strin
       ).map((a) => a.userId),
     );
     const survivor = await resolveMergeSurvivor(parsed.playerId, validAttendees);
-    if (!survivor) return { saved: false as const };
+    if (!survivor) return { ok: true as const, saved: false as const };
     targetId = survivor;
   }
 
@@ -228,12 +235,12 @@ export async function submitMoMVote(matchId: string, formData: { playerId: strin
       update: { playerId: targetId },
     });
   } catch (err) {
-    if (isSkippableWriteError(err)) return { saved: false as const };
+    if (isSkippableWriteError(err)) return { ok: true as const, saved: false as const };
     throw err;
   }
 
   revalidatePath(`/matches/${matchId}`);
   revalidatePath(`/matches/${matchId}/rate`);
 
-  return { saved: true as const };
+  return { ok: true as const, saved: true as const };
 }

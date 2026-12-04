@@ -242,3 +242,30 @@ describe("switchMatchFormat: the organisers announce the list (2026-10-14)", () 
     expect(sendAdminNotice).not.toHaveBeenCalled();
   });
 });
+
+describe("switchMatchFormat: a refusal the organiser can meet is returned (2026-12-04)", () => {
+  // Next hides a thrown server action's message in production, so the
+  // switch page shows the returned sentence (lib/action-result.ts). The
+  // bot's "switch to 5 a side" reads the same core and still gets an Error.
+  const basketball = { ...fiveASide, sport: { name: "Basketball", playersPerTeam: 5 } };
+
+  it("a different sport: returned, and nothing is written", async () => {
+    arrange({ from: sevenASide, to: basketball, matchDate: TUE_2130_BST });
+    await expect(switchMatchFormat("match-1", "tuesday-5aside")).resolves.toEqual({
+      ok: false,
+      error: "Can't switch from Football 7-a-side to Basketball: they are different sports",
+    });
+    expect(matchUpdate).not.toHaveBeenCalled();
+    expect(attendanceUpdate).not.toHaveBeenCalled();
+    expect(botJobCreate).not.toHaveBeenCalled();
+  });
+
+  it("the core still throws an Error for its other callers", async () => {
+    arrange({ from: sevenASide, to: basketball, matchDate: TUE_2130_BST });
+    const { switchMatchToActivity } = await import("@/lib/activity-format-switch");
+    const { UserFacingError } = await import("@/lib/action-result");
+    const p = switchMatchToActivity({ matchId: "match-1", newActivityId: "tuesday-5aside", actorUserId: "admin-1" });
+    await expect(p).rejects.toBeInstanceOf(UserFacingError);
+    await expect(p).rejects.toThrow(/different sports/);
+  });
+});

@@ -7,10 +7,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Metadata } from "next";
 
-vi.mock("next/font/google", () => {
-  const font = () => ({ variable: "", className: "" });
-  return { Inter: font, Plus_Jakarta_Sans: font, Geist_Mono: font };
-});
+vi.mock("next/font/local", () => ({
+  default: () => ({ className: "", style: { fontFamily: "" } }),
+}));
 vi.mock("../globals.css", () => ({}));
 vi.mock("@/components/providers", () => ({ Providers: () => null }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: () => null }));

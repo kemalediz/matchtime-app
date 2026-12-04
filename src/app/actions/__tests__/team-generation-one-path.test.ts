@@ -363,16 +363,19 @@ describe("the admin gate survived the delegation", () => {
 // ─────────────────────────── the error contract ───────────────────────────
 
 describe("the admin UI's existing error contract", () => {
-  // The page does `try { await generateTeams(...) } catch (err) {
-  // toast.error(err.message) }`. The shared helper RETURNS
-  // `{ ok: false, reason }`, so the action has to translate — and the
-  // reason has to survive as a message an admin can act on.
-  it("too few players still throws, with both numbers in the message", async () => {
+  // The shared helper RETURNS `{ ok: false, reason }`, and since
+  // 2026-12-04 the action returns it on as `{ ok: false, error }`: Next
+  // hides a thrown server action's message in production, so the page
+  // shows the returned sentence through `callAction`
+  // (lib/action-result.ts). The reason has to survive as a message an
+  // admin can act on.
+  it("too few players is returned, with both numbers in the message", async () => {
     const row = buildMatchRow();
     row.attendances = row.attendances.slice(0, 4);
     matchRow = row;
-    await expect(generateTeams(MATCH_ID)).rejects.toThrow(/4/);
-    await expect(generateTeams(MATCH_ID)).rejects.toThrow(/6/);
+    const r = await generateTeams(MATCH_ID);
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/4/) });
+    expect(r).toMatchObject({ error: expect.stringMatching(/6/) });
     expect(writes).toEqual([]);
   });
 
@@ -389,7 +392,7 @@ describe("the admin UI's existing error contract", () => {
     const row = buildMatchRow();
     row.status = "COMPLETED";
     matchRow = row;
-    await expect(generateTeams(MATCH_ID)).rejects.toThrow(/completed/i);
+    await expect(generateTeams(MATCH_ID)).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/completed/i) });
     expect(writes).toEqual([]);
   });
 

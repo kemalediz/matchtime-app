@@ -104,7 +104,7 @@ describe("generateMatchesForActivity", () => {
   it("refuses a second match on the same day", async () => {
     matchFindFirst.mockResolvedValue({ id: "m1" });
     vi.setSystemTime(new Date("2026-07-01T10:00:00.000Z"));
-    await expect(generateMatchesForActivity("act1")).rejects.toThrow("Match already exists for this date");
+    await expect(generateMatchesForActivity("act1")).resolves.toEqual({ ok: false, error: "Match already exists for this date" });
     expect(matchCreate).not.toHaveBeenCalled();
   });
 });

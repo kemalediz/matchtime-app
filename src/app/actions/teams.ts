@@ -9,6 +9,7 @@ import {
   type GenerateTeamsOptions,
 } from "@/lib/team-generation";
 import { revalidatePath } from "next/cache";
+import { refusal, type Refusal } from "@/lib/action-result";
 
 /**
  * ── TOMBSTONE: THE SECOND RATING FORMULA (deleted 2026-09-15) ────────
@@ -104,16 +105,20 @@ import { revalidatePath } from "next/cache";
  *     zero BotJob rows.
  *
  *  3. THE RETURN SHAPE IS TRANSLATED, NOT PASSED THROUGH.
- *     The helper returns `{ ok: false, reason }`; the admin page does
- *     `try { await generateTeams(...) } catch (e) { toast.error(
- *     e.message) }`. So a refusal is re-thrown as an Error carrying the
- *     helper's reason, which is written to be read by a human ("not
- *     enough confirmed players — 9/14").
+ *     The helper returns `{ ok: false, reason }`; the action returns it
+ *     as `{ ok: false, error }` (2026-12-04), and the page shows it
+ *     through `callAction`. It used to be re-thrown as an Error, and Next
+ *     hides a thrown server action's message in a production build, so
+ *     the admin saw "An error occurred in the Server Components render"
+ *     instead of the helper's reason, which is written to be read by a
+ *     human ("not enough confirmed players, 9/14"). Not signed in, not
+ *     an admin and a missing match are still thrown
+ *     (lib/action-result.ts).
  */
 export async function generateTeams(
   matchId: string,
   opts: GenerateTeamsOptions = {},
-) {
+): Promise<void | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -130,13 +135,15 @@ export async function generateTeams(
   await requireOrgAdmin(session.user.id, match.activity.orgId);
 
   const result = await generateTeamsForMatch(matchId, opts);
-  if (!result.ok) throw new Error(result.reason);
+  if (!result.ok) return refusal(result.reason);
 
   revalidatePath(`/matches/${matchId}`);
   revalidatePath(`/admin/matches/${matchId}/teams`);
 }
 
-export async function swapPlayers(matchId: string, playerId1: string, playerId2: string) {
+/** Swap two players across the teams. A pick the admin can fix (one not
+ *  on a team, both on the same side) is returned, before any write. */
+export async function swapPlayers(matchId: string, playerId1: string, playerId2: string): Promise<void | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
 
@@ -155,8 +162,8 @@ export async function swapPlayers(matchId: string, playerId1: string, playerId2:
     where: { matchId_userId: { matchId, userId: playerId2 } },
   });
 
-  if (!assignment1 || !assignment2) throw new Error("Players not assigned to teams");
-  if (assignment1.team === assignment2.team) throw new Error("Players are on the same team");
+  if (!assignment1 || !assignment2) return refusal("Players not assigned to teams");
+  if (assignment1.team === assignment2.team) return refusal("Players are on the same team");
 
   await db.teamAssignment.update({
     where: { id: assignment1.id },
@@ -202,7 +209,7 @@ export async function swapTeamColours(matchId: string) {
  * by hand (no rebalance) — combined with the page's two-player swap, this
  * covers arbitrary corrections without DB surgery.
  */
-export async function movePlayerToOtherTeam(matchId: string, userId: string) {
+export async function movePlayerToOtherTeam(matchId: string, userId: string): Promise<void | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const match = await db.match.findUnique({ where: { id: matchId }, include: { activity: true } });
@@ -212,7 +219,7 @@ export async function movePlayerToOtherTeam(matchId: string, userId: string) {
   const a = await db.teamAssignment.findUnique({
     where: { matchId_userId: { matchId, userId } },
   });
-  if (!a) throw new Error("Player isn't assigned to a team");
+  if (!a) return refusal("Player isn't assigned to a team");
   await db.teamAssignment.update({
     where: { id: a.id },
     data: { team: a.team === "RED" ? "YELLOW" : "RED" },

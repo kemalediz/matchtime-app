@@ -9,7 +9,12 @@ import {
   DEFAULT_BATCH_SIZE,
   listSpecFiles,
   MIN_FREE_GB_ENV,
-  isWholeFolderSelection,
+  batchPlaywrightArgs,
+  batchRunCommand,
+  shellWord,
+  MemoryFloorWatch,
+  waitForMemoryFloor,
+  formatRunSummary,
   memoryVerdict,
   minFreeBytes,
   parseBatchArgs,
@@ -58,8 +63,8 @@ describe("listSpecFiles", () => {
 });
 
 describe("parseBatchArgs", () => {
-  it("reads folders, size and a resume point, and forwards Playwright flags to every batch", () => {
-    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--grep", "pay"])).toEqual({
+  it("reads paths, size and a resume point; Playwright flags go after -- and reach every batch", () => {
+    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--", "--grep", "pay"])).toEqual({
       dirs: ["web"],
       size: 4,
       start: 3,
@@ -84,25 +89,34 @@ describe("parseBatchArgs", () => {
     expect(() => parseBatchArgs([])).toThrow(/folder/);
     expect(() => parseBatchArgs(["--size", "3"])).toThrow(/folder/);
   });
+
+  it("never lets a flag swallow the folder after it: a Playwright flag before -- is refused", () => {
+    expect(() => parseBatchArgs(["--headed", "web"])).toThrow(/after --/);
+    expect(() => parseBatchArgs(["web", "--grep", "pay"])).toThrow(/after --/);
+    // After --, everything is Playwright's, folder-looking words included.
+    expect(parseBatchArgs(["web", "--", "--headed", "api"]).passthrough).toEqual(["--headed", "api"]);
+  });
 });
 
-describe("isWholeFolderSelection", () => {
-  it("spots a run of the whole web folder on one server", () => {
-    for (const a of [["web"], ["web/"], ["e2e/web"], ["e2e/web/", "--reporter", "line"]]) {
-      expect(isWholeFolderSelection(a, "web")).toBe(true);
-    }
+describe("batchPlaywrightArgs", () => {
+  it("names each file exactly, forwards the flags, and passes a batch the --grep leaves empty", () => {
+    expect(batchPlaywrightArgs(["web/pay.spec.ts"], ["--grep", "nothing-here"])).toEqual([
+      "e2e/web/pay\\.spec\\.ts$",
+      "--grep",
+      "nothing-here",
+      "--pass-with-no-tests",
+    ]);
   });
 
-  it("lets a single file or a pattern through", () => {
-    expect(isWholeFolderSelection(["web/pay.spec.ts"], "web")).toBe(false);
-    expect(isWholeFolderSelection(["sim/"], "web")).toBe(false);
-    expect(isWholeFolderSelection([], "web")).toBe(false);
+  it("does not add --pass-with-no-tests twice", () => {
+    const args = batchPlaywrightArgs(["web/a.spec.ts"], ["--pass-with-no-tests"]);
+    expect(args.filter((a) => a === "--pass-with-no-tests")).toHaveLength(1);
   });
 });
 
 describe("the memory floor", () => {
-  it("is 8 GB unless the run says otherwise", () => {
-    expect(minFreeBytes({})).toBe(8 * GB);
+  it("is 6 GB unless the run says otherwise (CS2 runs on Hyper-V Dynamic Memory)", () => {
+    expect(minFreeBytes({})).toBe(6 * GB);
     expect(minFreeBytes({ [MIN_FREE_GB_ENV]: "6" })).toBe(6 * GB);
   });
 
@@ -118,5 +132,114 @@ describe("the memory floor", () => {
       expect(v.message).toContain("7.5 GB");
       expect(v.message).toContain("8.0 GB");
     }
+  });
+});
+
+describe("formatRunSummary", () => {
+  it("lists every part, the stopped and not-run ones too, with the counts and the resume hint", () => {
+    const text = formatRunSummary(
+      "batches",
+      [
+        { label: "batch 1/4", status: "passed" },
+        { label: "batch 2/4", status: "failed", code: 1 },
+        { label: "batch 3/4", status: "stopped", detail: "free memory under the floor" },
+        { label: "batch 4/4", status: "not run" },
+      ],
+      "resume with --start 3",
+    );
+    expect(text).toContain("batch 1/4");
+    expect(text).toMatch(/FAILED \(exit 1\)\s+batch 2\/4/);
+    expect(text).toMatch(/STOPPED\s+batch 3\/4.*free memory under the floor/);
+    expect(text).toMatch(/not run\s+batch 4\/4/);
+    expect(text).toMatch(/1\/4 passed/);
+    expect(text).toMatch(/1 failed/);
+    expect(text).toMatch(/1 stopped/);
+    expect(text).toMatch(/1 not run/);
+    expect(text).toContain("resume with --start 3");
+  });
+
+  it("an errored part says so", () => {
+    expect(formatRunSummary("full suite", [{ label: "api/", status: "errored", detail: "port taken" }])).toMatch(/ERRORED\s+api\/.*port taken/);
+  });
+
+  it("all passed reads as such, with no hint", () => {
+    expect(formatRunSummary("batches", [{ label: "batch 1/1", status: "passed" }])).toMatch(/1\/1 passed\.$/m);
+  });
+});
+
+describe("batchRunCommand: a resume hint is a whole command", () => {
+  const args = { dirs: ["web/play", "api"], size: 4, start: 1, end: null, passthrough: ["--grep", "pay me"] };
+  it("names the folders, the size, the range and the forwarded flags", () => {
+    expect(batchRunCommand(args, 3, 3)).toBe('npx tsx e2e/run.ts --batch web/play api --size 4 --start 3 --end 3 -- --grep "pay me"');
+    expect(batchRunCommand({ ...args, passthrough: [] }, 5)).toBe("npx tsx e2e/run.ts --batch web/play api --size 4 --start 5");
+  });
+});
+
+describe("the memory floor under Hyper-V Dynamic Memory", () => {
+  it("a reading under the floor waits; one back over it clears the wait", () => {
+    const w = new MemoryFloorWatch(6 * GB, 30_000);
+    expect(w.observe(7 * GB, 0).state).toBe("ok");
+    expect(w.observe(5 * GB, 2_000).state).toBe("waiting");
+    expect(w.observe(6.5 * GB, 4_000).state).toBe("ok");
+    expect(w.observe(5 * GB, 40_000).state).toBe("waiting"); // the grace starts again
+  });
+
+  it("stops once free memory stayed under the floor for the whole grace, listing what it saw", () => {
+    const w = new MemoryFloorWatch(6 * GB, 30_000);
+    w.observe(5 * GB, 0);
+    w.observe(5.5 * GB, 15_000);
+    const v = w.observe(5.2 * GB, 30_000);
+    expect(v.state).toBe("stop");
+    if (v.state === "stop") {
+      expect(v.message).toContain("6.0 GB");
+      expect(v.message).toMatch(/5\.0 GB.*5\.5 GB.*5\.2 GB/);
+      expect(v.message).toMatch(/30 s/);
+      expect(v.message).toMatch(/Dynamic Memory/);
+    }
+  });
+
+  it("waitForMemoryFloor returns at once when free memory is over the floor", async () => {
+    const r = await waitForMemoryFloor({ floor: 6 * GB, readFree: () => 9 * GB, sleep: async () => {}, now: () => 0 });
+    expect(r).toEqual({ ok: true, waitedMs: 0, readings: [9 * GB] });
+  });
+
+  it("waitForMemoryFloor re-samples while Hyper-V adds memory, and passes once it is back over", async () => {
+    let t = 0;
+    const seq = [5 * GB, 5.5 * GB, 7 * GB];
+    const r = await waitForMemoryFloor({
+      floor: 6 * GB,
+      readFree: () => seq.shift() ?? 7 * GB,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      now: () => t,
+      stepMs: 3_000,
+    });
+    expect(r).toEqual({ ok: true, waitedMs: 6_000, readings: [5 * GB, 5.5 * GB, 7 * GB] });
+  });
+
+  it("waitForMemoryFloor gives up after about 30 s and says what it saw", async () => {
+    let t = 0;
+    const r = await waitForMemoryFloor({
+      floor: 6 * GB,
+      readFree: () => 5 * GB,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      now: () => t,
+      stepMs: 3_000,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/5\.0 GB/);
+    expect(t).toBeGreaterThanOrEqual(30_000);
+    expect(t).toBeLessThan(40_000);
+  });
+});
+
+describe("shellWord", () => {
+  it("leaves plain words alone and quotes the rest, escaping what a shell would expand", () => {
+    expect(shellWord("web/play")).toBe("web/play");
+    expect(shellWord("pay me")).toBe('"pay me"');
+    expect(shellWord('a"b$c')).toBe('"a\\"b\\$c"');
   });
 });

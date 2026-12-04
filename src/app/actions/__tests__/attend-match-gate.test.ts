@@ -49,7 +49,12 @@ vi.mock("@/lib/attendance", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { attendMatch } from "@/app/actions/attendance";
+import { attendMatch, dropFromMatch } from "@/app/actions/attendance";
+import { UserFacingError } from "@/lib/action-result";
+
+/** A refusal the page shows: returned, never thrown (2026-12-04). Next
+ *  hides a thrown server action message in a production build. */
+const refusedWith = (re: RegExp) => ({ ok: false, error: expect.stringMatching(re) });
 
 /**
  * The match row the action reads, carrying its org's SWEEP CLOCK.
@@ -99,15 +104,15 @@ describe("attendMatch — group-membership gate", () => {
       role: "PLAYER",
     });
 
-    await expect(attendMatch("match-1")).rejects.toThrow(
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(
       /You need to be in the Sutton FC WhatsApp group to mark yourself in/,
-    );
+    ));
     expect(registerAttendance).not.toHaveBeenCalled();
   });
 
   it("BLOCKS someone with no membership at all", async () => {
     membershipFindUnique.mockResolvedValue(null);
-    await expect(attendMatch("match-1")).rejects.toThrow(/Sutton FC WhatsApp group/);
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(/Sutton FC WhatsApp group/));
     expect(registerAttendance).not.toHaveBeenCalled();
   });
 
@@ -118,7 +123,7 @@ describe("attendMatch — group-membership gate", () => {
       role: "PLAYER",
     });
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(registerAttendance).toHaveBeenCalledWith("user-1", "match-1", {
       event: {
         cause: "self-attendance",
@@ -198,7 +203,7 @@ describe("attendMatch — out-of-band group announcement", () => {
 
   it("a failing announcement never breaks the registration", async () => {
     announce.mockRejectedValue(new Error("bot job queue down"));
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(registerAttendance).toHaveBeenCalled();
   });
 
@@ -208,7 +213,7 @@ describe("attendMatch — out-of-band group announcement", () => {
       lastSeenInGroupAt: null,
       role: "PLAYER",
     });
-    await expect(attendMatch("match-1")).rejects.toThrow(/WhatsApp group/);
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(/WhatsApp group/));
     expect(announce).not.toHaveBeenCalled();
   });
 });
@@ -286,7 +291,7 @@ describe("attendMatch — degraded participant sweep", () => {
     membershipFindUnique.mockResolvedValue(neverSeenPlayer);
     attendanceCount.mockResolvedValue(1);
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(registerAttendance).toHaveBeenCalled();
   });
 
@@ -300,9 +305,9 @@ describe("attendMatch — degraded participant sweep", () => {
     attendanceCount.mockResolvedValue(99);
     analyzedMessageCount.mockResolvedValue(99);
 
-    await expect(attendMatch("match-1")).rejects.toThrow(
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(
       /You need to be in the Sutton FC WhatsApp group/,
-    );
+    ));
     expect(attendanceCount).not.toHaveBeenCalled();
     expect(analyzedMessageCount).not.toHaveBeenCalled();
   });
@@ -312,7 +317,7 @@ describe("attendMatch — degraded participant sweep", () => {
     membershipFindUnique.mockResolvedValue(neverSeenPlayer);
     attendanceCount.mockResolvedValue(2);
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(registerAttendance).toHaveBeenCalledWith("user-1", "match-1", {
       event: {
         cause: "self-attendance",
@@ -332,7 +337,7 @@ describe("attendMatch — degraded participant sweep", () => {
     matchFindUnique.mockResolvedValue(matchRow(STALE));
     analyzedMessageCount.mockResolvedValue(4);
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(analyzedMessageCount).toHaveBeenCalledWith({
       where: { orgId: "org-1", authorUserId: "user-1" },
     });
@@ -342,7 +347,7 @@ describe("attendMatch — degraded participant sweep", () => {
     membershipFindUnique.mockResolvedValue(neverSeenPlayer);
     matchFindUnique.mockResolvedValue(matchRow(STALE));
 
-    await expect(attendMatch("match-1")).rejects.toThrow(/cannot confirm your place/i);
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(/cannot confirm your place/i));
     expect(registerAttendance).not.toHaveBeenCalled();
     expect(announce).not.toHaveBeenCalled();
   });
@@ -351,8 +356,9 @@ describe("attendMatch — degraded participant sweep", () => {
     membershipFindUnique.mockResolvedValue(neverSeenPlayer);
     matchFindUnique.mockResolvedValue(matchRow(STALE));
 
-    const err = await attendMatch("match-1").catch((e: Error) => e);
-    const msg = (err as Error).message;
+    const res = await attendMatch("match-1");
+    expect(res.ok).toBe(false);
+    const msg = res.ok ? "" : res.error;
     expect(msg).toContain("Sutton FC");
     expect(msg).not.toMatch(/You need to be in the/);
     expect(msg).toMatch(/\bIN\b/);
@@ -363,7 +369,7 @@ describe("attendMatch — degraded participant sweep", () => {
     matchFindUnique.mockResolvedValue(matchRow(null));
     attendanceCount.mockResolvedValue(1);
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
   });
 
   it("DENIES a member who LEFT even when the sweep is stale, with the plain message", async () => {
@@ -376,9 +382,9 @@ describe("attendMatch — degraded participant sweep", () => {
     attendanceCount.mockResolvedValue(50);
     analyzedMessageCount.mockResolvedValue(50);
 
-    await expect(attendMatch("match-1")).rejects.toThrow(
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(
       /You need to be in the Sutton FC WhatsApp group/,
-    );
+    ));
     expect(registerAttendance).not.toHaveBeenCalled();
   });
 
@@ -387,9 +393,9 @@ describe("attendMatch — degraded participant sweep", () => {
     attendanceCount.mockResolvedValue(99);
     analyzedMessageCount.mockResolvedValue(99);
 
-    await expect(attendMatch("match-1")).rejects.toThrow(
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(
       /You need to be in the Sutton FC WhatsApp group/,
-    );
+    ));
     expect(attendanceCount).not.toHaveBeenCalled();
     expect(analyzedMessageCount).not.toHaveBeenCalled();
   });
@@ -463,7 +469,7 @@ describe("attendMatch — Raihan: a sighting earned by posting", () => {
     attendanceCount.mockResolvedValue(0);
     analyzedMessageCount.mockResolvedValue(0);
 
-    await expect(attendMatch("match-1")).rejects.toThrow(/cannot confirm your place/i);
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(/cannot confirm your place/i));
     expect(registerAttendance).not.toHaveBeenCalled();
   });
 
@@ -478,7 +484,7 @@ describe("attendMatch — Raihan: a sighting earned by posting", () => {
     attendanceCount.mockResolvedValue(0);
     analyzedMessageCount.mockResolvedValue(0);
 
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "CONFIRMED", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "CONFIRMED", organiser: false });
     expect(registerAttendance).toHaveBeenCalled();
     // Not the degraded fallback — the plain `seen-in-group` allow.
     expect(attendanceCount).not.toHaveBeenCalled();
@@ -502,11 +508,53 @@ describe("attendMatch: returns the status the write left", () => {
       activity: { orgId: "org-1", org: { name: "FNF", lastParticipantSweepAt: new Date(), benchPickMode: "organiser" } },
     });
     registerAttendance.mockResolvedValue({ status: "BENCH", position: 9, slot: 1, confirmedCount: 17, maxPlayers: 18 });
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "BENCH", organiser: true });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "BENCH", organiser: true });
   });
 
   it("a BENCH in a first-come club comes back as BENCH, not organiser", async () => {
     registerAttendance.mockResolvedValue({ status: "BENCH", position: 15, slot: 1, confirmedCount: 14, maxPlayers: 14 });
-    await expect(attendMatch("match-1")).resolves.toEqual({ status: "BENCH", organiser: false });
+    await expect(attendMatch("match-1")).resolves.toEqual({ ok: true, status: "BENCH", organiser: false });
+  });
+});
+
+/**
+ * The writer's own refusals reach the page as a returned sentence too
+ * (2026-12-04): a `UserFacingError` from registerAttendance /
+ * cancelAttendance becomes `{ ok: false, error }`; anything else is still
+ * thrown, so an internal failure never reaches the page as text.
+ */
+describe("attendMatch / dropFromMatch: the writer's refusals are returned", () => {
+  beforeEach(() => {
+    membershipFindUnique.mockResolvedValue({ leftAt: null, lastSeenInGroupAt: new Date(), role: "PLAYER" });
+  });
+
+  it("an earlier game still in flight comes back as a refusal, and nothing is announced", async () => {
+    registerAttendance.mockRejectedValue(
+      new UserFacingError("Previous match (2026-12-01) hasn't been completed yet, so you can't register for the next one yet."),
+    );
+    await expect(attendMatch("match-1")).resolves.toEqual(refusedWith(/Previous match \(2026-12-01\)/));
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("an internal failure in the write is still thrown", async () => {
+    registerAttendance.mockRejectedValue(new Error("deadlock detected"));
+    await expect(attendMatch("match-1")).rejects.toThrow(/deadlock/);
+  });
+
+  it("dropFromMatch returns { ok: true } on success", async () => {
+    cancelAttendance.mockResolvedValue({ status: "DROPPED" });
+    await expect(dropFromMatch("match-1")).resolves.toEqual({ ok: true });
+  });
+
+  it("dropFromMatch returns the writer's refusal", async () => {
+    cancelAttendance.mockRejectedValue(new UserFacingError("Not attending this match"));
+    await expect(dropFromMatch("match-1")).resolves.toEqual({ ok: false, error: "Not attending this match" });
+  });
+
+  it("dropFromMatch still throws an internal failure and when not signed in", async () => {
+    cancelAttendance.mockRejectedValue(new Error("connection reset"));
+    await expect(dropFromMatch("match-1")).rejects.toThrow(/connection reset/);
+    authMock.mockResolvedValue(null);
+    await expect(dropFromMatch("match-1")).rejects.toThrow(/Not authenticated/);
   });
 });

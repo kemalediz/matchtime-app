@@ -23,7 +23,7 @@ vi.mock("@/lib/org", () => ({ requireOrgAdmin: vi.fn(async () => undefined), isS
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/db", () => ({
-  db: { organisation: { update: orgUpdate }, membership: { findUnique: membership } },
+  db: { organisation: { update: orgUpdate, findUnique: async () => ({ language: "en" }) }, membership: { findUnique: membership } },
 }));
 vi.mock("@/lib/club-billing-dms", () => ({ onBillingContactChanged: changed }));
 
@@ -45,7 +45,7 @@ describe("setPaymentHolder and the club fee", () => {
 
   it("a refused collector (no phone) changes nothing and tells nobody", async () => {
     membership.mockResolvedValue({ user: { name: "Nophone", phoneNumber: null } });
-    await expect(setPaymentHolder("org-1", "u-x")).rejects.toThrow();
+    await expect(setPaymentHolder("org-1", "u-x")).resolves.toMatchObject({ ok: false });
     expect(changed).not.toHaveBeenCalled();
   });
 

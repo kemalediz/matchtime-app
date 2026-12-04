@@ -28,6 +28,15 @@ import { markDirectPaymentPending, resolvePayContext } from "@/lib/direct-paymen
 import { unwaiveMatchFee, waiveMatchFee } from "@/lib/fee-waiver";
 import { formatLondon } from "@/lib/london-time";
 import { announcePaymentsLiveIfJustLive, readPaymentLiveState } from "@/lib/payments-live-announce";
+import { refusal, type Refusal } from "@/lib/action-result";
+import { t } from "@/lib/i18n/t";
+
+/** The club's language, read only on a refusal path (the settings page's
+ *  refusals are shown as written, in the club's language). */
+async function clubLang(orgId: string): Promise<string | null> {
+  const org = await db.organisation.findUnique({ where: { id: orgId }, select: { language: true } });
+  return org?.language ?? null;
+}
 
 // ── Connect onboarding (money collector links their bank) ────────────
 
@@ -112,7 +121,7 @@ export async function refreshCollectorStatus(orgId: string): Promise<{ chargesEn
  * the right tool for "I want the money to go to a different account now"
  * (vs. resetCollectorConnect, which wipes the account entirely).
  */
-export async function openCollectorDashboard(orgId: string): Promise<{ url: string }> {
+export async function openCollectorDashboard(orgId: string): Promise<{ url: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, orgId);
@@ -120,9 +129,11 @@ export async function openCollectorDashboard(orgId: string): Promise<{ url: stri
 
   const org = await db.organisation.findUnique({
     where: { id: orgId },
-    select: { stripeConnectAccountId: true },
+    select: { stripeConnectAccountId: true, language: true },
   });
-  if (!org?.stripeConnectAccountId) throw new Error("No connected bank to manage yet");
+  // Returned, not thrown: Next hides a thrown action's message in
+  // production (lib/action-result.ts). Never a link from a refusal.
+  if (!org?.stripeConnectAccountId) return refusal(t(org?.language).st_bank_none_yet);
 
   const url = await createDashboardLoginLink(org.stripeConnectAccountId);
   return { url };
@@ -139,20 +150,19 @@ export async function openCollectorDashboard(orgId: string): Promise<{ url: stri
 export async function setPaymentHolder(
   orgId: string,
   userId: string,
-): Promise<{ ok: true; name: string | null }> {
+): Promise<{ ok: true; name: string | null } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   await requireOrgAdmin(session.user.id, orgId);
 
   // The collector must be a member of this org (and have a phone to be DM'd).
+  // A refusal is returned, in the club's language, before any write.
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId, orgId } },
     select: { user: { select: { name: true, phoneNumber: true } } },
   });
-  if (!membership) throw new Error("That person isn't a member of this group");
-  if (!membership.user.phoneNumber) {
-    throw new Error("That person has no phone number on file, so they can't receive collection messages");
-  }
+  if (!membership) return refusal(t(await clubLang(orgId)).st_collector_not_member);
+  if (!membership.user.phoneNumber) return refusal(t(await clubLang(orgId)).st_collector_no_phone);
 
   await db.organisation.update({ where: { id: orgId }, data: { paymentHolderId: userId } });
   // Club fee billing (slice B4): a billed club's new collector is told,
@@ -177,31 +187,31 @@ export async function resetCollectorConnect(orgId: string): Promise<{ ok: true }
 
 // ── Player pays ──────────────────────────────────────────────────────
 
-/** The pay guards, as a throw: the pay page shows the message as a
- *  toast. The guards themselves live in lib/direct-payment.ts, shared
- *  with settle-directly and the "Paid" DM. */
-async function loadPayContext(userId: string, matchId: string) {
-  const ctx = await resolvePayContext(userId, matchId);
-  if (!ctx.ok) throw new Error(ctx.reason);
-  return ctx;
-}
-
 /** Card / Pay by Bank → create a Checkout session on the connected
- *  account and return its URL for the client to redirect to. */
+ *  account and return its URL for the client to redirect to.
+ *
+ *  A refusal the player can meet (the shared pay guards in
+ *  lib/direct-payment.ts, a switched-off method, a bank not yet
+ *  connected) is RETURNED and the pay page toasts it: Next hides the
+ *  message of a thrown server action error in a production build
+ *  (lib/action-result.ts). Not being signed in, or Stripe itself
+ *  failing, is still thrown; the page shows its own fallback. */
 export async function payByMethod(
   matchId: string,
   method: "card" | "pay_by_bank",
   quantity = 1,
-): Promise<{ url: string }> {
+): Promise<{ ok: true; url: string } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const userId = session.user.id;
-  const { match, org, base } = await loadPayContext(userId, matchId);
+  const ctx = await resolvePayContext(userId, matchId);
+  if (!ctx.ok) return refusal(ctx.reason);
+  const { match, org, base } = ctx;
 
-  if (method === "card" && !org.payMethodCard) throw new Error("Card payments are off");
-  if (method === "pay_by_bank" && !org.payMethodPayByBank) throw new Error("Pay by Bank is off");
+  if (method === "card" && !org.payMethodCard) return refusal("Card payments are off");
+  if (method === "pay_by_bank" && !org.payMethodPayByBank) return refusal("Pay by Bank is off");
   if (!org.stripeConnectAccountId || !org.stripeChargesEnabled) {
-    throw new Error("The organiser hasn't finished connecting their bank yet");
+    return refusal("The organiser hasn't finished connecting their bank yet");
   }
 
   const qty = Math.max(1, Math.min(10, Math.floor(quantity)));
@@ -232,18 +242,19 @@ export async function payByMethod(
     // they tapped direct first and then changed their mind.
     data: { paymentMethod: method, paymentAmount: total, paymentQuantity: qty, directPendingAt: null },
   });
-  return { url };
+  return { ok: true, url };
 }
 
 /** "Pay the collector directly" → flag pending + DM the collector to
  *  confirm. The whole behaviour is `markDirectPaymentPending`, shared with
  *  a player who DMs MatchTime "Paid" (lib/payment-claim.ts). Never sets
- *  paidAt: only `confirmDirectPayment` below does, for a direct payment. */
-export async function payDirect(matchId: string, quantity = 1): Promise<{ ok: true }> {
+ *  paidAt: only `confirmDirectPayment` below does, for a direct payment.
+ *  Its refusals are returned, as `payByMethod`'s are. */
+export async function payDirect(matchId: string, quantity = 1): Promise<{ ok: true } | Refusal> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");
   const r = await markDirectPaymentPending({ userId: session.user.id, matchId, quantity, via: "pay-page" });
-  if (!r.ok) throw new Error(r.reason);
+  if (!r.ok) return refusal(r.reason);
   return { ok: true };
 }
 

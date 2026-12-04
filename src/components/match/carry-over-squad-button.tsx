@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Repeat } from "lucide-react";
 import { carryOverLastSquad } from "@/app/actions/matches";
 import { t } from "@/lib/i18n/t";
+import { callAction } from "@/lib/action-result";
 
 /**
  * Admin only, rolling-squad clubs only (2026-09-30): copies the last
@@ -27,22 +28,25 @@ export function CarryOverSquadButton({
     hint: s.carry_over_hint({ dateLabel: sourceDateLabel }),
     done: (count: number) => s.carry_over_done({ count }),
     nothing: s.carry_over_nothing,
+    failed: s.carry_over_failed,
   };
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
   async function carry() {
     setBusy(true);
-    try {
-      const { carried } = await carryOverLastSquad(matchId);
-      if (carried > 0) toast.success(labels.done(carried));
+    // A refusal (the rolling squad is off) is toasted as written; a thrown
+    // error shows the fallback, because Next hides its message in
+    // production (lib/action-result.ts).
+    const r = await callAction(() => carryOverLastSquad(matchId), labels.failed);
+    if (r.ok) {
+      if (r.value.carried > 0) toast.success(labels.done(r.value.carried));
       else toast(labels.nothing);
       router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : labels.nothing);
-    } finally {
-      setBusy(false);
+    } else {
+      toast.error(r.message);
     }
+    setBusy(false);
   }
 
   return (

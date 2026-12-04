@@ -50,10 +50,13 @@ describe("a score for a game marked as not played meanwhile", () => {
     expect(elo.reconcileMatchElo).not.toHaveBeenCalled();
   });
 
-  it("the dashboard's updateMatchScore: the error is the plain line, in the club's language", async () => {
+  it("the dashboard's updateMatchScore: the refusal is the plain line, in the club's language, returned not thrown", async () => {
     dbMock.match.findUnique.mockResolvedValue({ id: "m1", status: "COMPLETED", date: KICKOFF, activity: { orgId: "org1", matchDurationMins: 60, org: { language: "tr" } } });
     const { updateMatchScore } = await import("@/app/actions/matches");
-    await expect(updateMatchScore("m1", { redScore: 5, yellowScore: 3 })).rejects.toThrow("Bu maç oynanmadı olarak işaretli, bu yüzden skor kaydetmedim.");
+    await expect(updateMatchScore("m1", { redScore: 5, yellowScore: 3 })).resolves.toEqual({
+      ok: false,
+      error: "Bu maç oynanmadı olarak işaretli, bu yüzden skor kaydetmedim.",
+    });
     expect(elo.reconcileMatchElo).not.toHaveBeenCalled();
   });
 });

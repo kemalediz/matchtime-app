@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { overrideResponse } from "@/app/actions/roster-survey";
+import { callAction } from "@/lib/action-result";
 
 type Resp = "in" | "maybe" | "out" | "unclear";
 
@@ -40,13 +41,12 @@ export function ResponseRow({
   const pill = PILL[status];
 
   function setOverride(next: Resp) {
+    // A thrown error shows the fallback, never its message: Next hides it
+    // in production (lib/action-result.ts).
     start(async () => {
-      try {
-        await overrideResponse({ surveyId, userId, response: next });
-        toast.success(`Set ${name} to ${next}`);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed");
-      }
+      const r = await callAction(() => overrideResponse({ surveyId, userId, response: next }), "Failed");
+      if (r.ok) toast.success(`Set ${name} to ${next}`);
+      else toast.error(r.message);
     });
   }
 

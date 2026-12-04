@@ -60,7 +60,8 @@ describe("the server action never writes what it was not asked to", () => {
   it("everything it writes comes out of activityUpdateData, and the request is never handed to Prisma", () => {
     // `venue`: so a venue sent back unchanged is not re-checked (a stored one-character venue).
     expect(action).toContain("activityUpdateData(formData, { feeSplitTotal: activity.feeSplitTotal, venue: activity.venue })");
-    expect(action).toContain("if (!update.ok) throw new Error(update.error);");
+    // A refused edit is RETURNED, not thrown (lib/action-result.ts), and nothing is written.
+    expect(action).toContain("if (!update.ok) return refusal(update.error);");
     expect(action).not.toMatch(/data:\s*formData/);
   });
 });

@@ -3384,6 +3384,8 @@ export const en = {
   carry_over_done: (p: { count: number }): string =>
     p.count === 1 ? "1 player carried over" : `${p.count} players carried over`,
   carry_over_nothing: "Nobody to carry over",
+  /** The carry-over itself failed (2026-12-04): never "Nobody to carry over". */
+  carry_over_failed: "Couldn't carry over the squad. Please try again.",
 
   // ── Weekly deadlines (2026-09-30), slice 3 of
   //    MDs/friday-group-features-plan-2026-09-30.md. New copy, house
@@ -3680,6 +3682,8 @@ export const en = {
     "Until a group is linked, admin messages keep going where they go now.",
   settings_admin_channel_saved: "Saved",
   settings_admin_channel_unlinked: "Unlinked. Admin messages now go to the owner by DM.",
+  settings_admin_channel_needs_link: "Link the admin group first.",
+  settings_admin_channel_not_admin_phone: "Choose an admin who has a phone number.",
 
 
   // ── Organiser pick (2026-10-01), slice 2b of
@@ -5663,6 +5667,7 @@ export const en = {
   st_team_names_saved: (p: { first: string; second: string }): string => `Teams will be called ${p.first} and ${p.second}`,
   st_team_names_reset: "Back to the default team names",
   st_team_names_failed: "Couldn't save team names",
+  st_team_names_same: "The two team names must be different",
   st_language_title: "Language",
   st_language_lead: "The language MatchTime speaks in this group: its posts in the group, its private messages to players and admins, and the posters.",
   st_language_saved: (p: { language: string }): string => `MatchTime will speak ${p.language} in this group`,
@@ -5688,6 +5693,8 @@ export const en = {
   st_collector_saved: (p: { name: string }): string => `Money collector set to ${p.name}`,
   st_collector_that_member: "that member",
   st_collector_failed: "Couldn't change collector",
+  st_collector_not_member: "That person isn't a member of this group",
+  st_collector_no_phone: "That person has no phone number on file, so they can't receive collection messages",
   st_bank_lead:
     "Card payments go straight to the money collector's bank (via Stripe). Connect it once and Stripe handles the rest. (“Pay directly” needs no bank.)",
   st_bank_stripe_help:
@@ -5709,6 +5716,7 @@ export const en = {
   st_bank_start_failed: "Couldn't start bank connect",
   st_bank_refresh_failed: "Couldn't refresh",
   st_bank_open_failed: "Couldn't open the bank dashboard",
+  st_bank_none_yet: "No connected bank to manage yet",
   st_bank_reset_failed: "Couldn't reset",
   st_wa_title: "MatchTime in your group",
   st_wa_enabled: "Enabled",

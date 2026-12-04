@@ -2436,6 +2436,7 @@ export const tr: Strings = {
   carry_over_hint: (p) => `${p.dateLabel} maçında oynayan herkesi bu maça ekler. Yine de YOKUM diyebilirler.`,
   carry_over_done: (p) => `${p.count} oyuncu aktarıldı`,
   carry_over_nothing: "Aktarılacak kimse yok",
+  carry_over_failed: "Kadro aktarılamadı. Lütfen tekrar deneyin.",
 
   // ── Haftalık saatler (2026-09-30) ──
   list_published_head: (p) => `📋 *${p.activityName}* listesi, *${p.dateLabel}*, ${p.venue}`,
@@ -2629,6 +2630,8 @@ export const tr: Strings = {
     "Bir grup bağlanana kadar yönetici mesajları şu an gittiği yere gitmeye devam eder.",
   settings_admin_channel_saved: "Kaydedildi",
   settings_admin_channel_unlinked: "Bağlantı kaldırıldı. Yönetici mesajları artık kulüp sahibine DM olarak gidiyor.",
+  settings_admin_channel_needs_link: "Önce yönetici grubunu bağlayın.",
+  settings_admin_channel_not_admin_phone: "Telefon numarası olan bir yönetici seçin.",
 
 
   // ── Organizatör seçimi (2026-10-01) ──
@@ -4052,6 +4055,7 @@ export const tr: Strings = {
   st_team_names_saved: (p) => `Takımların adı ${p.first} ve ${p.second} olacak`,
   st_team_names_reset: "Varsayılan takım adlarına dönüldü",
   st_team_names_failed: "Takım adları kaydedilemedi",
+  st_team_names_same: "İki takımın adı farklı olmalı",
   st_language_title: "Dil",
   st_language_lead: "MatchTime'ın bu grupta konuştuğu dil: grup mesajları, oyunculara ve yöneticilere özel mesajlar ve afişler.",
   st_language_saved: (p) => `MatchTime bu grupta ${p.language} konuşacak`,
@@ -4077,6 +4081,8 @@ export const tr: Strings = {
   st_collector_saved: (p) => `Para toplayan kişi: ${p.name}`,
   st_collector_that_member: "o üye",
   st_collector_failed: "Para toplayan kişi değiştirilemedi",
+  st_collector_not_member: "Bu kişi bu grubun üyesi değil",
+  st_collector_no_phone: "Bu kişinin kayıtlı telefon numarası yok, bu yüzden para toplama mesajlarını alamaz",
   st_bank_lead:
     "Kartla yapılan ödemeler Stripe üzerinden doğrudan para toplayan kişinin bankasına gider. Bir kez bağlayın, gerisini Stripe halleder. (“Doğrudan ödeme” için banka gerekmez.)",
   st_bank_stripe_help:
@@ -4098,6 +4104,7 @@ export const tr: Strings = {
   st_bank_start_failed: "Banka bağlantısı başlatılamadı",
   st_bank_refresh_failed: "Yenilenemedi",
   st_bank_open_failed: "Banka paneli açılamadı",
+  st_bank_none_yet: "Henüz yönetilecek bağlı bir banka yok",
   st_bank_reset_failed: "Sıfırlanamadı",
   st_wa_title: "MatchTime grubunuzda",
   st_wa_enabled: "Açık",

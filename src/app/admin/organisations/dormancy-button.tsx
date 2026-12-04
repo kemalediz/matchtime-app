@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Moon, Sun, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { markOrganisationDormant, reactivateOrganisation } from "@/app/actions/org";
+import { callAction } from "@/lib/action-result";
 
 /**
  * The one place a human declares a club gone — or brings it back.
@@ -38,28 +39,31 @@ export function DormancyButton({
     setTyped("");
   }
 
+  // A refusal (not the owner, slug mismatch, gone) is returned and shown
+  // as written; a thrown error shows the fallback, because Next hides its
+  // message in production (lib/action-result.ts).
   function onWake() {
     start(async () => {
-      try {
-        await reactivateOrganisation(orgId);
-        toast.success(`"${orgName}" is active again, fixtures resume tonight`);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't reactivate");
+      const r = await callAction(() => reactivateOrganisation(orgId), "Couldn't reactivate");
+      if (!r.ok) {
+        toast.error(r.message);
+        return;
       }
+      toast.success(`"${orgName}" is active again, fixtures resume tonight`);
     });
   }
 
   function onConfirm() {
     if (typed.trim() !== orgSlug) return;
     start(async () => {
-      try {
-        await markOrganisationDormant(orgId, orgSlug);
-        toast.success(`"${orgName}" marked dormant, no more fixtures will be created`);
-        setOpen(false);
-        setTyped("");
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't mark dormant");
+      const r = await callAction(() => markOrganisationDormant(orgId, orgSlug), "Couldn't mark dormant");
+      if (!r.ok) {
+        toast.error(r.message);
+        return;
       }
+      toast.success(`"${orgName}" marked dormant, no more fixtures will be created`);
+      setOpen(false);
+      setTyped("");
     });
   }
 
