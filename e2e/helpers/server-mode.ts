@@ -63,6 +63,8 @@ export const FORCE_BUILD_ENV = "MT_E2E_FORCE_BUILD";
  */
 export const NEEDS_DEV_SERVER: readonly string[] = [
   "web/admin-players-remove-bench.spec.ts",
+  "web/month-coverage-doors.spec.ts",
+  "web/month-coverage-seed-return.spec.ts",
   "web/month-payment.spec.ts",
   "web/month-setup.spec.ts",
   "web/monthly-squad.spec.ts",
