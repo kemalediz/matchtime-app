@@ -140,7 +140,7 @@ describe("the venue is checked only when it is being changed", () => {
 
   it("the web setup refuses one character too, and still turns an empty venue into TBD", () => {
     const action = readFileSync(path.resolve(__dirname, "../../app/actions/onboarding.ts"), "utf8");
-    expect(action).toContain("if (typedVenue.length > 0 && typedVenue.length < VENUE_MIN_LENGTH) throw new Error(VENUE_TOO_SHORT);");
+    expect(action).toContain("if (typedVenue.length > 0 && typedVenue.length < VENUE_MIN_LENGTH) return refusal(VENUE_TOO_SHORT);");
     expect(action).toContain('venue: data.activity.venue.trim() || "TBD",');
   });
 

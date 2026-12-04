@@ -39,6 +39,7 @@ import { renameDraftClub, setOpenSquadSetting, setOrgFeature, setOrgLanguage, se
 import { WeeklyDeadlineRows, type DayTimeValue } from "@/components/settings/weekly-deadline-rows";
 import { t } from "@/lib/i18n/t";
 import { startCollectorOnboarding, refreshCollectorStatus, resetCollectorConnect, openCollectorDashboard, setPaymentHolder } from "@/app/actions/payments";
+import { callAction } from "@/lib/action-result";
 import { FEATURE_META, OFFERED_FEATURE_META, type ToggleableKey } from "@/lib/org-features-meta";
 import { LANGS, LANG_LABELS, normaliseLang, type Lang } from "@/lib/i18n/lang";
 import { settingsNavCopy } from "@/lib/i18n/settings-nav";
@@ -261,25 +262,28 @@ export default function SettingsPage() {
   async function saveTeamLabels() {
     if (!org) return;
     setSavingTeamLabels(true);
-    try {
-      const { teamLabels } = await setOrgTeamLabels(org.id, teamRed, teamYellow);
-      setOrg((prev) => (prev ? { ...prev, teamLabels } : prev));
-      setTeamRed(teamLabels[0] ?? "");
-      setTeamYellow(teamLabels[1] ?? "");
-      const st = t(org.language);
-      toast.success(
-        teamLabels.length
-          ? st.st_team_names_saved({
-              first: teamLabels[0] || org.defaultTeamLabels?.[0] || "Red",
-              second: teamLabels[1] || org.defaultTeamLabels?.[1] || "Yellow",
-            })
-          : st.st_team_names_reset,
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_team_names_failed);
-    } finally {
-      setSavingTeamLabels(false);
+    const st = t(org.language);
+    // A refusal ("must be different") comes back as `{ ok: false, error }`
+    // and is shown as written; a thrown error shows the fallback, because
+    // Next hides its message in production (lib/action-result.ts).
+    const r = await callAction(() => setOrgTeamLabels(org.id, teamRed, teamYellow), st.st_team_names_failed);
+    setSavingTeamLabels(false);
+    if (!r.ok) {
+      toast.error(r.message);
+      return;
     }
+    const { teamLabels } = r.value;
+    setOrg((prev) => (prev ? { ...prev, teamLabels } : prev));
+    setTeamRed(teamLabels[0] ?? "");
+    setTeamYellow(teamLabels[1] ?? "");
+    toast.success(
+      teamLabels.length
+        ? st.st_team_names_saved({
+            first: teamLabels[0] || org.defaultTeamLabels?.[0] || "Red",
+            second: teamLabels[1] || org.defaultTeamLabels?.[1] || "Yellow",
+          })
+        : st.st_team_names_reset,
+    );
   }
 
   // Bot language. Saved on change; the select is the whole form.
@@ -293,7 +297,10 @@ export default function SettingsPage() {
       settingSaved();
       toast.success(t(language).st_language_saved({ language: LANG_LABELS[normaliseLang(language)] }));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_language_failed);
+      // Nothing here is the admin's to fix (the select offers only the
+      // languages MatchTime speaks); Next hides a thrown message anyway.
+      console.error(e);
+      toast.error(t(org.language).st_language_failed);
     } finally {
       setSavingLanguage(false);
     }
@@ -323,7 +330,10 @@ export default function SettingsPage() {
       setOrg((prev) =>
         prev ? { ...prev, features: { ...prev.features, [key]: !next } } : prev,
       );
-      toast.error(e instanceof Error ? e.message : t(org.language).st_save_failed);
+      // The page offers only switches the admin may flip; anything thrown
+      // is unexpected and Next hides its message in production.
+      console.error(e);
+      toast.error(t(org.language).st_save_failed);
     } finally {
       setSavingFeature(null);
     }
@@ -375,63 +385,68 @@ export default function SettingsPage() {
     const prevId = org.paymentHolderId ?? null;
     setSavingHolder(true);
     setOrg((prev) => (prev ? { ...prev, paymentHolderId: userId } : prev)); // optimistic
-    try {
-      const { name } = await setPaymentHolder(org.id, userId);
-      settingSaved();
-      toast.success(t(org.language).st_collector_saved({ name: name ?? t(org.language).st_collector_that_member }));
-    } catch (e) {
+    const st = t(org.language);
+    // Refusals (not a member, no phone) are returned and shown as written;
+    // a thrown error shows the fallback (lib/action-result.ts).
+    const r = await callAction(() => setPaymentHolder(org.id, userId), st.st_collector_failed);
+    setSavingHolder(false);
+    if (!r.ok) {
       setOrg((prev) => (prev ? { ...prev, paymentHolderId: prevId } : prev)); // roll back
-      toast.error(e instanceof Error ? e.message : t(org.language).st_collector_failed);
-    } finally {
-      setSavingHolder(false);
+      toast.error(r.message);
+      return;
     }
+    settingSaved();
+    toast.success(st.st_collector_saved({ name: r.value.name ?? st.st_collector_that_member }));
   }
 
+  // The four bank actions. Only "Manage bank" has a refusal the admin can
+  // meet (no bank connected yet); Stripe failures and the rest throw, and
+  // the page shows its own fallback, never the thrown message.
   const [connecting, setConnecting] = useState(false);
   async function connectBank() {
     if (!org) return;
     setConnecting(true);
-    try {
-      const { url } = await startCollectorOnboarding(org.id);
-      window.location.href = url; // Stripe-hosted onboarding
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_bank_start_failed);
+    const r = await callAction(() => startCollectorOnboarding(org.id), t(org.language).st_bank_start_failed);
+    if (!r.ok) {
+      toast.error(r.message);
       setConnecting(false);
+      return;
     }
+    window.location.href = r.value.url; // Stripe-hosted onboarding
   }
   async function refreshBank() {
     if (!org) return;
-    try {
-      const { chargesEnabled } = await refreshCollectorStatus(org.id);
-      setOrg((prev) => (prev ? { ...prev, stripeChargesEnabled: chargesEnabled, stripeConnected: true } : prev));
-      toast.success(chargesEnabled ? t(org.language).st_bank_connected : t(org.language).st_bank_not_finished);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_bank_refresh_failed);
+    const r = await callAction(() => refreshCollectorStatus(org.id), t(org.language).st_bank_refresh_failed);
+    if (!r.ok) {
+      toast.error(r.message);
+      return;
     }
+    const { chargesEnabled } = r.value;
+    setOrg((prev) => (prev ? { ...prev, stripeChargesEnabled: chargesEnabled, stripeConnected: true } : prev));
+    toast.success(chargesEnabled ? t(org.language).st_bank_connected : t(org.language).st_bank_not_finished);
   }
   async function manageBank() {
     if (!org) return;
-    try {
-      const { url } = await openCollectorDashboard(org.id);
-      window.open(url, "_blank", "noopener,noreferrer"); // Stripe Express dashboard
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_bank_open_failed);
+    const r = await callAction(() => openCollectorDashboard(org.id), t(org.language).st_bank_open_failed);
+    if (!r.ok) {
+      toast.error(r.message);
+      return;
     }
+    window.open(r.value.url, "_blank", "noopener,noreferrer"); // Stripe Express dashboard
   }
   const [resetting, setResetting] = useState(false);
   async function resetBank() {
     if (!org) return;
     if (!confirm(t(org.language).st_bank_reset_confirm)) return;
     setResetting(true);
-    try {
-      await resetCollectorConnect(org.id);
-      setOrg((prev) => (prev ? { ...prev, stripeConnected: false, stripeChargesEnabled: false } : prev));
-      toast.success(t(org.language).st_bank_reset_done);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t(org.language).st_bank_reset_failed);
-    } finally {
-      setResetting(false);
+    const r = await callAction(() => resetCollectorConnect(org.id), t(org.language).st_bank_reset_failed);
+    setResetting(false);
+    if (!r.ok) {
+      toast.error(r.message);
+      return;
     }
+    setOrg((prev) => (prev ? { ...prev, stripeConnected: false, stripeChargesEnabled: false } : prev));
+    toast.success(t(org.language).st_bank_reset_done);
   }
 
 

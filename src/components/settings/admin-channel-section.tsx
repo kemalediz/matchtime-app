@@ -82,16 +82,34 @@ export function AdminChannelSettings({ orgId, lang }: { orgId: string; lang: Lan
     setPicked(next);
     if (next === "admin-group" && !status!.adminGroup) return; // takes effect once linked
     setBusy(true);
+    // A refusal is shown in the club's language: the save's own reason
+    // code ("needs-link": the group was unlinked meanwhile; "not an admin
+    // with a phone") or the routine's returned error. Anything thrown
+    // shows the fallback, never its message: Next hides it in production
+    // (lib/action-result.ts).
     try {
       const res = await setWeeklyRoutine(orgId, {
         adminChannel: { mode: next, userId: next === "one-person" ? userId : null },
       });
-      if (!res.ok) throw new Error(res.error);
-      if (!res.adminChannel?.ok) throw new Error(res.adminChannel?.reason ?? "Failed");
+      const refused = !res.ok
+        ? res.error
+        : !res.adminChannel?.ok
+          ? res.adminChannel?.reason === "needs-link"
+            ? s.settings_admin_channel_needs_link
+            : res.adminChannel?.reason === "not-an-admin-with-phone"
+              ? s.settings_admin_channel_not_admin_phone
+              : s.st_save_failed
+          : null;
+      if (refused) {
+        toast.error(refused);
+        setPicked(status!.mode);
+        return;
+      }
       await refresh();
       toast.success(s.settings_admin_channel_saved);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      console.error(e);
+      toast.error(s.st_save_failed);
       setPicked(status!.mode);
     } finally {
       setBusy(false);
@@ -106,7 +124,8 @@ export function AdminChannelSettings({ orgId, lang }: { orgId: string; lang: Lan
       await createAdminGroupLinkCodeAction(orgId, { fresh });
       await refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      console.error(e);
+      toast.error(s.st_save_failed);
     } finally {
       setBusy(false);
     }
@@ -120,7 +139,8 @@ export function AdminChannelSettings({ orgId, lang }: { orgId: string; lang: Lan
       if (next) setPicked(next.mode);
       toast.success(s.settings_admin_channel_unlinked);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      console.error(e);
+      toast.error(s.st_save_failed);
     } finally {
       setBusy(false);
     }

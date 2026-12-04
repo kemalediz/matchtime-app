@@ -24,7 +24,11 @@ function useAction() {
         else toast.error(r.message);
         router.refresh();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Something went wrong");
+        // Refusals come back as `{ ok: false, message }` above. A thrown
+        // error (not allowed, a database or Stripe failure) shows a fixed
+        // line: Next hides its message in production (lib/action-result.ts).
+        console.error(err);
+        toast.error("Something went wrong");
       }
     });
   return { pending, run };
