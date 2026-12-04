@@ -23,7 +23,11 @@ starved every other session; `--max-old-space-size` did not hold it. So:
 
 - **Which server** (`serverModeForRun` in `e2e/helpers/server-mode.ts`):
   web specs, batched or run on their own, get the production build; api/,
-  sim/, a mixed selection and the unscoped run keep `next dev`. The web
+  sim/, a mixed selection and the unscoped run keep `next dev`. It is
+  decided from the spec files the arguments RESOLVE to, matched the way
+  Playwright matches them (`e2e/helpers/selection.ts`): `web/play` selects
+  every `web/play-*` spec, `play-signup` among them, so it gets `next dev`.
+  The web
   specs on `NEEDS_DEV_SERVER` (every web spec that reaches the analyze or
   dm-reply route) always get `next dev`, in a batch of their own, because
   `next start` sets `NODE_ENV=production` and `stubSeamAllowed()` then
@@ -42,19 +46,29 @@ starved every other session; `--max-old-space-size` did not hold it. So:
 - **Web specs run in batches**: `npm run test:e2e:web` runs `e2e/web` 8
   files at a time (`--size 4`, `--start 6` to resume, `--end 6` to stop
   after one; `--batch web/pool-offer.spec.ts` runs one file through the
-  same path), each batch with a fresh server and a fresh embedded Postgres.
-  The `NEEDS_DEV_SERVER` specs come last, in batches of their own.
-  After every batch, whatever this checkout's Next server or Postgres left
-  alive is killed by pid (`e2e/helpers/procs.ts`), including the orphaned
-  Postgres `io_worker` child that used to hold the db port on Windows.
-  Postgres is stopped with `pg_ctl stop -m fast` first, so its children
-  exit cleanly. An unbatched run of the whole `web/` folder is refused
-  (`MT_E2E_UNBATCHED=1` overrides).
+  same path, `--batch web/play` the files a filter selects), each batch
+  with a fresh server and a fresh embedded Postgres. Playwright's own flags
+  go after `--` (`npm run test:e2e:web -- -- --grep pay`); a flag before
+  it is refused, so it can never swallow a folder. Every batch runs with
+  `--pass-with-no-tests`, so a `--grep` that matches nothing in one batch
+  does not fail it. The `NEEDS_DEV_SERVER` specs come last, in batches of
+  their own.
+  After every batch, whatever this run left alive is killed by pid
+  (`e2e/helpers/procs.ts`), including the orphaned Postgres `io_worker`
+  child that used to hold the db port on Windows. Ownership is never the
+  binary's path (a worktree with an empty node_modules runs the main
+  checkout's next and Postgres): the server is this run's by pid (seen
+  under this run's Playwright child), and Postgres by this checkout's
+  `.e2e/pgdata` on the postmaster's command line, plus the children of the
+  dead postmaster `postmaster.pid` still names. Postgres is stopped with
+  `pg_ctl stop -m fast` first, so its children exit cleanly. An unbatched
+  run whose selection resolves to more than 8 web specs is refused,
+  whatever the filter's spelling (`MT_E2E_UNBATCHED=1` overrides).
 - **The memory floor**: the run checks free system memory before every
   batch and every 2 s during the build and each batch, and stops (exit 3,
   the running child's tree killed) the moment it drops under 8 GB
   (`MT_E2E_MIN_FREE_GB` changes the floor). Each batch reports the Next
-  server's peak memory, sampled every 5 s.
+  server's peak memory, sampled every 3 s.
 
 That single command:
 

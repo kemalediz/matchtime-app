@@ -114,25 +114,27 @@ import {
   writeBuildStamp,
 } from "./helpers/server-mode";
 import {
+  DEFAULT_BATCH_SIZE,
   UNBATCHED_ENV,
+  batchPlaywrightArgs,
   fmtGb,
-  isWholeFolderSelection,
-  listSpecFiles,
   memoryVerdict,
   minFreeBytes,
   parseBatchArgs,
   planBatches,
 } from "./helpers/batches";
+import { allSpecFiles, resolveBatchPaths, selectSpecs, splitPlaywrightArgs, unbatchedWebRefusal } from "./helpers/selection";
 import {
   type Proc,
+  RunPids,
   appServerLeftovers,
-  appServerRoots,
   clusterProcesses,
   descendantsOf,
   killTree,
   listProcesses,
   listeningPids,
   orphanedPostgresChildren,
+  serverRoots,
 } from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
 import {
@@ -299,6 +301,8 @@ interface GuardedResult {
   peakRss: number;
   /** Set when the memory floor was crossed and the child was killed. */
   stopped: string | null;
+  /** The pids seen under the child while it ran. */
+  run: RunPids;
 }
 
 /** Sum the memory of the given roots' trees, counting each process once. */
@@ -317,9 +321,10 @@ function rssOfTrees(procs: Proc[], roots: number[]): number {
 /**
  * `run()`, guarded: the free-memory floor is checked every 2 s while the
  * child runs, and the moment it is crossed the child's whole tree is
- * killed by pid. `sample` picks whose memory is sampled every 5 s for the
- * peak the run reports: the child's own tree (the build), or this
- * checkout's Next server on the app port (a Playwright batch).
+ * killed by pid. `sample` picks whose memory is sampled every 3 s for the
+ * peak the run reports: the child's own tree (the build), or the Next
+ * server under this Playwright child (a batch). Every sample also records
+ * the pids under the child, which is what the after-batch sweep owns.
  */
 function runGuarded(
   cmd: string,
@@ -336,6 +341,9 @@ function runGuarded(
     let stopped: string | null = null;
     let peakRss = 0;
     let sampling = false;
+    // Every pid seen under this child: how the after-batch sweep knows the
+    // server is this run's (helpers/procs.ts RunPids), never by binary path.
+    const run = new RunPids(child.pid ?? -1);
     const memTimer = setInterval(() => {
       if (stopped) return;
       const free = os.freemem();
@@ -353,19 +361,22 @@ function runGuarded(
       sampling = true;
       try {
         const procs = await listProcesses();
+        run.observe(procs);
         const roots =
           opts.sample === "child"
             ? child.pid
               ? [child.pid]
               : []
-            : appServerRoots(procs, REPO_ROOT, E2E.APP_PORT).map((p) => p.pid);
+            : child.pid
+              ? serverRoots(procs, child.pid, E2E.APP_PORT).map((p) => p.pid)
+              : [];
         peakRss = Math.max(peakRss, rssOfTrees(procs, roots));
       } catch {
         // A missed sample is not worth failing a run over.
       } finally {
         sampling = false;
       }
-    }, 5_000);
+    }, 3_000);
     const done = () => {
       clearInterval(memTimer);
       clearInterval(sampleTimer);
@@ -376,7 +387,7 @@ function runGuarded(
     });
     child.on("exit", (code) => {
       done();
-      resolve({ code: code ?? 1, peakRss, stopped });
+      resolve({ code: code ?? 1, peakRss, stopped, run });
     });
   });
 }
@@ -433,24 +444,28 @@ async function ensureProductionBuild(): Promise<void> {
 }
 
 /**
- * After a batch: kill, by pid, whatever of this checkout's Next server is
- * still alive (Playwright normally stops it; on Windows the server has
- * outlived it). A listener on the port that this checkout did not start
- * is never touched, only reported.
+ * After a batch: kill, by pid, whatever this run started that is still
+ * alive (Playwright normally stops its server; on Windows the server has
+ * outlived it). Ours means one of the pids seen under this run's
+ * Playwright child, or a listener descending from one (helpers/procs.ts
+ * RunPids), never "runs a next binary", which in a worktree sharing the
+ * main checkout's node_modules names the wrong checkout. A listener on the
+ * port that this run did not start is never touched, only reported.
  */
-async function sweepAppServer(): Promise<void> {
+async function sweepAppServer(run: RunPids | null): Promise<void> {
   const procs = await listProcesses();
-  const { ours, foreign } = appServerLeftovers(procs, await listeningPids(E2E.APP_PORT), REPO_ROOT);
+  const listeners = await listeningPids(E2E.APP_PORT);
+  const { ours, foreign } = run ? appServerLeftovers(procs, listeners, run) : { ours: [], foreign: procs.filter((p) => listeners.includes(p.pid)) };
   const targets = new Map(ours.map((p) => [p.pid, p] as const));
-  for (const p of appServerRoots(procs, REPO_ROOT, E2E.APP_PORT)) targets.set(p.pid, p);
+  for (const p of run?.stillAlive(procs) ?? []) targets.set(p.pid, p);
   for (const p of targets.values()) {
-    console.log(`[e2e] killing leftover Next server pid ${p.pid} (and its tree).`);
+    console.log(`[e2e] killing leftover process pid ${p.pid} of this run (and its tree).`);
     await killTree(p.pid, procs);
   }
   if (foreign.length) {
     console.warn(
       `[e2e] WARNING: app port ${E2E.APP_PORT} is held by pid(s) ${foreign.map((p) => p.pid).join(", ")}, ` +
-        `which this checkout did not start. Left alone.`,
+        `which this run did not start. Left alone.`,
     );
   }
 }
@@ -481,8 +496,10 @@ async function pgCtlBinary(): Promise<string | null> {
  * postmaster's children exit on their own. `embedded-postgres`'s own
  * stop() on Windows is `taskkill /f` on the postmaster, and that is how
  * an `io_worker` child came to be left orphaned holding the db port. Then
- * every process of this cluster still alive (postmaster, children, any
- * orphaned child of this checkout's binaries) is killed by pid.
+ * every process of this cluster still alive is killed by pid: the
+ * postmaster serving THIS checkout's .e2e/pgdata, its children, and the
+ * children of the dead postmaster postmaster.pid still names
+ * (helpers/procs.ts clusterProcesses; never by binary path).
  */
 async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
   const postmasterPid = readPostmasterPid();
@@ -502,11 +519,9 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
     }
   }
   const procs = await listProcesses();
-  // On Windows a postmaster pid read from a file may already belong to
-  // someone else; the binary path is the proof there. POSIX titles carry
-  // no path, so the pid tree is what identifies the children.
-  const pmPid = process.platform === "win32" ? undefined : postmasterPid;
-  for (const p of clusterProcesses(procs, REPO_ROOT, E2E.DATA_DIR, pmPid)) {
+  // A recorded pid now held by a live process that does not serve this
+  // data dir is a reused pid, and clusterProcesses ignores it.
+  for (const p of clusterProcesses(procs, E2E.DATA_DIR, postmasterPid)) {
     console.log(`[e2e] killing leftover Postgres process pid ${p.pid}.`);
     await killTree(p.pid, procs);
   }
@@ -514,10 +529,11 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
 
 /** Before a batch: an orphaned child of this checkout's Postgres (its
  *  postmaster gone) still holds the db port and answers nothing, so the
- *  preflight could only refuse. It is ours by binary path; kill it. */
+ *  preflight could only refuse. It is ours because its parent is the dead
+ *  postmaster this checkout's postmaster.pid still names; kill it. */
 async function reapOrphanedPostgres(): Promise<void> {
   const procs = await listProcesses();
-  for (const p of orphanedPostgresChildren(procs, REPO_ROOT)) {
+  for (const p of orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterPid())) {
     console.log(`[e2e] killing orphaned Postgres child pid ${p.pid} (its postmaster is gone).`);
     await killTree(p.pid, procs);
   }
@@ -531,11 +547,20 @@ async function main(): Promise<number> {
   // Batch mode: `--batch <folder or spec>...`; everything else is one run.
   const argv = process.argv.slice(2);
   const batchMode = argv[0] === "--batch";
+  const e2eRoot = path.join(REPO_ROOT, "e2e");
   let singleMode: ServerMode = "dev";
+  // An unbatched run's selection, RESOLVED to the spec files Playwright
+  // will run (helpers/selection.ts): `web/play` also selects play-signup,
+  // which needs the dev server, so the argument's spelling decides nothing.
+  const { filters } = splitPlaywrightArgs(argv);
+  let resolved: string[] = [];
   try {
     explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
     MIN_FREE = minFreeBytes();
-    if (!batchMode) singleMode = serverModeForRun({ files: argv.filter((a) => !a.startsWith("-")) });
+    if (!batchMode) {
+      resolved = filters.length ? selectSpecs(e2eRoot, allSpecFiles(e2eRoot), filters) : [];
+      singleMode = serverModeForRun({ files: resolved });
+    }
   } catch (err) {
     throw new E2EPreflightError((err as Error).message);
   }
@@ -554,16 +579,23 @@ async function main(): Promise<number> {
     } catch (err) {
       throw new E2EPreflightError((err as Error).message);
     }
-    batches = planBatches(listSpecFiles(path.join(REPO_ROOT, "e2e"), batchArgs.dirs), batchArgs.size, needsDevServer);
+    try {
+      batches = planBatches(resolveBatchPaths(e2eRoot, batchArgs.dirs), batchArgs.size, needsDevServer);
+    } catch (err) {
+      throw new E2EPreflightError((err as Error).message);
+    }
     if (batchArgs.start > batches.length) {
       throw new E2EPreflightError(`e2e: --start ${batchArgs.start} is past the last batch (${batches.length}).`);
     }
-  } else if (isWholeFolderSelection(argv, "web") && process.env[UNBATCHED_ENV] !== "1") {
-    throw new E2EPreflightError(
-      `e2e: REFUSING to run the whole web folder on one server. Web specs run in batches, a fresh ` +
-        `server each:\n  npm run test:e2e:web\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`,
-    );
-  } else if (argv.filter((a) => !a.startsWith("-")).length === 0 && !argv.includes("--list")) {
+  } else if (filters.length > 0) {
+    // Counted on the resolved files, so no spelling of the filter (web,
+    // e2e/web, eb/, web/p, .) puts more than a batch of web specs on one server.
+    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE);
+    if (refusal && process.env[UNBATCHED_ENV] !== "1") {
+      throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
+    }
+    console.log(`[e2e] selection: ${resolved.length} spec file(s) match ${filters.join(" ")}.`);
+  } else if (!argv.includes("--list")) {
     console.warn(`[e2e] note: a full run serves every spec from one server. \`npm run test:e2e:web\` batches the web specs.`);
   }
 
@@ -606,7 +638,7 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
     const mode = serverModeForRun({ files });
     console.log(`\n[e2e] ── batch ${i}/${total} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`);
     assertMemoryFloor(`before batch ${i}/${total}; resume with --start ${i}`);
-    const code = await runSuite([...files, ...args.passthrough], `batch ${i}/${total}`, mode);
+    const code = await runSuite(batchPlaywrightArgs(files, args.passthrough), `batch ${i}/${total}`, mode);
     console.log(`[e2e] ── batch ${i}/${total} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
     if (code !== 0) failed.push(i);
   }
@@ -619,6 +651,8 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
 }
 
 async function runSuite(pwSelection: string[], label: string, mode: ServerMode): Promise<number> {
+  /** The pids seen under this run's Playwright child: what the sweep may kill. */
+  let runPids: RunPids | null = null;
   if (selectionStartsServer(pwSelection)) {
     console.log(`[e2e] server for ${label}: ${mode === "prod" ? "production build (next start)" : "next dev"}.`);
   }
@@ -825,11 +859,12 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
         { ...buildTestEnv(), MT_E2E: "1", [SERVER_MODE_ENV]: mode },
         { label, sample: "server" },
       );
+      runPids = r.run;
       if (r.stopped) throw new MemoryFloorError(r.stopped);
       if (selectionStartsServer(pwSelection)) {
         console.log(
           `[e2e] server: peak memory of the Next server (${mode === "prod" ? "next start" : "next dev"}) during ${label}: ` +
-            `${fmtGb(r.peakRss)} (sampled every 5 s).`,
+            `${fmtGb(r.peakRss)} (sampled every 3 s).`,
         );
       }
       if (meter) assertMeterSawTraffic(meter, r.code);
@@ -838,7 +873,7 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
       await meter?.close();
     }
   } finally {
-    await sweepAppServer().catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
+    await sweepAppServer(runPids).catch((err) => console.warn(`[e2e] could not sweep the app port: ${String(err)}`));
     console.log("[e2e] stopping embedded Postgres…");
     await stopPostgres(pg, weStartedPg).catch((err) => console.warn(`[e2e] could not stop Postgres cleanly: ${String(err)}`));
   }

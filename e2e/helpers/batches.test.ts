@@ -9,7 +9,7 @@ import {
   DEFAULT_BATCH_SIZE,
   listSpecFiles,
   MIN_FREE_GB_ENV,
-  isWholeFolderSelection,
+  batchPlaywrightArgs,
   memoryVerdict,
   minFreeBytes,
   parseBatchArgs,
@@ -58,8 +58,8 @@ describe("listSpecFiles", () => {
 });
 
 describe("parseBatchArgs", () => {
-  it("reads folders, size and a resume point, and forwards Playwright flags to every batch", () => {
-    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--grep", "pay"])).toEqual({
+  it("reads paths, size and a resume point; Playwright flags go after -- and reach every batch", () => {
+    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--", "--grep", "pay"])).toEqual({
       dirs: ["web"],
       size: 4,
       start: 3,
@@ -84,19 +84,28 @@ describe("parseBatchArgs", () => {
     expect(() => parseBatchArgs([])).toThrow(/folder/);
     expect(() => parseBatchArgs(["--size", "3"])).toThrow(/folder/);
   });
+
+  it("never lets a flag swallow the folder after it: a Playwright flag before -- is refused", () => {
+    expect(() => parseBatchArgs(["--headed", "web"])).toThrow(/after --/);
+    expect(() => parseBatchArgs(["web", "--grep", "pay"])).toThrow(/after --/);
+    // After --, everything is Playwright's, folder-looking words included.
+    expect(parseBatchArgs(["web", "--", "--headed", "api"]).passthrough).toEqual(["--headed", "api"]);
+  });
 });
 
-describe("isWholeFolderSelection", () => {
-  it("spots a run of the whole web folder on one server", () => {
-    for (const a of [["web"], ["web/"], ["e2e/web"], ["e2e/web/", "--reporter", "line"]]) {
-      expect(isWholeFolderSelection(a, "web")).toBe(true);
-    }
+describe("batchPlaywrightArgs", () => {
+  it("names each file exactly, forwards the flags, and passes a batch the --grep leaves empty", () => {
+    expect(batchPlaywrightArgs(["web/pay.spec.ts"], ["--grep", "nothing-here"])).toEqual([
+      "e2e/web/pay\\.spec\\.ts$",
+      "--grep",
+      "nothing-here",
+      "--pass-with-no-tests",
+    ]);
   });
 
-  it("lets a single file or a pattern through", () => {
-    expect(isWholeFolderSelection(["web/pay.spec.ts"], "web")).toBe(false);
-    expect(isWholeFolderSelection(["sim/"], "web")).toBe(false);
-    expect(isWholeFolderSelection([], "web")).toBe(false);
+  it("does not add --pass-with-no-tests twice", () => {
+    const args = batchPlaywrightArgs(["web/a.spec.ts"], ["--pass-with-no-tests"]);
+    expect(args.filter((a) => a === "--pass-with-no-tests")).toHaveLength(1);
   });
 });
 

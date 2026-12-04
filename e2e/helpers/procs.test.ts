@@ -1,26 +1,41 @@
 /**
  * Finding the processes a batch left behind, and only those. The kill
  * list must never reach a process another checkout or session owns.
+ *
+ * Ownership is never decided by where a binary lives: a worktree with an
+ * empty node_modules runs next and embedded-postgres from the MAIN
+ * checkout's node_modules, so the binary path names the wrong checkout in
+ * both directions. A process is this run's when it is one of this run's
+ * own pids or descends from one (the Next server), or when it serves THIS
+ * checkout's data dir or descends from that postmaster (Postgres).
  */
 import { describe, expect, it } from "vitest";
 import {
   type Proc,
+  RunPids,
   appServerLeftovers,
-  appServerRoots,
   clusterProcesses,
   descendantsOf,
   orphanedPostgresChildren,
-  ownedPostgres,
   parsePsOutput,
   parseWindowsProcessJson,
+  serverRoots,
   treeRss,
 } from "./procs";
 
-const REPO = "C:\\Users\\dev\\matchtime\\.claude\\worktrees\\agent-1";
-const PG_BIN = `${REPO}\\node_modules\\@embedded-postgres\\windows-x64\\native\\bin\\postgres.exe`;
-const OTHER_PG_BIN = "C:\\Users\\dev\\matchtime\\node_modules\\@embedded-postgres\\windows-x64\\native\\bin\\postgres.exe";
+const MAIN = "C:\\Users\\dev\\matchtime";
+const WT = `${MAIN}\\.claude\\worktrees\\agent-1`;
+/** The ONE set of binaries both checkouts use: the worktree's node_modules is empty. */
+const PG_BIN = `${MAIN}\\node_modules\\@embedded-postgres\\windows-x64\\native\\bin\\postgres.exe`;
+const NEXT_BIN = `${MAIN}\\node_modules\\next\\dist\\bin\\next`;
+const MAIN_DATA = `${MAIN}\\.e2e\\pgdata`;
+const WT_DATA = `${WT}\\.e2e\\pgdata`;
 
 const p = (pid: number, ppid: number, cmd: string, exe = "", rss = 0): Proc => ({ pid, ppid, cmd, exe, rss });
+const fwd = (s: string) => s.replaceAll("\\", "/");
+const postmaster = (pid: number, data: string, port: number) =>
+  p(pid, 1, `"${fwd(PG_BIN)}" -D "${fwd(data)}" -p ${port}`, PG_BIN);
+const child = (pid: number, ppid: number, kind = "io_worker") => p(pid, ppid, `"${fwd(PG_BIN)}" --forkchild="${kind}" 1234`, PG_BIN);
 
 describe("parsers", () => {
   it("reads PowerShell's Win32_Process JSON, one object or many", () => {
@@ -56,100 +71,116 @@ describe("descendantsOf / treeRss", () => {
   });
 });
 
-describe("ownedPostgres / orphanedPostgresChildren", () => {
+describe("clusterProcesses: a cluster is its data dir, never its binaries", () => {
+  // Both clusters run from the main checkout's binaries.
   const procs = [
-    p(100, 50, `"${PG_BIN}" -D "${REPO}\\.e2e\\pgdata" -p 54661`, PG_BIN),
-    p(101, 100, `"${PG_BIN}" --forkchild="io_worker" 1234`, PG_BIN),
-    // An orphan: its postmaster (pid 90) is gone.
-    p(102, 90, `"${PG_BIN}" --forkchild="io_worker" 999`, PG_BIN),
-    // Another checkout's cluster: never ours.
-    p(200, 60, `"${OTHER_PG_BIN}" -D other`, OTHER_PG_BIN),
-    p(201, 200, `"${OTHER_PG_BIN}" --forkchild="io_worker" 5`, OTHER_PG_BIN),
+    postmaster(100, MAIN_DATA, 54311),
+    child(101, 100),
+    postmaster(200, WT_DATA, 54661),
+    child(201, 200),
+    child(202, 200, "checkpointer"),
   ];
 
-  it("is every postgres started from this checkout's own binaries, and no other checkout's", () => {
-    expect(ownedPostgres(procs, REPO).map((x) => x.pid).sort()).toEqual([100, 101, 102]);
+  it("the worktree's run finds its own cluster although the binaries are the main checkout's", () => {
+    expect(clusterProcesses(procs, WT_DATA).map((x) => x.pid).sort()).toEqual([200, 201, 202]);
   });
 
-  it("matches case-insensitively and either slash on Windows paths", () => {
-    const lower = [p(7, 1, "", PG_BIN.toLowerCase().replaceAll("\\", "/"))];
-    expect(ownedPostgres(lower, REPO).map((x) => x.pid)).toEqual([7]);
+  it("the main checkout's run never claims the worktree's cluster (its path is a prefix of the worktree's)", () => {
+    expect(clusterProcesses(procs, MAIN_DATA).map((x) => x.pid).sort()).toEqual([100, 101]);
   });
 
-  it("calls a forked child an orphan only when its postmaster is gone; a live postmaster is never one", () => {
-    expect(orphanedPostgresChildren(procs, REPO).map((x) => x.pid)).toEqual([102]);
+  it("matches the data dir however the path was spelled (case, slashes, a trailing slash)", () => {
+    expect(clusterProcesses(procs, `${WT_DATA.toLowerCase()}\\`).map((x) => x.pid).sort()).toEqual([200, 201, 202]);
   });
 
-  it("also takes the tree under a known postmaster pid (POSIX titles carry no binary path)", () => {
-    const posix = [p(300, 1, "postgres -D /r/.e2e/pgdata", "postgres"), p(301, 300, "postgres: io worker 0", "postgres:")];
-    expect(ownedPostgres(posix, "/r", 300).map((x) => x.pid).sort()).toEqual([300, 301]);
+  it("leaves alone a throwaway cluster a unit test started from the same binaries", () => {
+    const withSandbox = [...procs, postmaster(300, `${WT}\\.e2e\\isolation\\a-pgdata`, 6000), child(301, 300)];
+    expect(clusterProcesses(withSandbox, WT_DATA).map((x) => x.pid).sort()).toEqual([200, 201, 202]);
+  });
+
+  it("takes a POSIX child by its parent (its title carries no data dir), and a dead postmaster's by postmaster.pid", () => {
+    const posix = [p(400, 1, "/x/bin/postgres -D /r/.e2e/pgdata -p 5", "/x/bin/postgres"), p(401, 400, "postgres: io worker 0", "postgres:")];
+    expect(clusterProcesses(posix, "/r/.e2e/pgdata").map((x) => x.pid).sort()).toEqual([400, 401]);
+    const orphan = [p(402, 399, "postgres: io worker 1", "postgres:")];
+    expect(clusterProcesses(orphan, "/r/.e2e/pgdata", 399).map((x) => x.pid)).toEqual([402]);
   });
 });
 
-describe("clusterProcesses", () => {
-  const DATA = `${REPO}\\.e2e\\pgdata`;
-  const procs = [
-    p(100, 50, `"${PG_BIN}" -D "${DATA}" -p 54661`, PG_BIN),
-    p(101, 100, `"${PG_BIN}" --forkchild="io_worker" 1234`, PG_BIN),
-    p(102, 90, `"${PG_BIN}" --forkchild="io_worker" 999`, PG_BIN),
-    // A throwaway cluster a unit test started from the same binaries: not this run's.
-    p(300, 51, `"${PG_BIN}" -D "C:\\Temp\\sandbox\\pgdata" -p 6000`, PG_BIN),
-    p(301, 300, `"${PG_BIN}" --forkchild="io_worker" 1`, PG_BIN),
-  ];
+describe("orphanedPostgresChildren", () => {
+  it("is this cluster's forked children whose postmaster (the pid postmaster.pid still names) is gone", () => {
+    // Postmaster 200 was hard-killed; postmaster.pid still says 200.
+    const procs = [child(201, 200), child(202, 200), postmaster(100, MAIN_DATA, 54311), child(101, 100)];
+    expect(orphanedPostgresChildren(procs, WT_DATA, 200).map((x) => x.pid).sort()).toEqual([201, 202]);
+    // The main checkout's run reads ITS postmaster.pid (100, alive): no orphans, and never 201/202.
+    expect(orphanedPostgresChildren(procs, MAIN_DATA, 100)).toEqual([]);
+  });
 
-  it("is this data dir's postmaster, its children and any orphaned child, and nothing of another cluster", () => {
-    expect(clusterProcesses(procs, REPO, DATA).map((x) => x.pid).sort()).toEqual([100, 101, 102]);
+  it("does nothing without a recorded postmaster pid", () => {
+    expect(orphanedPostgresChildren([child(201, 200)], WT_DATA, undefined)).toEqual([]);
+  });
+
+  it("refuses a recorded pid that now belongs to ANOTHER cluster's live postmaster (Windows reuses pids)", () => {
+    const procs = [postmaster(200, MAIN_DATA, 54311), child(201, 200)];
+    expect(orphanedPostgresChildren(procs, WT_DATA, 200)).toEqual([]);
+    expect(clusterProcesses(procs, WT_DATA, 200)).toEqual([]);
+  });
+
+  it("never takes a non-postgres child of a reused pid", () => {
+    expect(orphanedPostgresChildren([p(900, 200, "notepad.exe", "C:\\Windows\\notepad.exe")], WT_DATA, 200)).toEqual([]);
   });
 });
 
-describe("appServerLeftovers", () => {
-  const nextBin = `${REPO}\\node_modules\\next\\dist\\bin\\next`;
-  it("is the listener on the app port when it was started from this checkout", () => {
-    const procs = [p(500, 400, `"node.exe" "${nextBin}" start --port 3361`, "node.exe"), p(501, 500, "node worker", "node.exe")];
-    const r = appServerLeftovers(procs, [500], REPO);
-    expect(r.ours.map((x) => x.pid)).toEqual([500]);
+describe("RunPids: the Next server is this run's by pid", () => {
+  const PW = 5000; // the Playwright child run.ts spawned
+  const wtTree = [
+    p(PW, 10, "node playwright test", "node.exe"),
+    p(5001, PW, `cmd.exe /d /s /c ""node.exe" "${NEXT_BIN}" start --port 3361"`, "C:\\Windows\\System32\\cmd.exe"),
+    p(5002, 5001, `"node.exe" "${NEXT_BIN}" start --port 3361`, "node.exe", 300),
+    p(5003, 5002, "node next-render-worker", "node.exe", 50),
+    p(5004, PW, "chrome.exe --headless", "chrome.exe", 900),
+  ];
+  // The main checkout's own run, same binaries, its own port.
+  const mainTree = [p(6000, 11, "node playwright test", "node.exe"), p(6002, 6000, `"node.exe" "${NEXT_BIN}" start --port 3105`, "node.exe", 400)];
+
+  it("samples the server's tree (not the browser) under this run's Playwright", () => {
+    const procs = [...wtTree, ...mainTree];
+    const roots = serverRoots(procs, PW, 3361).map((x) => x.pid);
+    expect(roots).toEqual([5002]);
+    expect(treeRss(procs, 5002)).toBe(350);
+  });
+
+  it("finds the dev server npx started, through node_modules/.bin\\\\..\\next", () => {
+    const viaBin = `${MAIN}\\node_modules\\.bin\\\\..\\next\\dist\\bin\\next`;
+    const procs = [p(PW, 10, "node playwright test"), p(7001, PW, `"node.exe"  "${viaBin}" dev --port 3361`, "node.exe")];
+    expect(serverRoots(procs, PW, 3361).map((x) => x.pid)).toEqual([7001]);
+  });
+
+  it("calls a leftover listener ours when it descends from this run's pids, even after Playwright exited", () => {
+    const run = new RunPids(PW);
+    run.observe(wtTree); // sampled while the run was going
+    // Playwright and cmd.exe are gone; the server outlived them.
+    const after = [p(5002, 5001, wtTree[2].cmd, "node.exe"), ...mainTree];
+    const r = appServerLeftovers(after, [5002], run);
+    expect(r.ours.map((x) => x.pid)).toEqual([5002]);
     expect(r.foreign).toEqual([]);
   });
 
-  it("counts a listener as ours when an ancestor was started from this checkout (dev server child)", () => {
-    const procs = [
-      p(600, 1, `node "${REPO}\\node_modules\\next\\dist\\bin\\next" dev --port 3361`, "node.exe"),
-      p(601, 600, "node start-server.js", "node.exe"),
-    ];
-    expect(appServerLeftovers(procs, [601], REPO).ours.map((x) => x.pid)).toEqual([601]);
-  });
-
-  it("finds the dev server npx started through node_modules/.bin (its path has a /.bin/../ in it)", () => {
-    const viaBin = `${REPO}\\node_modules\\.bin\\..\\next\\dist\\bin\\next`;
-    const procs = [
-      p(800, 1, `"node.exe" "${viaBin}" dev --port 3361`, "C:\\node\\node.exe"),
-      p(801, 800, `"node.exe" "${REPO}\\node_modules\\next\\dist\\server\\lib\\start-server.js"`, "C:\\node\\node.exe"),
-    ];
-    expect(appServerRoots(procs, REPO, 3361).map((x) => x.pid)).toEqual([800]);
-    expect(appServerLeftovers(procs, [801], REPO).ours.map((x) => x.pid)).toEqual([801]);
-  });
-
-  it("copes with the doubled backslash next.cmd really writes (`.bin\\\\..\\next`), as seen on this machine", () => {
-    const real = `"C:\\Program Files\\nodejs\\node.exe"  "${REPO}\\node_modules\\.bin\\\\..\\next\\dist\\bin\\next" dev --port 3361`;
-    expect(appServerRoots([p(900, 1, real, "C:\\Program Files\\nodejs\\node.exe")], REPO, 3361).map((x) => x.pid)).toEqual([900]);
-  });
-
-  it("refuses to call a listener ours when nothing ties it to this checkout", () => {
-    const procs = [p(700, 1, "node C:\\elsewhere\\server.js", "node.exe")];
-    const r = appServerLeftovers(procs, [700], REPO);
+  it("never claims the other checkout's server, though it runs the very same next binary", () => {
+    const run = new RunPids(PW);
+    run.observe([...wtTree, ...mainTree]);
+    const r = appServerLeftovers([...wtTree, ...mainTree], [6002], run);
     expect(r.ours).toEqual([]);
-    expect(r.foreign.map((x) => x.pid)).toEqual([700]);
+    expect(r.foreign.map((x) => x.pid)).toEqual([6002]);
+    // And the main checkout's run, symmetrically, never claims the worktree's.
+    const mainRun = new RunPids(6000);
+    mainRun.observe([...wtTree, ...mainTree]);
+    expect(appServerLeftovers([...wtTree, ...mainTree], [5002], mainRun).ours).toEqual([]);
   });
-});
 
-describe("a worktree inside the main checkout", () => {
-  const MAIN = "C:\\Users\\dev\\matchtime";
-  it("does not let the main checkout claim a worktree's postgres or server (its path is a prefix)", () => {
-    const procs = [
-      p(1, 0, "", `${REPO}\\node_modules\\@embedded-postgres\\windows-x64\\native\\bin\\postgres.exe`),
-      p(2, 0, `node "${REPO}\\node_modules\\next\\dist\\bin\\next" start --port 3361`, "node.exe"),
-    ];
-    expect(ownedPostgres(procs, MAIN)).toEqual([]);
-    expect(appServerLeftovers(procs, [2], MAIN).ours).toEqual([]);
+  it("lists the run's processes still alive, skipping a pid that was reused by something else", () => {
+    const run = new RunPids(PW);
+    run.observe(wtTree);
+    const after = [p(5002, 5001, wtTree[2].cmd, "node.exe"), p(5003, 1, "an unrelated program", "x.exe")];
+    expect(run.stillAlive(after).map((x) => x.pid)).toEqual([5002]);
   });
 });

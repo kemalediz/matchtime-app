@@ -11,10 +11,11 @@
  *   npm run test:e2e:web -- --size 4             4 a batch
  *   npm run test:e2e:web -- --start 6            resume from batch 6
  *   npm run test:e2e:web -- --start 2 --end 2    just batch 2
- *   tsx e2e/run.ts --batch api web --grep pay    several folders, flags to every batch
+ *   tsx e2e/run.ts --batch web/play              the specs a filter selects, batched
+ *   tsx e2e/run.ts --batch api web -- --grep pay several folders, flags to every batch
  *
- * Folders come first: a Playwright flag takes the next word as its value
- * when that word is not itself a flag.
+ * Playwright's flags go after `--` (npm needs its own `--` first:
+ * `npm run test:e2e:web -- -- --grep pay`).
  *
  * The pure half lives here; run.ts does the processes.
  */
@@ -84,24 +85,32 @@ export interface BatchArgs {
 
 const normDir = (d: string) => d.replace(/\\/g, "/").replace(/^e2e\//, "").replace(/\/+$/, "");
 
+/**
+ * `<paths...> [--size n] [--start n] [--end n] [-- <playwright flags>]`.
+ * Playwright's flags go after `--` only: guessing whether the word after a
+ * flag is its value let `--headed web` swallow the folder.
+ */
 export function parseBatchArgs(argv: string[]): BatchArgs {
   const dirs: string[] = [];
-  const passthrough: string[] = [];
   let size = DEFAULT_BATCH_SIZE;
   let start = 1;
   let end: number | null = null;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
+  const dd = argv.indexOf("--");
+  const own = dd === -1 ? argv : argv.slice(0, dd);
+  const passthrough = dd === -1 ? [] : argv.slice(dd + 1);
+  for (let i = 0; i < own.length; i++) {
+    const a = own[i];
     if (a === "--size" || a === "--start" || a === "--end") {
-      const n = Number(argv[++i]);
+      const n = Number(own[++i]);
       if (!Number.isInteger(n) || n < 1) throw new Error(`e2e: ${a} needs a whole number of at least 1`);
       if (a === "--size") size = n;
       else if (a === "--start") start = n;
       else end = n;
     } else if (a.startsWith("-")) {
-      passthrough.push(a);
-      // A flag's value rides along with it ("--grep pay").
-      if (i + 1 < argv.length && !argv[i + 1].startsWith("-")) passthrough.push(argv[++i]);
+      throw new Error(
+        `e2e: ${a} is not a batch option (--size, --start, --end). Playwright's flags go after --, ` +
+          `e.g. \`tsx e2e/run.ts --batch web -- --grep pay\` (\`npm run test:e2e:web -- -- --grep pay\`).`,
+      );
     } else {
       dirs.push(normDir(a));
     }
@@ -111,9 +120,21 @@ export function parseBatchArgs(argv: string[]): BatchArgs {
   return { dirs, size, start, end, passthrough };
 }
 
-/** Is this an unbatched run of a whole folder (e.g. all of web/ on one server)? */
-export function isWholeFolderSelection(args: string[], dir: string): boolean {
-  return args.some((a) => !a.startsWith("-") && normDir(a) === dir);
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A Playwright filter that selects exactly this spec and nothing that
+ *  merely contains its path (`web/pay` would also pick `web/payment-*`). */
+export function exactSpecFilter(rel: string): string {
+  return `e2e/${escapeRegExp(rel)}$`;
+}
+
+/** One batch's `playwright test` arguments: its files named exactly, the
+ *  forwarded flags, and `--pass-with-no-tests`, so a `--grep` that matches
+ *  nothing in this batch is not reported as a failed batch. */
+export function batchPlaywrightArgs(files: string[], passthrough: string[]): string[] {
+  const args = [...files.map(exactSpecFilter), ...passthrough];
+  if (!args.includes("--pass-with-no-tests")) args.push("--pass-with-no-tests");
+  return args;
 }
 
 export function minFreeBytes(env: Record<string, string | undefined> = process.env): number {
