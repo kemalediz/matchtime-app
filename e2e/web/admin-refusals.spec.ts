@@ -13,10 +13,13 @@
  *     already exists for this date", and no second game is made
  *   - New block booking, a date range holding no game day: "No matches
  *     fall inside that date range"
+ *   - Bulk cancel then restore (/admin/matches/bulk), now read through
+ *     callAction: the success sentences still show and the game's status
+ *     really changes
  */
 import type { Page } from "@playwright/test";
 import { test, expect, asAdmin, resetDb } from "../fixtures";
-import { ACTIVITY_ID } from "../helpers/constants";
+import { ACTIVITY_ID, MATCH } from "../helpers/constants";
 
 test.describe.configure({ mode: "serial" });
 
@@ -70,4 +73,31 @@ test("New block booking over dates with no game day: the organiser reads why", a
   await expect(toast(page, "No matches fall inside that date range")).toBeVisible({ timeout: 15_000 });
   await expect(genericToasts(page)).toHaveCount(0);
   expect(await db.count(`SELECT COUNT(*) FROM "BlockBooking"`)).toBe(0);
+});
+
+test("Bulk cancel then restore the upcoming game: each says what it did, and the status follows", async ({ page, db }) => {
+  const status = async () => (await db.one<{ status: string }>(`SELECT status FROM "Match" WHERE id = $1`, [MATCH.upcoming]))?.status;
+  const row = await db.one<{ d: string }>(
+    `SELECT to_char(date AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/London', 'YYYY-MM-DD') AS d FROM "Match" WHERE id = $1`,
+    [MATCH.upcoming],
+  );
+  const day = row!.d;
+  expect(await status()).toBe("UPCOMING");
+
+  // Every listed game starts ticked; the range is the upcoming game's own London day.
+  await asAdmin(page, `/admin/matches/bulk?mode=cancel&from=${day}&to=${day}`);
+  const cancel = page.getByRole("button", { name: /^Cancel \d+ match/ });
+  await expect(cancel).toBeEnabled({ timeout: 30_000 });
+  await cancel.click();
+  await expect(toast(page, /matches cancelled silently, no group message\./)).toBeVisible({ timeout: 15_000 });
+  await expect(genericToasts(page)).toHaveCount(0);
+  await expect.poll(status).toBe("CANCELLED");
+
+  await page.goto(`/admin/matches/bulk?mode=restore&from=${day}&to=${day}`);
+  const restore = page.getByRole("button", { name: /^Restore \d+ match/ });
+  await expect(restore).toBeEnabled({ timeout: 30_000 });
+  await restore.click();
+  await expect(toast(page, /matches restored \(no group message\)\./)).toBeVisible({ timeout: 15_000 });
+  await expect(genericToasts(page)).toHaveCount(0);
+  await expect.poll(status).toBe("UPCOMING");
 });
