@@ -15,8 +15,12 @@ import {
   RunPids,
   appServerLeftovers,
   clusterProcesses,
+  confirmedPostmaster,
   descendantsOf,
+  isPostgres,
   orphanedPostgresChildren,
+  parseLsofListeners,
+  parseWindowsListenersJson,
   parsePostmasterPid,
   parsePsOutput,
   parseWindowsProcessJson,
@@ -38,6 +42,8 @@ const p = (pid: number, ppid: number, cmd: string, exe = "", rss = 0, start = pi
 const fwd = (s: string) => s.replaceAll("\\", "/");
 const postmaster = (pid: number, data: string, port: number) =>
   p(pid, 1, `"${fwd(PG_BIN)}" -D "${fwd(data)}" -p ${port}`, PG_BIN);
+/** Windows reports the dead postmaster 200 as the owner of the worktree's db port, which nothing else of 200 holds. */
+const DEAD_OWNS_WT_PORT = { dbPort: 54661, listeners: [{ port: 54661, pid: 200 }] };
 const child = (pid: number, ppid: number, kind = "io_worker") => p(pid, ppid, `"${fwd(PG_BIN)}" --forkchild="${kind}" 1234`, PG_BIN);
 
 describe("parsers", () => {
@@ -50,6 +56,13 @@ describe("parsers", () => {
     ]);
     expect(parseWindowsProcessJson(many).map((x) => x.pid)).toEqual([4, 5]);
     expect(parseWindowsProcessJson("")).toEqual([]);
+  });
+
+  it("falls back to the image Name when Windows withholds ExecutablePath (embedded postgres.exe runs restricted)", () => {
+    const one = JSON.stringify({ ProcessId: 9656, ParentProcessId: 4772, WorkingSetSize: 0, CommandLine: "x --forkchild", ExecutablePath: null, Name: "postgres.exe", StartMs: 5 });
+    const [proc] = parseWindowsProcessJson(one);
+    expect(proc.exe).toBe("postgres.exe");
+    expect(isPostgres(proc)).toBe(true);
   });
 
   it("reads a missing creation time as unknown (0), never as now", () => {
@@ -112,7 +125,7 @@ describe("clusterProcesses: a cluster is its data dir, never its binaries", () =
     const posix = [p(400, 1, "/x/bin/postgres -D /r/.e2e/pgdata -p 5", "/x/bin/postgres"), p(401, 400, "postgres: io worker 0", "postgres:")];
     expect(clusterProcesses(posix, "/r/.e2e/pgdata").map((x) => x.pid).sort()).toEqual([400, 401]);
     const orphan = [p(402, 399, "postgres: io worker 1", "postgres:")];
-    expect(clusterProcesses(orphan, "/r/.e2e/pgdata", { pid: 399, startMs: 399_000 }).map((x) => x.pid)).toEqual([402]);
+    expect(clusterProcesses(orphan, "/r/.e2e/pgdata", { pid: 399, startMs: 399_000 }, { dbPort: 5, listeners: [{ port: 5, pid: 402 }] }).map((x) => x.pid)).toEqual([402]);
   });
 
   it("takes the postmaster postmaster.pid names when pid AND start time match, even with no readable command line", () => {
@@ -127,14 +140,14 @@ describe("orphanedPostgresChildren", () => {
   it("is this cluster's forked children whose postmaster (the pid postmaster.pid still names) is gone", () => {
     // Postmaster 200 was hard-killed; postmaster.pid still says 200.
     const procs = [child(201, 200), child(202, 200), postmaster(100, MAIN_DATA, 54311), child(101, 100)];
-    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 200_000 }).map((x) => x.pid).sort()).toEqual([201, 202]);
+    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 200_000 }, DEAD_OWNS_WT_PORT).map((x) => x.pid).sort()).toEqual([201, 202]);
     // The main checkout's run reads ITS postmaster.pid (100, alive): no orphans, and never 201/202.
-    expect(orphanedPostgresChildren(procs, MAIN_DATA, { pid: 100, startMs: 100_000 })).toEqual([]);
+    expect(orphanedPostgresChildren(procs, MAIN_DATA, { pid: 100, startMs: 100_000 }, { dbPort: 54311, listeners: [{ port: 54311, pid: 100 }] })).toEqual([]);
   });
 
   it("never takes a postgres child created before the recorded postmaster started (an older holder of that pid)", () => {
     const procs = [p(201, 200, `"${fwd(PG_BIN)}" --forkchild="io_worker" 1`, PG_BIN, 0, 150_000)];
-    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 200_000 })).toEqual([]);
+    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 200_000 }, DEAD_OWNS_WT_PORT)).toEqual([]);
   });
 
   it("does nothing without a recorded postmaster pid", () => {
@@ -145,14 +158,14 @@ describe("orphanedPostgresChildren", () => {
     // Our postmaster 200 died; pid 200 now belongs to the main checkout's
     // postmaster, created after the start time our postmaster.pid records.
     const procs = [postmaster(200, MAIN_DATA, 54311), child(201, 200)];
-    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 100_000 })).toEqual([]);
-    expect(clusterProcesses(procs, WT_DATA, { pid: 200, startMs: 100_000 })).toEqual([]);
+    expect(orphanedPostgresChildren(procs, WT_DATA, { pid: 200, startMs: 100_000 }, DEAD_OWNS_WT_PORT)).toEqual([]);
+    expect(clusterProcesses(procs, WT_DATA, { pid: 200, startMs: 100_000 }, DEAD_OWNS_WT_PORT)).toEqual([]);
     // Even with a matching start time, a live process serving ANOTHER data dir is not ours.
-    expect(clusterProcesses(procs, WT_DATA, { pid: 200, startMs: 200_000 })).toEqual([]);
+    expect(clusterProcesses(procs, WT_DATA, { pid: 200, startMs: 200_000 }, DEAD_OWNS_WT_PORT)).toEqual([]);
   });
 
   it("never takes a non-postgres child of a reused pid", () => {
-    expect(orphanedPostgresChildren([p(900, 200, "notepad.exe", "C:\\Windows\\notepad.exe")], WT_DATA, { pid: 200, startMs: 200_000 })).toEqual([]);
+    expect(orphanedPostgresChildren([p(900, 200, "notepad.exe", "C:\\Windows\\notepad.exe")], WT_DATA, { pid: 200, startMs: 200_000 }, DEAD_OWNS_WT_PORT)).toEqual([]);
   });
 });
 
@@ -211,7 +224,7 @@ describe("RunPids: the Next server is this run's by pid", () => {
   });
 
   it("never claims a listener created before the run started, though its parent pid is one of ours", () => {
-    const run = new RunPids(PW, 5_000_000);
+    const run = new RunPids(PW, { runStartedMs: 5_000_000 });
     run.observe(wtTree);
     // An old server whose long-dead parent had pid 5001 before Windows gave 5001 to our cmd.exe.
     const stale = p(4000, 5001, `"node.exe" "${NEXT_BIN}" start --port 3361`, "node.exe", 0, 1_000_000);
@@ -219,7 +232,7 @@ describe("RunPids: the Next server is this run's by pid", () => {
   });
 
   it("never records processes from before the run started under a reused root pid", () => {
-    const run = new RunPids(PW, 9_000_000);
+    const run = new RunPids(PW, { runStartedMs: 9_000_000 });
     run.observe(wtTree); // every start here is before 9_000_000: pid 5000 is not our Playwright yet
     expect(run.stillAlive(wtTree)).toEqual([]);
   });
@@ -253,5 +266,102 @@ describe("windowsKillScript: one verified pid at a time", () => {
   it("refuses a pid or start time that is not a whole number (the script is built from them)", () => {
     expect(() => windowsKillScript([{ ...p(10, 1, "a"), start: Number.NaN }])).toThrow();
     expect(() => windowsKillScript([{ ...p(10, 1, "a"), pid: 1.5 }])).toThrow();
+  });
+});
+
+describe("re-review of 19083245", () => {
+  describe("RunPids trusts the Playwright root only when it was created around the spawn", () => {
+    it("ignores a root pid whose process was created after spawn() returned (the pid was reused before the first sample)", () => {
+      const run = new RunPids(5000, { runStartedMs: 4_999_000, spawnedAtMs: 5_000_100 });
+      const reused = [p(5000, 1, "other", "x.exe", 0, 9_000_000), p(5001, 5000, "its child", "y.exe", 0, 9_000_500)];
+      run.observe(reused, 9_001_000);
+      expect(run.stillAlive(reused)).toEqual([]);
+      expect(run.liveTree(reused, 9_001_000)).toEqual([]);
+    });
+
+    it("liveTree is the verified root and everything recorded or created under it", () => {
+      const run = new RunPids(5000, { runStartedMs: 4_999_000, spawnedAtMs: 5_000_100 });
+      const tree = [p(5000, 1, "pw", "node.exe"), p(5002, 5000, "server", "node.exe"), p(5003, 5002, "worker", "node.exe")];
+      expect(run.liveTree(tree, 5_010_000).map((x) => x.pid).sort()).toEqual([5000, 5002, 5003]);
+    });
+
+    it("keeps following a server's new children after Playwright has exited", () => {
+      const run = new RunPids(5000, { runStartedMs: 4_999_000, spawnedAtMs: 5_000_100 });
+      run.observe([p(5000, 1, "pw"), p(5002, 5000, "server")], 5_005_000);
+      const later = [p(5002, 5000, "server"), p(5009, 5002, "new worker")];
+      expect(run.liveTree(later, 5_020_000).map((x) => x.pid).sort()).toEqual([5002, 5009]);
+    });
+  });
+
+  describe("a dead parent counts as ours only while ours was alive", () => {
+    const procsAt = (childStart: number) => [p(7000, 5002, `"node.exe" next start --port 3361`, "node.exe", 0, childStart)];
+
+    it("a listener created while our server was still being seen is ours", () => {
+      const run = new RunPids(5000, { runStartedMs: 4_999_000, spawnedAtMs: 5_000_100, sampleIntervalMs: 3_000 });
+      run.observe([p(5000, 1, "pw"), p(5002, 5000, "server")], 5_010_000); // 5002 last seen at 5_010_000
+      expect(appServerLeftovers(procsAt(5_011_000), [7000], run).ours.map((x) => x.pid)).toEqual([7000]);
+    });
+
+    it("a listener created long after our parent was last seen (the pid was reused, then died) is not", () => {
+      const run = new RunPids(5000, { runStartedMs: 4_999_000, spawnedAtMs: 5_000_100, sampleIntervalMs: 3_000 });
+      run.observe([p(5000, 1, "pw"), p(5002, 5000, "server")], 5_010_000);
+      expect(appServerLeftovers(procsAt(5_060_000), [7000], run).foreign.map((x) => x.pid)).toEqual([7000]);
+    });
+  });
+
+  describe("orphans are reaped only when tied to THIS checkout's db port", () => {
+    const orphans = [child(201, 200), child(202, 200)];
+
+    it("without a tie, nothing is reaped (another checkout's orphans of a reused pid look the same)", () => {
+      expect(orphanedPostgresChildren(orphans, WT_DATA, { pid: 200, startMs: 200_000 })).toEqual([]);
+      expect(orphanedPostgresChildren(orphans, WT_DATA, { pid: 200, startMs: 200_000 }, { dbPort: 54661, listeners: [] })).toEqual([]);
+    });
+
+    it("an orphan listening on this checkout's db port is ours (POSIX lists the holder itself)", () => {
+      const tie = { dbPort: 54661, listeners: [{ port: 54661, pid: 202 }] };
+      expect(orphanedPostgresChildren(orphans, WT_DATA, { pid: 200, startMs: 200_000 }, tie).map((x) => x.pid)).toEqual([202]);
+    });
+
+    it("the dead postmaster reported as owner of this db port ties its orphans (Windows keeps the creator's pid)", () => {
+      expect(orphanedPostgresChildren(orphans, WT_DATA, { pid: 200, startMs: 200_000 }, DEAD_OWNS_WT_PORT).map((x) => x.pid).sort()).toEqual([201, 202]);
+    });
+
+    it("refuses when that dead pid also owns another port: two clusters' orphans share the parent pid", () => {
+      const tie = { dbPort: 54661, listeners: [{ port: 54661, pid: 200 }, { port: 54311, pid: 200 }] };
+      expect(orphanedPostgresChildren(orphans, WT_DATA, { pid: 200, startMs: 200_000 }, tie)).toEqual([]);
+    });
+  });
+
+  describe("confirmedPostmaster: pg_ctl stop only for our own live postmaster", () => {
+    it("is the live postgres the record names, created no later than the recorded start", () => {
+      expect(confirmedPostmaster([postmaster(200, WT_DATA, 54661)], WT_DATA, { pid: 200, startMs: 200_000 })?.pid).toBe(200);
+    });
+
+    it("is nothing when the pid was reused, by another cluster or by anything else, or the postmaster is gone", () => {
+      expect(confirmedPostmaster([postmaster(200, WT_DATA, 54661)], WT_DATA, { pid: 200, startMs: 100_000 })).toBeUndefined();
+      expect(confirmedPostmaster([postmaster(200, MAIN_DATA, 54311)], WT_DATA, { pid: 200, startMs: 200_000 })).toBeUndefined();
+      expect(confirmedPostmaster([p(200, 1, "notepad", "C:\\Windows\\notepad.exe")], WT_DATA, { pid: 200, startMs: 200_000 })).toBeUndefined();
+      expect(confirmedPostmaster([], WT_DATA, { pid: 200, startMs: 200_000 })).toBeUndefined();
+      expect(confirmedPostmaster([postmaster(200, WT_DATA, 54661)], WT_DATA, undefined)).toBeUndefined();
+    });
+  });
+});
+
+describe("listener parsers", () => {
+  it("reads Get-NetTCPConnection JSON, one or many", () => {
+    expect(parseWindowsListenersJson(JSON.stringify({ LocalPort: 54661, OwningProcess: 200 }))).toEqual([{ port: 54661, pid: 200 }]);
+    expect(parseWindowsListenersJson(JSON.stringify([{ LocalPort: 1, OwningProcess: 2 }, { LocalPort: 3, OwningProcess: 4 }]))).toEqual([
+      { port: 1, pid: 2 },
+      { port: 3, pid: 4 },
+    ]);
+    expect(parseWindowsListenersJson("")).toEqual([]);
+  });
+
+  it("reads lsof -F pn output, every holder of every port", () => {
+    expect(parseLsofListeners("p201\nn127.0.0.1:54661\nn[::1]:54661\np300\nn*:3361\n")).toEqual([
+      { port: 54661, pid: 201 },
+      { port: 54661, pid: 201 },
+      { port: 3361, pid: 300 },
+    ]);
   });
 });

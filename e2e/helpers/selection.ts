@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { batchPlaywrightArgs, exactSpecFilter, listSpecFiles, planBatches } from "./batches";
+import { batchPlaywrightArgs, exactSpecFilter, listSpecFiles, planBatches, shellWord } from "./batches";
 
 export { exactSpecFilter };
 
@@ -141,6 +141,13 @@ export function resolveFilters(e2eRoot: string, specs: string[], filters: string
  */
 export function forwardedFlagsProblem(flags: string[], mode: "batch" | "full"): string | null {
   const { filters, flags: own } = splitPlaywrightArgs(flags);
+  const interactive = interactiveIn(own);
+  if (interactive.length) {
+    return (
+      `e2e: REFUSING ${interactive.join(", ")} in ${mode === "batch" ? "a batched" : "the full-suite"} run: every part would open its own ` +
+      `interactive session. Open a handful of specs instead: \`npm run test:e2e:ui -- web/pay.spec.ts\`.`
+    );
+  }
   if (own.includes("--last-failed")) {
     return (
       `e2e: REFUSING --last-failed in ${mode === "batch" ? "a batched" : "the full-suite"} run: each part has its own ` +
@@ -190,13 +197,37 @@ export function withPartOutputDir(flags: string[], label: string): string[] {
  * and no spelling of the filter (`web`, `e2e/web`, `eb/`, `web/p`, `.`)
  * gets around it, because the count is of resolved files.
  */
-export function unbatchedWebRefusal(resolved: string[], batchSize: number): string | null {
+export function unbatchedWebRefusal(resolved: string[], batchSize: number, filters: string[] = []): string | null {
   const web = resolved.filter((f) => f.startsWith("web/")).length;
   if (web <= batchSize) return null;
+  // `npm run test:e2e:web -- <filter>` would add the filter to `--batch web`,
+  // which runs every web spec; the filter alone goes straight to --batch.
+  const batched = ["npx", "tsx", "e2e/run.ts", "--batch", ...(filters.length ? filters : ["web/play"])].map(shellWord).join(" ");
   return (
     `e2e: REFUSING to run ${web} web specs on one server (more than a batch of ${batchSize}). ` +
-    `Web specs run in batches, a fresh server each:\n  npm run test:e2e:web\n` +
-    `  npm run test:e2e:web -- web/play      (just the specs a filter selects, batched)`
+    `Web specs run in batches, a fresh server each:\n  npm run test:e2e:web                  (every web spec)\n` +
+    `  ${batched}      (just the specs ${filters.length ? "this filter selects" : "a filter selects"}, batched)`
+  );
+}
+
+/** Flags that open an interactive session (the UI, the inspector). */
+const INTERACTIVE_FLAGS = ["--ui", "--ui-host", "--ui-port", "--debug"];
+
+const interactiveIn = (flags: string[]) =>
+  [...new Set(flags.map((f) => f.split("=")[0]).filter((f) => INTERACTIVE_FLAGS.includes(f)))];
+
+/**
+ * An interactive run serves every spec it selects from one next dev server,
+ * so with no filter it is the whole suite on one server, the 10 to 12 GB
+ * shape. Refused; name the specs to open.
+ */
+export function interactiveFlagsProblem(flags: string[], filters: string[]): string | null {
+  const found = interactiveIn(flags);
+  if (!found.length || filters.length) return null;
+  return (
+    `e2e: REFUSING ${found.join(", ")} without a spec filter: an interactive run serves every spec it selects ` +
+    `from one next dev server, and with no filter that is the whole suite.\n` +
+    `  Name the specs to open, e.g. \`npm run test:e2e:ui -- web/pay.spec.ts\` or \`npm run test:e2e -- web/pay.spec.ts --debug\`.`
   );
 }
 
@@ -263,4 +294,34 @@ export function resolveBatchPaths(e2eRoot: string, paths: string[]): string[] {
     for (const h of hits) out.add(h);
   }
   return [...out];
+}
+
+/**
+ * For each full-suite part, the command that runs it again (`rerun`) and the
+ * commands that carry on from it after a stop (`resume`), with the run's
+ * forwarded flags. Web batch k of the full suite is batch k of
+ * `npm run test:e2e:web` (same plan, same numbering).
+ */
+export function fullSuiteCommands(parts: SuitePart[], flags: string[]): Array<{ rerun: string; resume: string }> {
+  const fl = flags.map(shellWord);
+  const folderCmd = (dir: string) => ["npm run test:e2e --", shellWord(`e2e/${dir}/`), ...fl].join(" ");
+  const webCmd = (range: string[]) => {
+    const words = ["npm run test:e2e:web"];
+    if (range.length || fl.length) words.push("--", ...range);
+    if (fl.length) words.push("--", ...fl);
+    return words.join(" ");
+  };
+  let k = 0;
+  return parts.map((part, i) => {
+    if (part.kind === "folder") {
+      const later = parts
+        .slice(i)
+        .filter((p) => p.kind === "folder")
+        .map((p) => folderCmd(p.dir!));
+      const hasWeb = parts.some((p) => p.kind === "web-batch");
+      return { rerun: folderCmd(part.dir!), resume: [...later, ...(hasWeb ? [webCmd([])] : [])].join(", ") };
+    }
+    k += 1;
+    return { rerun: webCmd(["--start", String(k), "--end", String(k)]), resume: webCmd(["--start", String(k)]) };
+  });
 }

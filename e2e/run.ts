@@ -52,7 +52,7 @@
  *
  *   `--batch <folder>...` repeats 1 to 6 for each small batch of spec
  *   files (helpers/batches.ts). Free system memory is checked before and
- *   during every build and batch; under the floor (8 GB) the run stops.
+ *   during every build and batch; under the floor (6 GB) for ~30 s the run stops.
  */
 import { config as loadEnv } from "dotenv";
 import { DevApiKeyMissingError, forgetProductionApiKey, requireDevApiKey } from "./helpers/dev-api-key";
@@ -122,7 +122,10 @@ import {
   batchPlaywrightArgs,
   fmtGb,
   formatRunSummary,
-  memoryVerdict,
+  MEMORY_GRACE_MS,
+  MemoryFloorWatch,
+  batchRunCommand,
+  waitForMemoryFloor,
   minFreeBytes,
   parseBatchArgs,
   planBatches,
@@ -131,6 +134,8 @@ import {
   type SuitePart,
   allSpecFiles,
   forwardedFlagsProblem,
+  fullSuiteCommands,
+  interactiveFlagsProblem,
   partPlaywrightArgs,
   planFullSuite,
   resolveBatchPaths,
@@ -148,6 +153,8 @@ import {
   descendantsOf,
   killVerified,
   listProcesses,
+  confirmedPostmaster,
+  listListeners,
   listeningPids,
   orphanedPostgresChildren,
   parsePostmasterPid,
@@ -287,7 +294,7 @@ function run(argv: string[], env: Record<string, string>): Promise<number> {
 // web specs run in small batches with a fresh server and Postgres each
 // (helpers/batches.ts), everything a batch started is killed by pid when
 // it ends (helpers/procs.ts), and the run stops the moment free system
-// memory drops under the floor (8 GB unless MT_E2E_MIN_FREE_GB says).
+// memory drops under the floor (6 GB unless MT_E2E_MIN_FREE_GB says) and stays there for ~30 s.
 
 /** The floor was crossed. A stop, not a test failure: it says so and exits. */
 class MemoryFloorError extends Error {
@@ -307,9 +314,28 @@ class BuildFailedError extends Error {
 
 let MIN_FREE = 0;
 
-function assertMemoryFloor(when: string): void {
-  const v = memoryVerdict(os.freemem(), MIN_FREE);
-  if (!v.ok) throw new MemoryFloorError(`${v.message}\n  (checked ${when})`);
+/**
+ * Before a build or a part: free memory must be over the floor, now or
+ * within ~30 s. CS2 runs on Hyper-V Dynamic Memory, so Windows' "total" is
+ * only what the VM has been given so far, and Hyper-V adds memory as
+ * demand rises: a low reading is re-sampled before it stops the run, and
+ * what was seen is printed either way.
+ */
+async function awaitMemoryFloor(when: string): Promise<void> {
+  const r = await waitForMemoryFloor({
+    floor: MIN_FREE,
+    readFree: () => os.freemem(),
+    sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+    now: () => Date.now(),
+    stepMs: 3_000,
+  });
+  if (!r.ok) throw new MemoryFloorError(`${r.message}\n  (checked ${when})`);
+  if (r.waitedMs > 0) {
+    console.log(
+      `[e2e] memory: free memory was under the ${fmtGb(MIN_FREE)} floor ${when}; after ${Math.round(r.waitedMs / 1000)} s ` +
+        `it is back over (readings: ${r.readings.map(fmtGb).join(", ")}). Carrying on.`,
+    );
+  }
 }
 
 interface GuardedResult {
@@ -335,21 +361,25 @@ function rssOfTrees(procs: Proc[], roots: number[]): number {
   return total;
 }
 
-/** Kill a guarded child and everything created under it, by pid and
- *  creation time (helpers/procs.ts killVerified), never by a tree kill. */
-async function killRunTree(rootPid: number, run: RunPids): Promise<void> {
-  const procs = await listProcesses();
-  run.observe(procs);
-  await killVerified([...descendantsOf(procs, rootPid), ...run.stillAlive(procs)]);
+/** Kill a guarded child and everything of its run still alive, by pid and
+ *  creation time (helpers/procs.ts RunPids.liveTree, killVerified), never
+ *  by a tree kill. A root pid whose process was created after spawn()
+ *  returned is a reused pid, and nothing under it is touched. */
+async function killRunTree(run: RunPids): Promise<void> {
+  await killVerified(run.liveTree(await listProcesses()));
 }
+
+const SAMPLE_INTERVAL_MS = 3_000;
 
 /**
  * `run()`, guarded: the free-memory floor is checked every 2 s while the
- * child runs, and the moment it is crossed the child's whole tree is
- * killed by pid. `sample` picks whose memory is sampled every 3 s for the
- * peak the run reports: the child's own tree (the build), or the Next
- * server under this Playwright child (a batch). Every sample also records
- * the pids under the child, which is what the after-batch sweep owns.
+ * child runs. Under the floor, Hyper-V gets ~30 s to add memory (the
+ * readings are printed); still under it after that, the child and what it
+ * started are killed by pid. `sample` picks whose memory is sampled every
+ * 3 s for the peak the run reports: the child's own tree (the build), or
+ * the Next server under this Playwright child (a batch). Every sample also
+ * records the processes under the child, which is what the after-batch
+ * sweep owns. Nothing is sampled or killed once the child has exited.
  */
 function runGuarded(
   cmd: string,
@@ -365,46 +395,70 @@ function runGuarded(
       stdio: "inherit",
       env: { ...process.env, ...env },
     });
+    // The child exists by now: a process under its pid created later is a reused pid.
+    const spawnedAt = Date.now();
     let stopped: string | null = null;
+    let finished = false;
     let peakRss = 0;
     let sampling = false;
-    // Every pid seen under this child: how the after-batch sweep knows the
-    // server is this run's (helpers/procs.ts RunPids), never by binary path.
-    const run = new RunPids(child.pid ?? -1, startedAt);
+    // Every process seen under this child: how the after-batch sweep knows
+    // the server is this run's (helpers/procs.ts RunPids), never by binary path.
+    const run = new RunPids(child.pid ?? -1, {
+      runStartedMs: startedAt,
+      spawnedAtMs: spawnedAt,
+      sampleIntervalMs: SAMPLE_INTERVAL_MS,
+    });
+    const watch = new MemoryFloorWatch(MIN_FREE);
+    let warned = false;
     const memTimer = setInterval(() => {
-      if (stopped) return;
+      if (stopped || finished) return;
       const free = os.freemem();
-      const v = memoryVerdict(free, MIN_FREE);
-      if (v.ok) return;
+      const v = watch.observe(free, Date.now());
+      if (v.state === "ok") {
+        if (warned) console.log(`[e2e] memory: free memory is back over the ${fmtGb(MIN_FREE)} floor (${fmtGb(free)}).`);
+        warned = false;
+        return;
+      }
+      if (v.state === "waiting") {
+        if (!warned) {
+          console.warn(
+            `\n[e2e] memory: free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}; ` +
+              `waiting up to ${MEMORY_GRACE_MS / 1000} s for Hyper-V Dynamic Memory to add more.`,
+          );
+          warned = true;
+        }
+        return;
+      }
       stopped = `${v.message}\n  (crossed during ${opts.label})`;
       console.error(
-        `\n[e2e] free memory ${fmtGb(free)} is under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
+        `\n[e2e] free memory stayed under the ${fmtGb(MIN_FREE)} floor during ${opts.label}: ` +
           `killing pid ${child.pid} and what it started, one verified pid at a time.`,
       );
-      if (child.pid) void killRunTree(child.pid, run);
+      if (child.pid) void killRunTree(run);
     }, 2_000);
     const sampleTimer = setInterval(async () => {
-      if (sampling) return;
+      if (sampling || finished) return;
       sampling = true;
       try {
         const procs = await listProcesses();
+        if (finished) return; // the child exited while this sample ran
         run.observe(procs);
+        const root = procs.find((p) => p.pid === child.pid);
         const roots =
-          opts.sample === "child"
-            ? child.pid
-              ? [child.pid]
-              : []
-            : child.pid
-              ? serverRoots(procs, child.pid, E2E.APP_PORT).map((p) => p.pid)
-              : [];
+          !root || !run.owns(root)
+            ? []
+            : opts.sample === "child"
+              ? [root.pid]
+              : serverRoots(procs, root.pid, E2E.APP_PORT).map((p) => p.pid);
         peakRss = Math.max(peakRss, rssOfTrees(procs, roots));
       } catch {
         // A missed sample is not worth failing a run over.
       } finally {
         sampling = false;
       }
-    }, 3_000);
+    }, SAMPLE_INTERVAL_MS);
     const done = () => {
+      finished = true;
       clearInterval(memTimer);
       clearInterval(sampleTimer);
     };
@@ -450,7 +504,7 @@ async function ensureProductionBuild(): Promise<void> {
     console.log(`[e2e] server: production build in ${dist} is current (same sources, same env); reusing it.`);
     return;
   }
-  assertMemoryFloor("before the production build");
+  await awaitMemoryFloor("before the production build");
   console.log(`[e2e] server: building the production bundle into ${dist} (next build, test env)…`);
   const t0 = Date.now();
   const r = await runGuarded(process.execPath, [binPath("next"), "build"], overlay, {
@@ -521,18 +575,23 @@ async function pgCtlBinary(): Promise<string | null> {
  * Stop this checkout's cluster and leave nothing behind.
  *
  * `pg_ctl stop -m fast` first: a clean shutdown, after which the
- * postmaster's children exit on their own. `embedded-postgres`'s own
- * stop() on Windows is `taskkill /f` on the postmaster, and that is how
- * an `io_worker` child came to be left orphaned holding the db port. Then
- * every process of this cluster still alive is killed by pid: the
- * postmaster serving THIS checkout's .e2e/pgdata, its children, and the
- * children of the dead postmaster postmaster.pid still names
- * (helpers/procs.ts clusterProcesses; never by binary path).
+ * postmaster's children exit on their own. pg_ctl signals whatever pid
+ * postmaster.pid names, so it is sent only when that pid is still OUR
+ * postmaster (helpers/procs.ts confirmedPostmaster: a postgres process
+ * created no later than the file's start time, not serving another data
+ * dir); a reused pid could be another cluster's postmaster.
+ * `embedded-postgres`'s own stop() on Windows is `taskkill /f` on the
+ * postmaster, and that is how an `io_worker` child came to be left
+ * orphaned holding the db port. Then every process of this cluster still
+ * alive is killed by pid: the postmaster serving THIS checkout's
+ * .e2e/pgdata, its children, and the orphaned children of the dead
+ * postmaster postmaster.pid still names that are tied to this checkout's
+ * db port (helpers/procs.ts clusterProcesses; never by binary path).
  */
 async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise<void> {
   const recorded = readPostmasterRecord();
   const pgCtl = await pgCtlBinary();
-  if (pgCtl && recorded) {
+  if (pgCtl && confirmedPostmaster(await listProcesses(), E2E.DATA_DIR, recorded)) {
     await new Promise<void>((resolve) =>
       execFile(pgCtl, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
         resolve(),
@@ -547,9 +606,8 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
     }
   }
   const procs = await listProcesses();
-  // The recorded pid counts only while its creation time fits the start
-  // time postmaster.pid records; a later holder of the pid is left alone.
-  const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded);
+  const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
+  const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded, tie);
   if (leftovers.length) {
     console.log(`[e2e] killing leftover Postgres process(es), one verified pid at a time: ${leftovers.map((p) => p.pid).join(", ")}.`);
     await killVerified(leftovers);
@@ -558,11 +616,13 @@ async function stopPostgres(pg: EmbeddedPostgres, weStartedPg: boolean): Promise
 
 /** Before a batch: an orphaned child of this checkout's Postgres (its
  *  postmaster gone) still holds the db port and answers nothing, so the
- *  preflight could only refuse. It is ours because its parent is the dead
- *  postmaster this checkout's postmaster.pid still names; kill it. */
+ *  preflight could only refuse. It is ours when its parent is the dead
+ *  postmaster this checkout's postmaster.pid names AND it is tied to this
+ *  checkout's db port (helpers/procs.ts orphanedPostgresChildren); kill it. */
 async function reapOrphanedPostgres(): Promise<void> {
   const procs = await listProcesses();
-  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord());
+  const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
+  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord(), tie);
   if (orphans.length) {
     console.log(`[e2e] killing orphaned Postgres child pid(s) ${orphans.map((p) => p.pid).join(", ")} (their postmaster is gone).`);
     await killVerified(orphans);
@@ -624,7 +684,7 @@ async function main(): Promise<number> {
   } else if (filters.length > 0) {
     // Counted on the resolved files, so no spelling of the filter (web,
     // e2e/web, eb/, web/p, .) puts more than a batch of web specs on one server.
-    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE);
+    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters);
     if (refusal && process.env[UNBATCHED_ENV] !== "1") {
       throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
     }
@@ -633,21 +693,20 @@ async function main(): Promise<number> {
   // The unscoped run (no filter, no --batch) is the whole suite, in parts:
   // one folder per run for api/, rehearsal/ and sim/, web/ in batches.
   // One server for everything put the web specs on next dev, which is what
-  // used 10 to 12 GB. `--list` starts no server and `--ui` is interactive,
-  // so those stay one run.
+  // used 10 to 12 GB. `--list` starts no server, so it stays one run. An
+  // interactive flag (--ui, --ui-host, --ui-port, --debug) with no filter is
+  // refused: it would serve the whole suite from one next dev server.
+  if (!batchMode) {
+    const interactive = interactiveFlagsProblem(flags, filters);
+    if (interactive) throw new E2EPreflightError(interactive);
+  }
   const fullSuite: SuitePart[] | null =
-    !batchMode && filters.length === 0 && !argv.includes("--list") && !argv.includes("--ui")
+    !batchMode && filters.length === 0 && !argv.includes("--list")
       ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer)
       : null;
   if (fullSuite) {
     const flagProblem = forwardedFlagsProblem(flags, "full");
     if (flagProblem) throw new E2EPreflightError(flagProblem);
-  }
-  if (!batchMode && filters.length === 0 && argv.includes("--ui")) {
-    console.warn(
-      `[e2e] note: UI mode serves every spec you run from one next dev server. ` +
-        `Run a handful at a time, or give it a filter (\`npm run test:e2e:ui -- web/pay.spec.ts\`).`,
-    );
   }
 
   // Is the model seam wired the way the flag claims? This runs BEFORE
@@ -705,14 +764,14 @@ async function runParts(title: string, parts: PlannedPart[]): Promise<number> {
     const out: string[] = [];
     const halted = outcomes.findIndex((o) => o.status === "stopped" || o.status === "errored");
     const failed = parts.filter((_, i) => outcomes[i].status === "failed");
-    if (failed.length) out.push(`Re-run a failed part: ${failed.map((p) => `\`${p.rerun}\``).join(", ")}.`);
-    if (halted >= 0) out.push(`Resume from ${parts[halted].label}: \`${parts[halted].resume}\`.`);
+    if (failed.length) out.push(`\n  Re-run a failed part: ${failed.map((p) => p.rerun).join(" ; ")}`);
+    if (halted >= 0) out.push(`\n  Resume from ${parts[halted].label}: ${parts[halted].resume}`);
     return out.join(" ") || undefined;
   };
   for (const [i, part] of parts.entries()) {
     console.log(`\n[e2e] ── ${part.heading}`);
     try {
-      assertMemoryFloor(`before ${part.label}`);
+      await awaitMemoryFloor(`before ${part.label}`);
       const code = await runSuite(part.args, part.label, part.mode);
       outcomes[i] = { label: part.label, status: code === 0 ? "passed" : "failed", code };
       console.log(`[e2e] ── ${part.label} ${code === 0 ? "passed" : `FAILED (exit ${code})`}.`);
@@ -744,10 +803,10 @@ async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number
       `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE}. ` +
       `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
-  let web = 0;
+  // Rerun and resume commands keep the forwarded flags (helpers/selection.ts).
+  const commands = fullSuiteCommands(parts, flags);
   const planned = parts.map((part, i): PlannedPart => {
     const mode = serverModeForRun({ files: part.files });
-    const k = part.kind === "web-batch" ? ++web : 0;
     return {
       label: part.label,
       mode,
@@ -755,11 +814,8 @@ async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number
       heading:
         `part ${i + 1}/${parts.length}: ${part.label} ` +
         `(${mode === "prod" ? "production server" : "next dev"}, ${part.files.length} spec file(s))`,
-      rerun: part.kind === "folder" ? `npm run test:e2e -- e2e/${part.dir}/` : `npm run test:e2e:web -- --start ${k} --end ${k}`,
-      resume:
-        part.kind === "folder"
-          ? `npm run test:e2e -- e2e/${part.dir}/, then the folders after it and npm run test:e2e:web`
-          : `npm run test:e2e:web -- --start ${k}`,
+      rerun: commands[i].rerun,
+      resume: commands[i].resume,
     };
   });
   return runParts("full suite", planned);
@@ -783,8 +839,9 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
       mode,
       args: batchPlaywrightArgs(files, withPartOutputDir(args.passthrough, label)),
       heading: `${label} (${mode === "prod" ? "production server" : "next dev"}): ${files.join(" ")}`,
-      rerun: `--start ${i} --end ${i}`,
-      resume: `--start ${i}`,
+      // Whole commands: the folders, --size and the forwarded flags.
+      rerun: batchRunCommand(args, i, i),
+      resume: batchRunCommand(args, i, args.end ?? undefined),
     });
   }
   return runParts("batches", planned);

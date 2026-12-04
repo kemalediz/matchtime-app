@@ -10,6 +10,10 @@ import {
   listSpecFiles,
   MIN_FREE_GB_ENV,
   batchPlaywrightArgs,
+  batchRunCommand,
+  shellWord,
+  MemoryFloorWatch,
+  waitForMemoryFloor,
   formatRunSummary,
   memoryVerdict,
   minFreeBytes,
@@ -111,8 +115,8 @@ describe("batchPlaywrightArgs", () => {
 });
 
 describe("the memory floor", () => {
-  it("is 8 GB unless the run says otherwise", () => {
-    expect(minFreeBytes({})).toBe(8 * GB);
+  it("is 6 GB unless the run says otherwise (CS2 runs on Hyper-V Dynamic Memory)", () => {
+    expect(minFreeBytes({})).toBe(6 * GB);
     expect(minFreeBytes({ [MIN_FREE_GB_ENV]: "6" })).toBe(6 * GB);
   });
 
@@ -160,5 +164,82 @@ describe("formatRunSummary", () => {
 
   it("all passed reads as such, with no hint", () => {
     expect(formatRunSummary("batches", [{ label: "batch 1/1", status: "passed" }])).toMatch(/1\/1 passed\.$/m);
+  });
+});
+
+describe("batchRunCommand: a resume hint is a whole command", () => {
+  const args = { dirs: ["web/play", "api"], size: 4, start: 1, end: null, passthrough: ["--grep", "pay me"] };
+  it("names the folders, the size, the range and the forwarded flags", () => {
+    expect(batchRunCommand(args, 3, 3)).toBe('npx tsx e2e/run.ts --batch web/play api --size 4 --start 3 --end 3 -- --grep "pay me"');
+    expect(batchRunCommand({ ...args, passthrough: [] }, 5)).toBe("npx tsx e2e/run.ts --batch web/play api --size 4 --start 5");
+  });
+});
+
+describe("the memory floor under Hyper-V Dynamic Memory", () => {
+  it("a reading under the floor waits; one back over it clears the wait", () => {
+    const w = new MemoryFloorWatch(6 * GB, 30_000);
+    expect(w.observe(7 * GB, 0).state).toBe("ok");
+    expect(w.observe(5 * GB, 2_000).state).toBe("waiting");
+    expect(w.observe(6.5 * GB, 4_000).state).toBe("ok");
+    expect(w.observe(5 * GB, 40_000).state).toBe("waiting"); // the grace starts again
+  });
+
+  it("stops once free memory stayed under the floor for the whole grace, listing what it saw", () => {
+    const w = new MemoryFloorWatch(6 * GB, 30_000);
+    w.observe(5 * GB, 0);
+    w.observe(5.5 * GB, 15_000);
+    const v = w.observe(5.2 * GB, 30_000);
+    expect(v.state).toBe("stop");
+    if (v.state === "stop") {
+      expect(v.message).toContain("6.0 GB");
+      expect(v.message).toMatch(/5\.0 GB.*5\.5 GB.*5\.2 GB/);
+      expect(v.message).toMatch(/30 s/);
+      expect(v.message).toMatch(/Dynamic Memory/);
+    }
+  });
+
+  it("waitForMemoryFloor returns at once when free memory is over the floor", async () => {
+    const r = await waitForMemoryFloor({ floor: 6 * GB, readFree: () => 9 * GB, sleep: async () => {}, now: () => 0 });
+    expect(r).toEqual({ ok: true, waitedMs: 0, readings: [9 * GB] });
+  });
+
+  it("waitForMemoryFloor re-samples while Hyper-V adds memory, and passes once it is back over", async () => {
+    let t = 0;
+    const seq = [5 * GB, 5.5 * GB, 7 * GB];
+    const r = await waitForMemoryFloor({
+      floor: 6 * GB,
+      readFree: () => seq.shift() ?? 7 * GB,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      now: () => t,
+      stepMs: 3_000,
+    });
+    expect(r).toEqual({ ok: true, waitedMs: 6_000, readings: [5 * GB, 5.5 * GB, 7 * GB] });
+  });
+
+  it("waitForMemoryFloor gives up after about 30 s and says what it saw", async () => {
+    let t = 0;
+    const r = await waitForMemoryFloor({
+      floor: 6 * GB,
+      readFree: () => 5 * GB,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      now: () => t,
+      stepMs: 3_000,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/5\.0 GB/);
+    expect(t).toBeGreaterThanOrEqual(30_000);
+    expect(t).toBeLessThan(40_000);
+  });
+});
+
+describe("shellWord", () => {
+  it("leaves plain words alone and quotes the rest, escaping what a shell would expand", () => {
+    expect(shellWord("web/play")).toBe("web/play");
+    expect(shellWord("pay me")).toBe('"pay me"');
+    expect(shellWord('a"b$c')).toBe('"a\\"b\\$c"');
   });
 });

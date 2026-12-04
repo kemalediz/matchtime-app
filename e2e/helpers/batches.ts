@@ -4,7 +4,7 @@
  * Owner's decision (4 Dec 2026): web e2e runs a few spec files at a time,
  * each batch on a FRESH server and a fresh embedded Postgres, both killed
  * by pid when the batch ends, and a batch stops the moment the machine's
- * free memory drops under 8 GB. One server serving the whole web folder
+ * free memory stays under the floor (6 GB, see DEFAULT_MIN_FREE_GB). One server serving the whole web folder
  * is what grew to 12 GB.
  *
  *   npm run test:e2e:web                         every web spec, 8 files a batch
@@ -24,7 +24,12 @@ import path from "node:path";
 
 export const DEFAULT_BATCH_SIZE = 8;
 export const MIN_FREE_GB_ENV = "MT_E2E_MIN_FREE_GB";
-export const DEFAULT_MIN_FREE_GB = 8;
+/** 6 GB since 4 Dec 2026: CS2 runs on Hyper-V Dynamic Memory, so Windows' "total" is only
+ *  what the VM has been given so far (it can grow to 32 GB). See MemoryFloorWatch. */
+export const DEFAULT_MIN_FREE_GB = 6;
+/** How long free memory may sit under the floor before the run stops: Hyper-V adds
+ *  memory as demand rises, so one low reading is not yet a reason to stop. */
+export const MEMORY_GRACE_MS = 30_000;
 /** Escape hatch for the whole-web-folder refusal in an unbatched run. */
 export const UNBATCHED_ENV = "MT_E2E_UNBATCHED";
 
@@ -190,4 +195,88 @@ export function formatRunSummary(title: string, outcomes: PartOutcome[], hint?: 
   const rest = (["failed", "stopped", "errored", "not run"] as const).filter((s) => count(s) > 0).map((s) => `${count(s)} ${s}`);
   const tally = `${count("passed")}/${outcomes.length} passed${rest.length ? `, ${rest.join(", ")}` : ""}.`;
   return [`[e2e] ${title} summary:`, ...lines, `[e2e] ${title}: ${tally}${hint ? ` ${hint}` : ""}`].join("\n");
+}
+
+/** Quote a word for a copy-paste command line, only when it needs it. */
+export function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
+}
+
+/** The command that runs batches `start` to `end` (or to the last) of this
+ *  batched run again: its folders, its size and its forwarded flags. */
+export function batchRunCommand(args: Pick<BatchArgs, "dirs" | "size" | "passthrough">, start: number, end?: number): string {
+  const words = ["npx", "tsx", "e2e/run.ts", "--batch", ...args.dirs, "--size", String(args.size), "--start", String(start)];
+  if (end !== undefined) words.push("--end", String(end));
+  if (args.passthrough.length) words.push("--", ...args.passthrough);
+  return words.map(shellWord).join(" ");
+}
+
+export type FloorState =
+  | { state: "ok" }
+  | { state: "waiting"; underForMs: number }
+  | { state: "stop"; message: string };
+
+/**
+ * The free-memory floor, aware of Hyper-V Dynamic Memory. On CS2 Windows'
+ * "total" is only what the VM has been given so far, and Hyper-V adds
+ * memory as demand rises, so free memory can dip under the floor for a few
+ * seconds and recover. A reading under the floor starts a grace period;
+ * a reading back over the floor ends it; only free memory that stays under
+ * the floor for the whole grace is a stop, and the stop lists every reading.
+ */
+export class MemoryFloorWatch {
+  private underSince: number | null = null;
+  private readings: number[] = [];
+  constructor(
+    readonly floorBytes: number,
+    readonly graceMs: number = MEMORY_GRACE_MS,
+  ) {}
+
+  observe(freeBytes: number, nowMs: number): FloorState {
+    if (freeBytes >= this.floorBytes) {
+      this.underSince = null;
+      this.readings = [];
+      return { state: "ok" };
+    }
+    if (this.underSince === null) this.underSince = nowMs;
+    this.readings.push(freeBytes);
+    const underForMs = nowMs - this.underSince;
+    if (underForMs < this.graceMs) return { state: "waiting", underForMs };
+    return {
+      state: "stop",
+      message:
+        `e2e: STOPPED: free system memory stayed under the ${fmtGb(this.floorBytes)} floor for ` +
+        `${Math.round(underForMs / 1000)} s. Readings: ${this.readings.map(fmtGb).join(", ")}.\n` +
+        `  Hyper-V Dynamic Memory adds memory as demand rises; it did not bring free memory back over the floor in that time.\n` +
+        `  Other sessions on this machine need that memory, so the run stops rather than starve them.\n` +
+        `  Free some memory and resume, or set ${MIN_FREE_GB_ENV} to change the floor.`,
+    };
+  }
+}
+
+/**
+ * Before a build or a part: free memory over the floor, now or within the
+ * grace. Re-samples every `stepMs` while Hyper-V adds memory. The clock,
+ * the sleep and the reading are injected (batches.test.ts).
+ */
+export async function waitForMemoryFloor(opts: {
+  floor: number;
+  readFree: () => number;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  graceMs?: number;
+  stepMs?: number;
+}): Promise<{ ok: true; waitedMs: number; readings: number[] } | { ok: false; message: string }> {
+  const watch = new MemoryFloorWatch(opts.floor, opts.graceMs ?? MEMORY_GRACE_MS);
+  const step = opts.stepMs ?? 3_000;
+  const t0 = opts.now();
+  const readings: number[] = [];
+  for (;;) {
+    const free = opts.readFree();
+    readings.push(free);
+    const v = watch.observe(free, opts.now());
+    if (v.state === "ok") return { ok: true, waitedMs: opts.now() - t0, readings };
+    if (v.state === "stop") return { ok: false, message: v.message };
+    await opts.sleep(step);
+  }
 }

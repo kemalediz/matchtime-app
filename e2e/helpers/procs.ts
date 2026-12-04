@@ -80,7 +80,9 @@ export function parseWindowsProcessJson(json: string): Proc[] {
     ppid: Number(r.ParentProcessId),
     rss: num(r.WorkingSetSize),
     cmd: String(r.CommandLine ?? ""),
-    exe: String(r.ExecutablePath ?? ""),
+    // Windows withholds ExecutablePath for some processes (the embedded
+    // postgres.exe runs under a restricted token); the image Name is always there.
+    exe: String(r.ExecutablePath || r.Name || ""),
     start: num(r.StartMs),
   }));
 }
@@ -209,9 +211,10 @@ const namesADataDir = (cmd: string) => /(^|\s)-D\s/.test(cmd);
  * The live process `postmaster.pid` names, when it is still that postmaster:
  * the same pid, a postgres executable, created no later than the start time
  * the file records (a later holder of the pid is a reused pid), and not
- * serving some OTHER data dir.
+ * serving some OTHER data dir. Only then may `pg_ctl stop` be sent, since
+ * pg_ctl signals whatever pid the file names.
  */
-function recordedPostmaster(procs: Proc[], dataDir: string, recorded: PostmasterRecord | undefined): Proc | undefined {
+export function confirmedPostmaster(procs: Proc[], dataDir: string, recorded: PostmasterRecord | undefined): Proc | undefined {
   if (!recorded) return undefined;
   const p = procs.find((x) => x.pid === recorded.pid);
   if (!p || !isPostgres(p) || p.start <= 0 || p.start > recorded.startMs + CLOCK_SLACK_MS) return undefined;
@@ -219,15 +222,41 @@ function recordedPostmaster(procs: Proc[], dataDir: string, recorded: Postmaster
   return p;
 }
 
+/** A TCP listener: the port and the pid the OS names as its owner. */
+export interface Listener {
+  port: number;
+  pid: number;
+}
+
+/**
+ * What ties an orphan to THIS checkout: its db port (derived per checkout)
+ * and every listener on the machine. Postgres children inherit the
+ * postmaster's listening socket. POSIX lists each holder, so an orphan holds
+ * the port by its own pid; Windows keeps naming the socket's creator, so the
+ * port shows the dead postmaster's pid.
+ */
+export interface OrphanTie {
+  dbPort: number;
+  listeners: Listener[];
+}
+
 /** Forked postgres children of this cluster whose postmaster is gone: the
  *  children of the pid `postmaster.pid` names, created after the start
- *  time it records, while no live process is still that postmaster. A
- *  live process holding the pid now is a later holder; its own children
- *  (created after it) are never taken. */
-export function orphanedPostgresChildren(procs: Proc[], dataDir: string, recorded: PostmasterRecord | undefined): Proc[] {
-  if (!recorded || recordedPostmaster(procs, dataDir, recorded)) return [];
+ *  time it records, while no live process is still that postmaster (a live
+ *  holder of the pid is a later holder; its own children, created after it,
+ *  are never taken). And tied to this checkout's db port: the orphan
+ *  listens on it, or the dead postmaster is the port's reported owner and
+ *  owns no other port (if it did, two clusters' postmasters held that pid
+ *  in turn, and their orphans cannot be told apart). No tie, no reaping. */
+export function orphanedPostgresChildren(
+  procs: Proc[],
+  dataDir: string,
+  recorded: PostmasterRecord | undefined,
+  tie?: OrphanTie,
+): Proc[] {
+  if (!recorded || !tie || confirmedPostmaster(procs, dataDir, recorded)) return [];
   const holder = procs.find((p) => p.pid === recorded.pid);
-  return procs.filter(
+  const candidates = procs.filter(
     (p) =>
       p.ppid === recorded.pid &&
       isPostgres(p) &&
@@ -235,75 +264,122 @@ export function orphanedPostgresChildren(procs: Proc[], dataDir: string, recorde
       p.start >= recorded.startMs - CLOCK_SLACK_MS &&
       (!holder || p.start < holder.start),
   );
+  const onPort = new Set(tie.listeners.filter((l) => l.port === tie.dbPort).map((l) => l.pid));
+  const deadOwnerTies =
+    !holder && onPort.has(recorded.pid) && tie.listeners.every((l) => l.pid !== recorded.pid || l.port === tie.dbPort);
+  const dir = normDir(dataDir);
+  return candidates.filter((p) => deadOwnerTies || onPort.has(p.pid) || servesDataDir(p.cmd, dir));
 }
 
 /** One cluster's processes: its live postmaster(s) (serving `dataDir`, or
  *  the one `postmaster.pid` names), everything under them, and the orphaned
- *  children of a dead postmaster `postmaster.pid` still names. A cluster on
- *  another data dir (another checkout's, or a throwaway one a unit test
- *  started from the very same binaries) is left alone. */
-export function clusterProcesses(procs: Proc[], dataDir: string, recorded?: PostmasterRecord): Proc[] {
+ *  children of a dead postmaster `postmaster.pid` still names that are tied
+ *  to this checkout's db port. A cluster on another data dir (another
+ *  checkout's, or a throwaway one a unit test started from the very same
+ *  binaries) is left alone. */
+export function clusterProcesses(procs: Proc[], dataDir: string, recorded?: PostmasterRecord, tie?: OrphanTie): Proc[] {
   const dir = normDir(dataDir);
   const roots = procs.filter((p) => isPostgres(p) && !/--fork/.test(p.cmd) && servesDataDir(p.cmd, dir));
-  const pm = recordedPostmaster(procs, dataDir, recorded);
+  const pm = confirmedPostmaster(procs, dataDir, recorded);
   if (pm) roots.push(pm);
   const tree = new Map<number, Proc>();
   for (const r of roots) for (const p of descendantsOf(procs, r.pid)) if (isPostgres(p)) tree.set(p.pid, p);
-  for (const c of orphanedPostgresChildren(procs, dataDir, recorded))
+  for (const c of orphanedPostgresChildren(procs, dataDir, recorded, tie))
     for (const p of descendantsOf(procs, c.pid)) if (isPostgres(p)) tree.set(p.pid, p);
   return [...tree.values()];
 }
 
 // ── the Next server: this run's by pid AND creation time ─────────────
 
+export interface RunPidsOptions {
+  /** Taken just before spawn(): nothing created before it is ours. */
+  runStartedMs?: number;
+  /** Taken just after spawn() returned: the root was created by then, so a
+   *  process under the root's pid created later is a reused pid. */
+  spawnedAtMs?: number;
+  /** How often the caller samples; bounds when a dead parent was last alive. */
+  sampleIntervalMs?: number;
+}
+
+/** One process we saw: its creation time and when we last saw it alive. */
+interface Seen {
+  start: number;
+  lastSeen: number;
+}
+
 /**
- * The processes this run owns: the Playwright child run.ts spawned, and
- * every process seen under it while the run went (the web server
- * Playwright starts, its workers, the browser), each remembered by pid AND
- * creation time, and only when created after the run started. A pid
- * Windows has since handed to another program has another creation time,
- * so it is not mistaken for ours, whatever its command line says.
+ * The processes this run owns: the Playwright child run.ts spawned (its
+ * creation time between the run's start and spawn() returning), and every
+ * process seen under it while the run went (the web server Playwright
+ * starts, its workers, the browser), each remembered by pid AND creation
+ * time, with when it was last seen alive. A pid Windows has since handed
+ * to another program has another creation time, so it is not mistaken for
+ * ours, whatever its command line says.
  */
 export class RunPids {
-  /** pid → the creation times seen under that pid (one pid can be reused among our own). */
-  private readonly seen = new Map<number, number[]>();
+  private readonly seen = new Map<number, Seen[]>();
+  readonly runStartedMs: number;
+  readonly spawnedAtMs: number;
+  readonly sampleIntervalMs: number;
+
   constructor(
     readonly rootPid: number,
-    /** When the run started (ms); nothing created before it is ours. */
-    readonly runStartedMs = 0,
-  ) {}
+    opts: RunPidsOptions = {},
+  ) {
+    this.runStartedMs = opts.runStartedMs ?? 0;
+    this.spawnedAtMs = opts.spawnedAtMs ?? Number.POSITIVE_INFINITY;
+    this.sampleIntervalMs = opts.sampleIntervalMs ?? 3_000;
+  }
 
   private afterRunStart(p: Proc): boolean {
     return p.start > 0 && p.start >= this.runStartedMs - CLOCK_SLACK_MS;
   }
 
-  /** Record everything currently under the root. Call it while the run goes. */
-  observe(procs: Proc[]): void {
-    const root = procs.find((p) => p.pid === this.rootPid);
-    if (!root || !this.afterRunStart(root)) return;
+  /** Is this the process spawn() started, not a later holder of its pid? */
+  private isRoot(p: Proc): boolean {
+    if (p.pid !== this.rootPid || !this.afterRunStart(p) || p.start > this.spawnedAtMs + CLOCK_SLACK_MS) return false;
     const known = this.seen.get(this.rootPid);
-    if (known && !known.includes(root.start)) return; // the root's pid now belongs to another process
-    for (const p of descendantsOf(procs, this.rootPid)) {
-      if (!this.afterRunStart(p)) continue;
-      const starts = this.seen.get(p.pid) ?? [];
-      if (!starts.includes(p.start)) this.seen.set(p.pid, [...starts, p.start]);
-    }
+    return !known || known.some((s) => s.start === p.start);
+  }
+
+  private record(p: Proc, nowMs: number): void {
+    const list = this.seen.get(p.pid) ?? [];
+    const hit = list.find((s) => s.start === p.start);
+    if (hit) hit.lastSeen = Math.max(hit.lastSeen, nowMs);
+    else this.seen.set(p.pid, [...list, { start: p.start, lastSeen: nowMs }]);
+  }
+
+  /** Record the verified root, every process already ours that is still
+   *  alive, and everything created under them. Call it while the run goes. */
+  observe(procs: Proc[], nowMs = Date.now()): void {
+    const roots = procs.filter((p) => this.isRoot(p) || this.owns(p));
+    for (const r of roots) for (const p of descendantsOf(procs, r.pid)) if (this.afterRunStart(p)) this.record(p, nowMs);
   }
 
   /** Is this exact process (pid and creation time) one we saw? */
   owns(p: Proc): boolean {
-    return this.seen.get(p.pid)?.includes(p.start) ?? false;
+    return this.seen.get(p.pid)?.some((s) => s.start === p.start) ?? false;
   }
 
-  /** Could a process created at `childStart` be the child of the one we
-   *  saw under `pid`? Only if ours existed by then. */
+  /** Could a process created at `childStart` be the child of the one we saw
+   *  under `pid`? Only if ours existed then: created by then, and last seen
+   *  alive no more than a sample interval before. */
   ownedParentOf(pid: number, childStart: number): boolean {
-    return (this.seen.get(pid) ?? []).some((s) => s <= childStart);
+    return (this.seen.get(pid) ?? []).some(
+      (s) => s.start <= childStart && childStart <= s.lastSeen + this.sampleIntervalMs + CLOCK_SLACK_MS,
+    );
   }
 
-  /** The run's processes still alive as the same processes. */
+  /** The run's processes still alive as the same processes, root excluded. */
   stillAlive(procs: Proc[]): Proc[] {
     return procs.filter((p) => p.pid !== this.rootPid && this.owns(p));
+  }
+
+  /** Everything of this run alive now, root included, after recording it:
+   *  what a memory stop kills. Nothing when the root is not verified. */
+  liveTree(procs: Proc[], nowMs = Date.now()): Proc[] {
+    this.observe(procs, nowMs);
+    return procs.filter((p) => this.owns(p));
   }
 
   isAfterRunStart(p: Proc): boolean {
@@ -394,7 +470,7 @@ export async function listProcesses(): Promise<Proc[]> {
   if (process.platform === "win32") {
     const out = await sh("powershell.exe", [
       ...PS,
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,CommandLine,ExecutablePath," +
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,CommandLine,ExecutablePath,Name," +
         "@{n='StartMs';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} " +
         "| ConvertTo-Json -Compress",
     ]);
@@ -444,4 +520,41 @@ export async function killVerified(targets: Proc[]): Promise<number[]> {
     }
   }
   return killed;
+}
+
+export function parseWindowsListenersJson(json: string): Listener[] {
+  if (!json.trim()) return [];
+  const raw = JSON.parse(json) as unknown;
+  const list = (Array.isArray(raw) ? raw : [raw]) as Array<Record<string, unknown>>;
+  return list.map((r) => ({ port: Number(r.LocalPort), pid: Number(r.OwningProcess) })).filter((l) => l.port > 0 && l.pid > 0);
+}
+
+/** `lsof -nP -iTCP -sTCP:LISTEN -F pn`: a `p<pid>` line, then its `n<addr>:<port>` lines. */
+export function parseLsofListeners(text: string): Listener[] {
+  const out: Listener[] = [];
+  let pid = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid > 0) {
+      const port = Number(/:(\d+)$/.exec(line)?.[1]);
+      if (port > 0) out.push({ port, pid });
+    }
+  }
+  return out;
+}
+
+/** Every TCP listener on the machine, with the pid the OS names as its owner. */
+export async function listListeners(): Promise<Listener[]> {
+  if (process.platform === "win32") {
+    const out = await sh("powershell.exe", [
+      ...PS,
+      "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | ConvertTo-Json -Compress",
+    ]);
+    try {
+      return parseWindowsListenersJson(out);
+    } catch {
+      return [];
+    }
+  }
+  return parseLsofListeners(await sh("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"]));
 }

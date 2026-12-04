@@ -14,6 +14,8 @@ import {
   PLAYWRIGHT_VALUE_FLAGS,
   allSpecFiles,
   forwardedFlagsProblem,
+  fullSuiteCommands,
+  interactiveFlagsProblem,
   exactSpecFilter,
   folderFilter,
   partPlaywrightArgs,
@@ -271,5 +273,54 @@ describe("withPartOutputDir: each part its own output folder", () => {
 describe("resolveBatchPaths names files as they are on disk", () => {
   it("a differently-cased path resolves to the real spec name", () => {
     expect(resolveBatchPaths(E2E_ROOT, ["WEB/Pool-Offer.spec.ts"])).toEqual(["web/pool-offer.spec.ts"]);
+  });
+});
+
+describe("re-review of 19083245: selection", () => {
+  it("the whole-web refusal suggests a batched run of the same filter, never test:e2e:web -- <filter> (that runs all web specs)", () => {
+    const msg = unbatchedWebRefusal(selectSpecs(E2E_ROOT, allSpecFiles(E2E_ROOT), ["web/p"]), 8, ["web/p"]) ?? "";
+    expect(msg).toContain("npx tsx e2e/run.ts --batch web/p");
+    expect(msg).not.toMatch(/test:e2e:web -- web/);
+  });
+
+  describe("interactive flags need a filter", () => {
+    it("refuses --ui, --ui-host, --ui-port and --debug, in either spelling, when no spec filter is given", () => {
+      for (const flags of [["--ui"], ["--ui-port", "8080"], ["--ui-port=8080"], ["--ui-host", "0.0.0.0"], ["--debug"], ["--debug=cli"]]) {
+        expect(interactiveFlagsProblem(flags, []), flags.join(" ")).toMatch(/filter/);
+      }
+    });
+
+    it("lets them through with a filter, and leaves other flags alone", () => {
+      expect(interactiveFlagsProblem(["--ui"], ["web/pay.spec.ts"])).toBeNull();
+      expect(interactiveFlagsProblem(["--headed", "--list"], [])).toBeNull();
+    });
+
+    it("refuses them in batch and full-suite mode, where each part would open its own interactive session", () => {
+      expect(forwardedFlagsProblem(["--ui"], "batch")).toMatch(/--ui/);
+      expect(forwardedFlagsProblem(["--debug"], "full")).toMatch(/--debug/);
+      expect(forwardedFlagsProblem(["--ui-port=1"], "batch")).toMatch(/--ui-port/);
+    });
+  });
+
+  describe("full-suite rerun and resume commands keep the forwarded flags", () => {
+    const parts = planFullSuite(["api/a.spec.ts", "sim/b.spec.ts", "web/a.spec.ts", "web/b.spec.ts"], 1, () => false);
+
+    it("re-runs a folder or a web batch with the flags", () => {
+      const cmds = fullSuiteCommands(parts, ["--grep", "pay me"]);
+      expect(cmds[0].rerun).toBe('npm run test:e2e -- e2e/api/ --grep "pay me"');
+      expect(cmds[3].rerun).toBe('npm run test:e2e:web -- --start 2 --end 2 -- --grep "pay me"');
+    });
+
+    it("resumes from a folder with that folder, the later ones and the web batches; from a web batch with --start", () => {
+      const cmds = fullSuiteCommands(parts, ["--headed"]);
+      expect(cmds[0].resume).toBe("npm run test:e2e -- e2e/api/ --headed, npm run test:e2e -- e2e/sim/ --headed, npm run test:e2e:web -- -- --headed");
+      expect(cmds[2].resume).toBe("npm run test:e2e:web -- --start 1 -- --headed");
+    });
+
+    it("prints no trailing -- when there are no flags", () => {
+      const cmds = fullSuiteCommands(parts, []);
+      expect(cmds[3].rerun).toBe("npm run test:e2e:web -- --start 2 --end 2");
+      expect(cmds[1].resume).toBe("npm run test:e2e -- e2e/sim/, npm run test:e2e:web");
+    });
   });
 });
