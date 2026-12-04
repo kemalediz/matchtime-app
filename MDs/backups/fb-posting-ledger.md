@@ -1029,3 +1029,10 @@ RUNNING COUNT (today): joined or requested 5 (1 pending membership). Posts today
 - Merton & Sutton (723464804342065, Mon/Wed/Fri 5 to 7pm window): pending 0 before; POSTED fb1 ~17:15, Sutton Tue 8 Dec 21:30, 5 places (prod read-only 9 of 14 confirmed), first game free, card checked. LIVE (Published 4 to 5).
 - TOWIC post (morning expansion): APPROVED (admin notification).
 RUNNING COUNT (today): posts 13, LIVE 11, PENDING 2 (Warlingham, Mitcham Morden Wimbledon Merton). $0.
+
+## Fri 4 Dec nightly missing-players job (~19:45, CS2)
+- Prod read only, next 8 days (real clubs): FNF Fri 4 Dec 20:30 Harris Merton 18/18, bench 1 (never post); Vets Mon 7 Dec 20:15 Oaks Park High School: December SquadMonth open, 14 regulars, 0 absent, 0 PAYG = 14/14 FULL, report only; Sutton Tue 8 Dec 21:30 7-a-side Goals North Cheam 9/14, 5 places, bench 0, no fee; FNF Fri 11 Dec 0/18 (never post). No Friday MT Community match. Test orgs ignored.
+- Posts tonight: none extra. 13 Sutton posts already today; every group whose rules allow a Friday post has been used; Nextdoor is Wed and Sun only.
+- Approvals: Mitcham Morden Wimbledon Merton UK post APPROVED (~19:00). Today now 12 LIVE, 1 PENDING (Warlingham, posted today, no chase).
+- Comments on our posts: none in notifications. Chases: none due (no pending post 3 days old in today's checks).
+- Sign-ups in the last 24h: 0. Pool 13.
