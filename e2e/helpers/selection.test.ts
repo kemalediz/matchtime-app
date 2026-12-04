@@ -290,6 +290,12 @@ describe("re-review of 19083245: selection", () => {
       }
     });
 
+    it("a bare `npm run test:e2e:ui` is told exactly how to use the script", () => {
+      const msg = interactiveFlagsProblem(["--ui"], []) ?? "";
+      expect(msg).toContain("npm run test:e2e:ui -- web/pay");
+      expect(msg).toMatch(/test:e2e:ui needs a spec filter/);
+    });
+
     it("lets them through with a filter, and leaves other flags alone", () => {
       expect(interactiveFlagsProblem(["--ui"], ["web/pay.spec.ts"])).toBeNull();
       expect(interactiveFlagsProblem(["--headed", "--list"], [])).toBeNull();

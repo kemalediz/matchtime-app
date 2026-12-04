@@ -224,10 +224,14 @@ const interactiveIn = (flags: string[]) =>
 export function interactiveFlagsProblem(flags: string[], filters: string[]): string | null {
   const found = interactiveIn(flags);
   if (!found.length || filters.length) return null;
+  const ui = found.some((f) => f.startsWith("--ui"));
   return (
     `e2e: REFUSING ${found.join(", ")} without a spec filter: an interactive run serves every spec it selects ` +
     `from one next dev server, and with no filter that is the whole suite.\n` +
-    `  Name the specs to open, e.g. \`npm run test:e2e:ui -- web/pay.spec.ts\` or \`npm run test:e2e -- web/pay.spec.ts --debug\`.`
+    (ui
+      ? `  npm run test:e2e:ui needs a spec filter after --, e.g. \`npm run test:e2e:ui -- web/pay\` ` +
+        `(every spec whose path matches web/pay) or \`npm run test:e2e:ui -- web/pay.spec.ts\` (one file).`
+      : `  Name the specs to debug, e.g. \`npm run test:e2e -- web/pay.spec.ts --debug\`.`)
   );
 }
 

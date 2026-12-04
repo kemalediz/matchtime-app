@@ -5,7 +5,10 @@
  *                                 per run, web/ in batches; each part DB up → schema →
  *                                 seed → playwright → server and DB down; one summary
  *   npm run test:e2e -- <args>  → args forwarded to `playwright test`
- *   npm run test:e2e:ui         → same but with --ui
+ *   npm run test:e2e:ui -- web/pay → Playwright UI mode on the specs a filter selects;
+ *                                 a filter is required (--ui, --ui-host, --ui-port and
+ *                                 --debug are refused without one: one dev server for
+ *                                 the whole suite is the 10 to 12 GB shape)
  *
  * What it does, in order:
  *   0. Resolves THIS CHECKOUT's ports (helpers/ports.ts), prints them,

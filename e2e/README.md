@@ -12,7 +12,7 @@ LLM is stubbed.
 npm run test:e2e            # full suite, in parts (provisions everything itself; see below)
 npm run test:e2e -- web/pay.spec.ts   # one file; args forwarded to playwright
 npm run test:e2e:web        # every web spec, in batches (see below)
-npm run test:e2e:ui         # Playwright UI mode
+npm run test:e2e:ui -- web/pay   # Playwright UI mode; a spec filter is required
 npm run test:sim            # just the group-simulator scenario matrix (e2e/sim/)
 ```
 
@@ -54,8 +54,11 @@ starved every other session; `--max-old-space-size` did not hold it. So:
   summary at the end lists every part, and the run exits 1 if any part
   failed (3 on a memory stop). Playwright flags are forwarded to every part
   (`npm run test:e2e -- --grep pay`; each part has `--pass-with-no-tests`).
-  `--list` and `--ui` still run as one: `--list` starts no server, and UI
-  mode is interactive, so run a handful at a time there.
+  `--list` still runs as one: it starts no server. The interactive flags
+  (`--ui`, `--ui-host`, `--ui-port`, `--debug`) are refused without a spec
+  filter, and in batch and full-suite mode: an interactive run serves every
+  spec it selects from one dev server. Give it a filter:
+  `npm run test:e2e:ui -- web/pay`, or `npm run test:e2e -- web/pay.spec.ts --debug`.
 - **Web specs run in batches**: `npm run test:e2e:web` runs `e2e/web` 8
   files at a time (`--size 4`, `--start 6` to resume, `--end 6` to stop
   after one; `--batch web/pool-offer.spec.ts` runs one file through the
