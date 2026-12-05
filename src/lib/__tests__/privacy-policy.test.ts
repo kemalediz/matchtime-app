@@ -172,6 +172,8 @@ describe("the policy in English and Turkish", () => {
       "no browser or device details",
       "friend's link",
       "after a tap, a scroll or a key press",
+      // 2026-12-05: loads are counted too, in the same totals (visit-log-rules.ts).
+      "how many loaded the page",
       "we do not keep whether it was a tap, a scroll or a key press",
       // Round 3 of #607: the table keeps WHICH app, so the policy says so.
       "which app's own browser it was opened in, if any (facebook, instagram, nextdoor, whatsapp or another app)",
@@ -226,6 +228,7 @@ describe("the policy in English and Turkish", () => {
       "IP adresi",
       "90 gün sonra otomatik olarak silinir",
       "formu doldurmaya başlayanların",
+      "sayfayı yükleyenlerin sayısını",
       "dokunma mı, kaydırma mı, tuşa basma mı olduğunu saklamayız",
       "bağlantı başına sade sayılar istatistik olarak saklanır",
       "Barındırma sağlayıcımız",
@@ -240,9 +243,9 @@ describe("the policy in English and Turkish", () => {
     }
   });
 
-  it("the version moved on with the daily totals (2026-11-16), and the date with it", () => {
-    expect(PRIVACY_POLICY_VERSION).toBe(4);
-    expect(PRIVACY_POLICY_EFFECTIVE_DATE).toBe("2026-11-16");
+  it("the version moved on with the loads in the daily totals (2026-12-05), and the date with it", () => {
+    expect(PRIVACY_POLICY_VERSION).toBe(5);
+    expect(PRIVACY_POLICY_EFFECTIVE_DATE).toBe("2026-12-05");
   });
 
   it.each(COPIES)("%s says a reply comes within one month and names the ICO", (_lang, copy) => {
