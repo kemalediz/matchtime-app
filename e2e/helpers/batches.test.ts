@@ -214,19 +214,20 @@ describe("formatRunSummary", () => {
 });
 
 describe("batchRunCommand: a resume hint is a whole command", () => {
-  const args = { dirs: ["web/play", "api"], size: 4, start: 1, end: null, passthrough: ["--grep", "pay me"] };
-  it("carries a dev-server batch size that is not the default, so the batch numbers match", () => {
-    expect(batchRunCommand({ ...args, devSize: 2, passthrough: [] }, 5)).toBe(
+  const args = { dirs: ["web/play", "api"], size: 4, devSize: 2, start: 1, end: null, passthrough: ["--grep", "pay me"] };
+  it("always names the dev-server batch size, the default too, so a shell with another MT_E2E_DEV_BATCH_SIZE gets the same batches", () => {
+    expect(batchRunCommand({ ...args, passthrough: [] }, 5)).toBe(
       "npx tsx e2e/run.ts --batch web/play api --size 4 --dev-size 2 --start 5",
     );
     expect(batchRunCommand({ ...args, devSize: DEFAULT_DEV_BATCH_SIZE, passthrough: [] }, 5)).toBe(
-      "npx tsx e2e/run.ts --batch web/play api --size 4 --start 5",
+      `npx tsx e2e/run.ts --batch web/play api --size 4 --dev-size ${DEFAULT_DEV_BATCH_SIZE} --start 5`,
     );
   });
 
-  it("names the folders, the size, the range and the forwarded flags", () => {
-    expect(batchRunCommand(args, 3, 3)).toBe('npx tsx e2e/run.ts --batch web/play api --size 4 --start 3 --end 3 -- --grep "pay me"');
-    expect(batchRunCommand({ ...args, passthrough: [] }, 5)).toBe("npx tsx e2e/run.ts --batch web/play api --size 4 --start 5");
+  it("names the folders, the sizes, the range and the forwarded flags", () => {
+    expect(batchRunCommand(args, 3, 3)).toBe(
+      'npx tsx e2e/run.ts --batch web/play api --size 4 --dev-size 2 --start 3 --end 3 -- --grep "pay me"',
+    );
   });
 });
 

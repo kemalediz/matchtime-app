@@ -151,8 +151,11 @@ async function startCluster(dir: string, port: number): Promise<Cluster> {
  *  every other child) is still alive: an orphaned io_worker holds the
  *  cluster's shared memory, and the next initdb on that data dir hangs. */
 async function stopLeavingNothing(c: Cluster): Promise<void> {
-  expect(c.procs.length, "the cluster's processes were recorded while it ran").toBeGreaterThan(1);
+  // Shut down first, whatever the checks below say: an empty process
+  // listing (PowerShell timing out on a busy CS2) must never leave the
+  // cluster running.
   await c.shutdown();
+  expect(c.procs.length, "the cluster's processes were recorded while it ran").toBeGreaterThan(1);
   let alive: Proc[] = [];
   for (let i = 0; i < 20; i++) {
     alive = stillSameProcesses(await listProcesses(), c.procs);
@@ -169,6 +172,22 @@ beforeAll(() => {
 
 afterAll(() => {
   rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+describe("stopLeavingNothing", () => {
+  it("shuts the cluster down even when its processes were not recorded (an empty listing on a busy machine)", async () => {
+    let shutDown = 0;
+    const cluster: Cluster = {
+      dir: path.join(SANDBOX, "never-started"),
+      port: 1,
+      procs: [],
+      shutdown: async () => {
+        shutDown += 1;
+      },
+    };
+    await expect(stopLeavingNothing(cluster)).rejects.toThrow(/recorded/);
+    expect(shutDown).toBe(1);
+  });
 });
 
 describe("two checkouts running the suite at the same time", () => {

@@ -233,16 +233,11 @@ export function shellWord(word: string): string {
 }
 
 /** The command that runs batches `start` to `end` (or to the last) of this
- *  batched run again: its folders, its sizes and its forwarded flags. A
- *  dev-server size other than the default is named, so the batch numbers
- *  in the command are the same batches. */
-export function batchRunCommand(
-  args: Pick<BatchArgs, "dirs" | "size" | "passthrough"> & { devSize?: number },
-  start: number,
-  end?: number,
-): string {
-  const words = ["npx", "tsx", "e2e/run.ts", "--batch", ...args.dirs, "--size", String(args.size)];
-  if (args.devSize !== undefined && args.devSize !== DEFAULT_DEV_BATCH_SIZE) words.push("--dev-size", String(args.devSize));
+ *  batched run again: its folders, its sizes and its forwarded flags. The
+ *  dev-server size is always named, the default too: a shell with another
+ *  MT_E2E_DEV_BATCH_SIZE would otherwise plan different batches. */
+export function batchRunCommand(args: Pick<BatchArgs, "dirs" | "size" | "devSize" | "passthrough">, start: number, end?: number): string {
+  const words = ["npx", "tsx", "e2e/run.ts", "--batch", ...args.dirs, "--size", String(args.size), "--dev-size", String(args.devSize)];
   words.push("--start", String(start));
   if (end !== undefined) words.push("--end", String(end));
   if (args.passthrough.length) words.push("--", ...args.passthrough);

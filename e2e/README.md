@@ -72,8 +72,9 @@ starved every other session; `--max-old-space-size` did not hold it. So:
   (`--dev-size 2`, or `MT_E2E_DEV_BATCH_SIZE=2`, which the unscoped full
   suite reads too). `next dev` grows to several GB over a batch while the
   production server stays near 0.3 GB, so a dev batch of 8 could not stay
-  over the memory floor. A resume command names a non-default `--dev-size`,
-  so its batch numbers are the same batches.
+  over the memory floor. Every rerun and resume command names
+  `--dev-size`, the default too, so it runs the same batches in a shell
+  with a different `MT_E2E_DEV_BATCH_SIZE`.
   After every batch, whatever this run left alive is killed by pid
   (`e2e/helpers/procs.ts`), including the orphaned Postgres `io_worker`
   child that used to hold the db port on Windows. Ownership is never the

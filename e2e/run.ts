@@ -800,7 +800,7 @@ async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number
       `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
   // Rerun and resume commands keep the forwarded flags (helpers/selection.ts).
-  const commands = fullSuiteCommands(parts, flags);
+  const commands = fullSuiteCommands(parts, flags, DEV_BATCH_SIZE);
   const planned = parts.map((part, i): PlannedPart => {
     const mode = serverModeForRun({ files: part.files });
     return {

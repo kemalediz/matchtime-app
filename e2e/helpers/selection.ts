@@ -338,14 +338,15 @@ export function resolveBatchPaths(e2eRoot: string, paths: string[]): string[] {
  * For each full-suite part, the command that runs it again (`rerun`) and the
  * commands that carry on from it after a stop (`resume`), with the run's
  * forwarded flags. Web batch k of the full suite is batch k of
- * `npm run test:e2e:web` (same plan, same numbering).
+ * `npm run test:e2e:web` (same plan, same numbering): every web command
+ * names the run's dev-server batch size, so a shell with another
+ * MT_E2E_DEV_BATCH_SIZE resumes the same batches.
  */
-export function fullSuiteCommands(parts: SuitePart[], flags: string[]): Array<{ rerun: string; resume: string }> {
+export function fullSuiteCommands(parts: SuitePart[], flags: string[], devBatchSize: number): Array<{ rerun: string; resume: string }> {
   const fl = flags.map(shellWord);
   const folderCmd = (dir: string) => ["npm run test:e2e --", shellWord(`e2e/${dir}/`), ...fl].join(" ");
   const webCmd = (range: string[]) => {
-    const words = ["npm run test:e2e:web"];
-    if (range.length || fl.length) words.push("--", ...range);
+    const words = ["npm run test:e2e:web", "--", "--dev-size", String(devBatchSize), ...range];
     if (fl.length) words.push("--", ...fl);
     return words.join(" ");
   };
