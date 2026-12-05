@@ -62,6 +62,17 @@
 --   FROM "PoolVisitDaily" WHERE "day" >= current_date - 14
 --   GROUP BY 1, 2, 3, 4 ORDER BY 2 DESC, 1, 3, 4;
 --   ROLLBACK;
+-- READ LOADS AS AN UPPER BOUND ON PEOPLE. Link scanners that run script
+-- under an ordinary browser user agent (the 10, 12 and 15 November bursts,
+-- src/app/play/funnel-open.ts) load the page too and are NOT flagged as
+-- scanners, so a post nobody taps can still show loads with scanner =
+-- false. Loads near zero prove nobody arrives; loads well above opens are
+-- a sign people arrive and leave, not proof of it.
+--
+-- OLDER RUNBOOK QUERIES. Query (a) in
+-- 20261116120200_pool_visit_daily_backfill sums the table with no step
+-- filter; from this migration on, add AND "step" = 'opened' to it, or the
+-- loads make the breakdown look far above the opened counters.
 --
 -- Rolling back (with the old code back): the loads go, the key and the
 -- table return to their shape of 2026-11-16, in one transaction:

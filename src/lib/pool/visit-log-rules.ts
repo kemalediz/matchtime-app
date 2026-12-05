@@ -34,7 +34,8 @@
  * counter ("PoolCampaignVisit"), so opened, started, sent and confirmed,
  * the owner's codes page and every alert keep their meaning, and a total
  * with step "opened" still means opens only. The same categories, nothing
- * more.
+ * more. Loads are an UPPER BOUND on people: scanners that run script under
+ * an ordinary browser user agent (funnel-open.ts) load the page unflagged.
  *
  * THE SERVER LOG (round 3 of #607) holds nothing per visit: no line for a
  * counted beacon, only one for a rejected one, its step (if it is one of
