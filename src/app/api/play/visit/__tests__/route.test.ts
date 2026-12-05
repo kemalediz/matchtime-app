@@ -100,6 +100,22 @@ describe("POST /api/play/visit", () => {
     expect(JSON.stringify(arg)).not.toMatch(/203\.0\.113\.9|1\.2\.3\.4|session=abc|u1/);
   });
 
+  // 2026-12-05: the page also says it loaded, before anyone touches it, so
+  // a source whose visitors arrive and leave can be told from one nobody
+  // reaches. It is passed on as its own step; what it carries besides is not.
+  it("a loaded beacon is passed on as loaded, the code as the page read it, nothing it carries besides", async () => {
+    const res = await POST(req(JSON.stringify({ src: "FB1", ref: null, step: "loaded", trigger: null, visibleMs: 5000 })));
+    expect(res.status).toBe(204);
+    expect(visits.recordPoolVisit).not.toHaveBeenCalled();
+    await later.tasks[0]();
+    expect(visits.recordPoolVisit).toHaveBeenCalledWith({
+      source: { campaignCode: "fb1", referralCode: null },
+      userAgent: PERSON,
+      now: expect.any(Date),
+      step: "loaded",
+    });
+  });
+
   it("no step is opened, as ever: with what a person did, it counts", async () => {
     await POST(req(JSON.stringify({ src: "fb-sutton", trigger: "scroll" })));
     await later.tasks[0]();
@@ -147,6 +163,22 @@ describe("POST /api/play/visit", () => {
       // Round 3 of #607: nothing per visit in the log, a staff visit included.
       expect(log).not.toHaveBeenCalled();
       log.mockRestore();
+    });
+
+    it("the staff cookie: a loaded beacon counts nothing either", async () => {
+      jar.cookies.set("mt-staff", "2");
+      expect((await POST(req(JSON.stringify({ src: "fb-sutton", step: "loaded" })))).status).toBe(204);
+      await later.tasks[0]();
+      expect(visits.recordPoolVisit).not.toHaveBeenCalled();
+    });
+
+    it("a MatchTime staff session: a loaded beacon counts nothing either", async () => {
+      session.auth.mockResolvedValue({ user: { id: "u-kemal" } });
+      org.isSuperadmin.mockResolvedValue(true);
+      await POST(req(JSON.stringify({ src: "fb-sutton", step: "loaded" })));
+      await later.tasks[0]();
+      expect(org.isSuperadmin).toHaveBeenCalledWith("u-kemal");
+      expect(visits.recordPoolVisit).not.toHaveBeenCalled();
     });
 
     it("a MatchTime staff session (User.isSuperadmin): nothing counted", async () => {

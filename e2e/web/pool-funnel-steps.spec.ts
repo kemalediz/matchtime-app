@@ -1,5 +1,10 @@
 /**
  * The /play sign-up funnel (2026-11-04), end to end on the real dev server:
+ *   - loading /play sends "loaded" at once, once per tab session per link
+ *     (2026-12-05: from 21 November the live Facebook posts fb1, fb2, sng
+ *     recorded 0 opens, and an untouched page sent nothing). It goes into
+ *     the daily breakdown only, never a counter, and changes nothing about
+ *     when "opened" is sent; our staff count nothing for it either;
  *   - opening /play counts "opened" once per tab session (as since
  *     2026-11-03), but only once a person shows he is there: a tap, a key,
  *     a wheel or a scroll (2026-11-12), or typing first. Time on screen
@@ -80,12 +85,16 @@ const beaconBodies = (page: Page) =>
     return (await Promise.all(sent)).map((body) => JSON.parse(body) as Record<string, unknown>);
   });
 
-type DailyTotal = { code: string; day: string; inApp: string; scanner: boolean; count: number };
+type DailyTotal = { code: string; day: string; step: string; inApp: string; scanner: boolean; count: number };
 const dailyTotals = (db: TestDb, code: string) =>
   db.all<DailyTotal>(
-    `SELECT "code", to_char("day", 'YYYY-MM-DD') AS day, "inApp", "scanner", "count" FROM "PoolVisitDaily" WHERE code = $1 ORDER BY "inApp", "scanner"`,
+    `SELECT "code", to_char("day", 'YYYY-MM-DD') AS day, "step", "inApp", "scanner", "count" FROM "PoolVisitDaily" WHERE code = $1 ORDER BY "step", "inApp", "scanner"`,
     [code],
   );
+
+/** The people's loads in the breakdown for a code (2026-12-05), scanners left out. */
+const loads = async (db: TestDb, code: string) =>
+  Number((await db.one<{ n: string | null }>(`SELECT sum(count)::text AS n FROM "PoolVisitDaily" WHERE code = $1 AND step = 'loaded' AND NOT scanner`, [code]))?.n ?? 0);
 
 test.describe("the page's steps", () => {
   test.use({ userAgent: PERSON, locale: "en-GB" });
@@ -96,8 +105,12 @@ test.describe("the page's steps", () => {
 
   test("opened once a person is there; started only once a person types, once; nothing for focus, clicks or a script's events", async ({ page, db }) => {
     await db.run(`DELETE FROM "PoolCampaignVisit" WHERE code = $1`, [CODE]);
+    await db.run(`DELETE FROM "PoolVisitDaily" WHERE code = $1`, [CODE]);
     await page.goto(`/play?src=${CODE}`);
     await hydrated(page);
+    // Loaded at once, before anything is touched, in the breakdown only.
+    await expect.poll(() => loads(db, CODE), { timeout: 15_000 }).toBe(1);
+    expect(await count(db, CODE, "opened")).toBe(0);
     // A person scrolls: opened.
     await page.mouse.wheel(0, 300);
     await expect.poll(() => count(db, CODE, "opened"), { timeout: 15_000 }).toBe(1);
@@ -133,6 +146,9 @@ test.describe("the page's steps", () => {
     await settle();
     expect(await count(db, CODE, "started")).toBe(1);
     expect(await count(db, CODE, "opened")).toBe(1);
+    // The reload was the same tab session: still one load. And a load is never a counter.
+    expect(await loads(db, CODE)).toBe(1);
+    expect(await count(db, CODE, "loaded")).toBe(0);
   });
 
   test("a new tab session counts both steps again; ticking a box is entering something", async ({ browser, db }) => {
@@ -143,20 +159,36 @@ test.describe("the page's steps", () => {
     await page.locator("form input[type=checkbox]").first().click();
     await expect.poll(() => count(db, CODE, "started"), { timeout: 15_000 }).toBe(2);
     await expect.poll(() => count(db, CODE, "opened"), { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => loads(db, CODE), { timeout: 15_000 }).toBe(2);
     await context.close();
   });
 
   // 15 November 2026: all 4 counted opens were scanners that waited exactly
   // 5000 ms. A page nobody touches is no longer an open, however long.
-  test("a page left on screen well past 5 seconds, untouched, sends nothing and counts no open", async ({ page, db }) => {
+  // 5 December 2026: but it did load, and that is now known, in the
+  // breakdown only, so a post nobody reaches can be told from one whose
+  // visitors arrive and leave.
+  test("a page left on screen well past 5 seconds, untouched, sends only loaded: no open, no counter, one load in the breakdown", async ({ page, db }) => {
     await db.run(`DELETE FROM "PoolCampaignVisit" WHERE code = $1`, [CODE]);
+    await db.run(`DELETE FROM "PoolVisitDaily" WHERE code = $1`, [CODE]);
     const beacons = await watchBeacons(page);
     await page.goto(`/play?src=${CODE}`);
     await hydrated(page);
     await page.waitForTimeout(7_000);
-    expect(await beacons()).toEqual([]);
+    expect(await beacons()).toEqual(["loaded"]);
+    expect((await beaconBodies(page))[0]).toEqual({ src: CODE, ref: null, step: "loaded", trigger: null });
     await settle();
     expect(await count(db, CODE, "opened")).toBe(0);
+    expect(await db.one(`SELECT count(*)::int AS n FROM "PoolCampaignVisit" WHERE code = $1`, [CODE])).toEqual({ n: 0 });
+    expect(await dailyTotals(db, CODE)).toEqual([{ code: CODE, day: poolVisitDay(new Date()), step: "loaded", inApp: "none", scanner: false, count: 1 }]);
+  });
+
+  test("a code nobody runs: the load is under direct, as its sign-up would count as the web", async ({ page, db }) => {
+    await db.run(`DELETE FROM "PoolVisitDaily" WHERE code = '_direct'`);
+    await page.goto("/play?src=e2e-nobody-runs-this");
+    await hydrated(page);
+    await expect.poll(() => loads(db, "_direct"), { timeout: 15_000 }).toBe(1);
+    expect(await dailyTotals(db, "e2e-nobody-runs-this")).toEqual([]);
   });
 
   test("a scroll, or a tap, counts one open at once", async ({ browser, db }) => {
@@ -186,8 +218,8 @@ test.describe("the page's steps", () => {
     // Text put in without a key or a tap (as a phone's autofill or dictation does): no other sign came first.
     await page.locator("form input[name=name]").focus();
     await page.keyboard.insertText("S");
-    await expect.poll(() => beacons(), { timeout: 3_000 }).toEqual(["opened", "started"]);
-    expect((await beaconBodies(page))[0]).toMatchObject({ step: "opened", trigger: "before-start" });
+    await expect.poll(() => beacons(), { timeout: 3_000 }).toEqual(["loaded", "opened", "started"]);
+    expect((await beaconBodies(page))[1]).toMatchObject({ step: "opened", trigger: "before-start" });
     await expect.poll(() => count(db, CODE, "started"), { timeout: 15_000 }).toBe(1);
     expect(await count(db, CODE, "opened")).toBe(1);
   });
@@ -202,7 +234,7 @@ test.describe("the page's steps", () => {
     await hydrated(page);
     await page.mouse.wheel(0, 300);
     await page.locator("form input[name=name]").pressSequentially("Staff");
-    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["opened", "started"]);
+    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["loaded", "opened", "started"]);
     await page.waitForLoadState("networkidle");
     await settle();
     expect(await count(db, CODE, "opened")).toBe(0);
@@ -278,7 +310,7 @@ test.describe("the page's steps", () => {
     await page.goto(`/play?src=${CODE}`);
     await hydrated(page);
     await page.mouse.wheel(0, 300);
-    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["opened"]);
+    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["loaded", "opened"]);
     expect((await staff.cookies()).find((c) => c.name === "mt-staff")).toBeUndefined();
     await page.waitForLoadState("networkidle");
     await settle();
@@ -305,39 +337,46 @@ test.describe("the page's steps", () => {
   test("a fetcher's beacon counts nothing, and a page cannot claim the server's steps", async ({ request, db }) => {
     await db.run(`DELETE FROM "PoolCampaignVisit"`);
     await db.run(`DELETE FROM "PoolVisitDaily"`);
-    for (const step of ["opened", "started"]) {
+    for (const step of ["loaded", "opened", "started"]) {
       const fetcher = await request.post("/api/play/visit", { headers: { "user-agent": FACEBOOK }, data: JSON.stringify({ src: CODE, step, trigger: "touch" }) });
       expect(fetcher.status()).toBe(204);
     }
+    // A person's load: in the breakdown, never a counter.
+    const load = await request.post("/api/play/visit", { headers: { "user-agent": PERSON }, data: JSON.stringify({ src: CODE, step: "loaded", trigger: null }) });
+    expect(load.status()).toBe(204);
     for (const step of ["sent", "confirmed"]) {
       const res = await request.post("/api/play/visit", { headers: { "user-agent": PERSON }, data: JSON.stringify({ src: CODE, step, trigger: "touch" }) });
       expect(res.status()).toBe(204);
     }
     await settle();
     expect(await db.one(`SELECT count(*)::int AS n FROM "PoolCampaignVisit"`)).toEqual({ n: 0 });
-    // The fetcher's open is in the breakdown as a scanner, and only it (a start is in no breakdown).
-    expect(await dailyTotals(db, CODE)).toEqual([expect.objectContaining({ scanner: true, inApp: "none", count: 1 })]);
-    expect(await db.one(`SELECT count(*)::int AS n FROM "PoolVisitDaily"`)).toEqual({ n: 1 });
+    // The fetcher's load and open are in the breakdown as a scanner, the person's load as a person (a start is in no breakdown).
+    expect(await dailyTotals(db, CODE)).toEqual([
+      expect.objectContaining({ step: "loaded", scanner: false, inApp: "none", count: 1 }),
+      expect.objectContaining({ step: "loaded", scanner: true, inApp: "none", count: 1 }),
+      expect.objectContaining({ step: "opened", scanner: true, inApp: "none", count: 1 }),
+    ]);
+    expect(await db.one(`SELECT count(*)::int AS n FROM "PoolVisitDaily"`)).toEqual({ n: 3 });
   });
 });
 
-test.describe("the breakdown: daily totals of opens only (2026-11-16)", () => {
+test.describe("the breakdown: daily totals of opens (2026-11-16) and loads (2026-12-05) only", () => {
   test.use({ userAgent: PERSON, locale: "en-GB" });
 
   test.beforeAll(async ({ db }) => {
     await db.run(`INSERT INTO "PoolCampaign" (code, source, label) VALUES ($1, 'facebook', 'Funnel web e2e') ON CONFLICT DO NOTHING`, [CODE]);
   });
 
-  test("the table holds a count per code, day, in-app browser and scanner flag: no browser, device, interaction type, time of day, time on screen, address, user agent, friend's code, user id or cookie", async ({ db }) => {
+  test("the table holds a count per code, day, step, in-app browser and scanner flag: no browser, device, interaction type, time of day, time on screen, address, user agent, friend's code, user id or cookie", async ({ db }) => {
     const cols = await db.all<{ column_name: string; data_type: string }>(
       `SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'PoolVisitDaily' ORDER BY column_name`,
     );
-    expect(cols.map((c) => c.column_name)).toEqual(["code", "count", "day", "inApp", "scanner"]);
+    expect(cols.map((c) => c.column_name)).toEqual(["code", "count", "day", "inApp", "scanner", "step"]);
     expect(cols.find((c) => c.column_name === "day")?.data_type).toBe("date");
     expect(await db.one(`SELECT to_regclass('"PoolVisitEvent"')::text AS t`)).toEqual({ t: null });
   });
 
-  test("two people scroll then type: the beacons carry what opened the page and nothing else, the opens are counted together, the starts in no breakdown", async ({ browser, db }) => {
+  test("two people scroll then type: the beacons carry what opened the page and nothing else, the loads and the opens are each counted together, the starts in no breakdown", async ({ browser, db }) => {
     await db.run(`DELETE FROM "PoolVisitDaily" WHERE code = $1`, [CODE]);
     await db.run(`DELETE FROM "PoolCampaignVisit" WHERE code = $1`, [CODE]);
     for (let i = 0; i < 2; i++) {
@@ -348,16 +387,21 @@ test.describe("the breakdown: daily totals of opens only (2026-11-16)", () => {
       await hydrated(page);
       await page.mouse.wheel(0, 300);
       await page.locator("form input[name=name]").pressSequentially("S");
-      await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["opened", "started"]);
-      const [opened, started] = await beaconBodies(page);
+      await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["loaded", "opened", "started"]);
+      const [loaded, opened, started] = await beaconBodies(page);
+      expect(loaded).toEqual({ src: CODE, ref: "AB12cd", step: "loaded", trigger: null });
       expect(opened).toEqual({ src: CODE, ref: "AB12cd", step: "opened", trigger: "wheel" });
       expect(started).toEqual({ src: CODE, ref: "AB12cd", step: "started", trigger: null });
       await context.close();
     }
 
-    await expect.poll(async () => (await dailyTotals(db, CODE)).map((r) => r.count), { timeout: 15_000 }).toEqual([2]);
+    await expect.poll(async () => (await dailyTotals(db, CODE)).map((r) => r.count), { timeout: 15_000 }).toEqual([2, 2]);
     const rows = await dailyTotals(db, CODE);
-    expect(rows).toEqual([{ code: CODE, day: poolVisitDay(new Date()), inApp: "none", scanner: false, count: 2 }]);
+    const day = poolVisitDay(new Date());
+    expect(rows).toEqual([
+      { code: CODE, day, step: "loaded", inApp: "none", scanner: false, count: 2 },
+      { code: CODE, day, step: "opened", inApp: "none", scanner: false, count: 2 },
+    ]);
     expect(JSON.stringify(rows)).not.toMatch(/AB12cd|iPhone|Mozilla|safari|mobile|wheel/i);
     await expect.poll(() => count(db, CODE, "started"), { timeout: 15_000 }).toBe(2);
   });
@@ -371,7 +415,7 @@ test.describe("the breakdown: daily totals of opens only (2026-11-16)", () => {
     await page.goto(`/play?src=${CODE}`);
     await hydrated(page);
     await page.mouse.wheel(0, 300);
-    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["opened"]);
+    await expect.poll(() => beacons(), { timeout: 5_000 }).toEqual(["loaded", "opened"]);
     await page.waitForLoadState("networkidle");
     await settle();
     expect(await dailyTotals(db, CODE)).toEqual([]);

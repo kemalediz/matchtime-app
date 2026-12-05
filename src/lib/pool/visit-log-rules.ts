@@ -25,6 +25,18 @@
  * traffic a day's total can still coincide with a single sign-up. Exactly
  * 90 London days are kept, today included; the privacy policy says so.
  *
+ * LOADS (2026-12-05). From 21 November dozens of live Facebook posts (codes
+ * fb1, fb2, sng) recorded 0 opens. An open needs a person's tap, touch,
+ * key or scroll, so a page that loaded and was left untouched was recorded
+ * nowhere, and Vercel Analytics drops the query string. So the page also
+ * says it LOADED, once per tab per link, and each load adds one to its own
+ * total here, the "step" column ("opened" or "loaded"). A load is NEVER a
+ * counter ("PoolCampaignVisit"), so opened, started, sent and confirmed,
+ * the owner's codes page and every alert keep their meaning, and a total
+ * with step "opened" still means opens only. The same categories, nothing
+ * more. Loads are an UPPER BOUND on people: scanners that run script under
+ * an ordinary browser user agent (funnel-open.ts) load the page unflagged.
+ *
  * THE SERVER LOG (round 3 of #607) holds nothing per visit: no line for a
  * counted beacon, only one for a rejected one, its step (if it is one of
  * ours) and why (`poolBeaconRejectedLogLine`). Never the user agent, the
@@ -51,10 +63,20 @@ import { poolVisitDay, readPoolPageStep, type PoolPageStep } from "./visit-rules
 export const POOL_OPEN_TRIGGERS = ["pointer", "touch", "key", "wheel", "scroll", "before-start"] as const;
 export type PoolOpenTrigger = (typeof POOL_OPEN_TRIGGERS)[number];
 
+/** The steps the daily breakdown keeps (2026-12-05): an open, as since
+ *  2026-11-16, and a load. Pinned to the table's CHECK by
+ *  `schema-sql.test.ts`. */
+export const POOL_VISIT_DAILY_STEPS = ["opened", "loaded"] as const;
+export type PoolVisitDailyStep = (typeof POOL_VISIT_DAILY_STEPS)[number];
+
+/** Every step the page may send: the two counted ones (`PoolPageStep`) and
+ *  "loaded", which only the daily breakdown keeps. */
+export type PoolBeaconStep = PoolPageStep | "loaded";
+
 /** A well-formed beacon. `trigger` (an open's) is for validation only:
  *  nothing stores or logs it. */
 export interface PoolPageBeacon {
-  step: PoolPageStep;
+  step: PoolBeaconStep;
   trigger: PoolOpenTrigger | null;
 }
 
@@ -74,9 +96,12 @@ export type PoolPageBeaconRead = { ok: true; beacon: PoolPageBeacon } | { ok: fa
  *            before them; no trigger, "visible-time" or anything else is
  *            not a well-formed open;
  *   started  unchanged: counted whatever it carries, no trigger kept;
+ *   loaded   (2026-12-05) sent on load, before anyone touches the page:
+ *            well formed whatever it carries, no trigger kept;
  *   "sent", "confirmed": the server's own steps; anything else: nobody's.
  */
 export function readPoolPageBeacon(body: Record<string, unknown>): PoolPageBeaconRead {
+  if (body.step === "loaded") return { ok: true, beacon: { step: "loaded", trigger: null } };
   const step = readPoolPageStep(body.step);
   if (step === "started") return { ok: true, beacon: { step, trigger: null } };
   if (step !== "opened") {
@@ -125,19 +150,21 @@ export function poolVisitLabel(userAgent: string | null | undefined): PoolVisitL
 
 // ── The daily total ────────────────────────────────────────────────────
 
-/** The key of the daily total one open adds one to: every column of
- *  "PoolVisitDaily" but the count, and no other. */
+/** The key of the daily total one open or load adds one to: every column
+ *  of "PoolVisitDaily" but the count, and no other. */
 export interface PoolVisitDailyKey extends PoolVisitLabel {
   code: string;
   /** The London day, "yyyy-MM-dd", as the funnel counters use. */
   day: string;
+  /** An open or a load (2026-12-05): two totals, side by side. */
+  step: PoolVisitDailyStep;
 }
 
-/** Opens only: a start is counted by the daily counters and added to no
- *  breakdown. What opened the page is not part of it. */
-export function poolVisitDailyKey(a: { code: string; now: Date; userAgent: string | null }): PoolVisitDailyKey {
+/** Opens and loads only: a start is counted by the daily counters and
+ *  added to no breakdown. What opened the page is not part of it. */
+export function poolVisitDailyKey(a: { code: string; now: Date; userAgent: string | null; step: PoolVisitDailyStep }): PoolVisitDailyKey {
   const label = poolVisitLabel(a.userAgent);
-  return { code: a.code, day: poolVisitDay(a.now), inApp: label.inApp, scanner: label.scanner };
+  return { code: a.code, day: poolVisitDay(a.now), step: a.step, inApp: label.inApp, scanner: label.scanner };
 }
 
 // ── The server log ─────────────────────────────────────────────────────

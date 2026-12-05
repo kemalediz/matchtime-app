@@ -415,7 +415,9 @@ describe("the daily breakdown migration (2026-11-16): daily totals of opens only
       `CHECK ("code" IN ('_direct', '_referral') OR ("code" ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length("code") <= 32))`,
     ];
     for (const f of [DAILY, CHECKS]) for (const c of checks) expect(code(read(f)), `${f}: ${c}`).toContain(c);
-    for (const f of [DAILY, CHECKS]) expect(code(read(f)), f).not.toMatch(/PoolVisitDaily_(step|trigger|started_trigger|browser|device)_check/);
+    expect(code(read(DAILY))).not.toMatch(/PoolVisitDaily_(step|trigger|started_trigger|browser|device)_check/);
+    // The step came on 2026-12-05 (opened or loaded, its own migration below); the rest never.
+    expect(code(read(CHECKS))).not.toMatch(/PoolVisitDaily_(trigger|started_trigger|browser|device)_check/);
   });
   it("its header claims no more than is true: at very low traffic a day's total can still coincide with a single sign-up", () => {
     expect(read(DAILY).replace(/\n--\s*/g, " ")).toMatch(/at very low traffic a day's total can still coincide with a single sign-up/i);
@@ -433,13 +435,57 @@ describe("the daily breakdown migration (2026-11-16): daily totals of opens only
     expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|INSERT)\b/im);
     additiveOneTransaction(sql);
   });
-  it("the schema has the model, keyed by every category and indexed by day", () => {
+  it("the schema has the model, keyed by every category (the step since 2026-12-05) and indexed by day", () => {
     const schema = read("prisma/schema.prisma");
-    expect(schema).toMatch(/model PoolVisitDaily \{[^}]*@@id\(\[code, day, inApp, scanner\]\)/);
-    expect(schema).not.toMatch(/model PoolVisitDaily \{[^}]*\n\s+(browser|device|step|trigger)\s/);
+    expect(schema).toMatch(/model PoolVisitDaily \{[^}]*@@id\(\[code, day, step, inApp, scanner\]\)/);
+    expect(schema).not.toMatch(/model PoolVisitDaily \{[^}]*\n\s+(browser|device|trigger|openedBy)\s/);
     expect(schema.replace(/\n\/\/\/\s*/g, " ")).toMatch(/at very low traffic a day's total can still coincide with a single sign-up/i);
     expect(schema).toMatch(/model PoolVisitDaily \{[^}]*day\s+DateTime\s+@db\.Date/);
     expect(schema).toMatch(/model PoolVisitDaily \{[^}]*@@index\(\[day\]\)/);
+  });
+});
+
+// 2026-12-05: since 21 November live Facebook posts (fb1, fb2, sng) had 0
+// opens; an open needs a person's tap, touch, key or scroll, so a page
+// loaded and left was recorded nowhere. The page now also says it LOADED,
+// and that goes into this breakdown only, as its own step, so every
+// existing total still means opens.
+describe("the breakdown's step migration (2026-12-05): loads beside opens, every existing row an open", () => {
+  const STEP = "prisma/migrations/20261205120000_pool_visit_daily_step/migration.sql";
+  const header = read(STEP);
+  const sql = code(header);
+  const KEY = `PRIMARY KEY ("code", "day", "step", "inApp", "scanner")`;
+
+  it("adds the step with the default opened, so every existing row keeps its meaning and no row is rewritten", () => {
+    expect(sql).toContain(`ALTER TABLE "PoolVisitDaily" ADD COLUMN IF NOT EXISTS "step" TEXT NOT NULL DEFAULT 'opened';`);
+  });
+  it("swaps the primary key for one that includes the step, in the same transaction, so there is never a moment without one", () => {
+    expect(sql).toContain(`ALTER TABLE "PoolVisitDaily" DROP CONSTRAINT IF EXISTS "PoolVisitDaily_pkey";`);
+    expect(sql).toContain(`ALTER TABLE "PoolVisitDaily" ADD CONSTRAINT "PoolVisitDaily_pkey" ${KEY};`);
+    expect(sql.indexOf('ADD COLUMN IF NOT EXISTS "step"')).toBeLessThan(sql.indexOf('DROP CONSTRAINT IF EXISTS "PoolVisitDaily_pkey"'));
+  });
+  it("the step is opened or loaded and nothing else, pinned to the TypeScript, in the migration and the CHECK file alike", () => {
+    const check = inList("step", L.POOL_VISIT_DAILY_STEPS);
+    expect(check).toBe(`CHECK ("step" IN ('opened', 'loaded'))`);
+    for (const f of [STEP, CHECKS]) expect(code(read(f)), f).toContain(`ADD CONSTRAINT "PoolVisitDaily_step_check"\n  ${check};`);
+  });
+  it("touches only the breakdown: never the counters, and no data written or deleted", () => {
+    expect([...new Set([...sql.matchAll(/ALTER TABLE "(\w+)"/g)].map((m) => m[1]))]).toEqual(["PoolVisitDaily"]);
+    expect(sql).not.toContain("PoolCampaignVisit");
+    expect(sql).not.toMatch(/DROP\s+(COLUMN|TABLE)/i);
+    expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|INSERT)\b/im);
+    additiveOneTransaction(sql);
+  });
+  it("its header says why, the order against the deploy, how to check it, and how to roll it back", () => {
+    const text = header.replace(/\n--\s*/g, " ");
+    expect(text).toMatch(/fb1, fb2/);
+    expect(text).toMatch(/APPLY JUST BEFORE THE DEPLOY/);
+    expect(text).toMatch(/never a counter/i);
+    expect(header).toMatch(/Rolling back/);
+    expect(header).toMatch(/DELETE FROM "PoolVisitDaily" WHERE "step" <> 'opened';/);
+  });
+  it("the schema has the step, defaulting to opened", () => {
+    expect(read("prisma/schema.prisma")).toMatch(/model PoolVisitDaily \{[^}]*step\s+String\s+@default\("opened"\)/);
   });
 });
 

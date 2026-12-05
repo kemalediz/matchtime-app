@@ -1,8 +1,15 @@
 "use client";
 
 /**
- * The /play page's two funnel steps (visits 2026-11-03, steps 2026-11-04),
+ * The /play page's funnel steps (visits 2026-11-03, steps 2026-11-04),
  * to POST /api/play/visit, each once per tab session for the same link:
+ *   loaded   (2026-12-05) as soon as the page has loaded and hydrated,
+ *            before anyone touches it. From 21 November the live Facebook
+ *            posts (fb1, fb2, sng) recorded 0 opens, and a page left
+ *            untouched sent nothing, so we could not tell visitors who
+ *            arrive and leave from a link nobody reaches. The server adds
+ *            it to the daily breakdown only, never to a counter. It has
+ *            its own once-per-tab key and changes nothing about opened;
  *   opened   once the visitor shows a person is there (2026-11-12): a
  *            trusted tap, touch, key, wheel or scroll, or a start, whichever
  *            comes first. Time on screen counts nothing since 2026-11-16
@@ -32,24 +39,33 @@ import type { PoolOpenTrigger } from "@/lib/pool/visit-log-rules";
 
 const ENDPOINT = "/api/play/visit";
 
-// The visit's key is the one /play has used since 2026-11-03, so a tab
-// already counted before the steps (or before 2026-11-12's gate) is not
-// counted again.
-const stepKey = (step: "opened" | "started", src: string | null, refCode: string | null) =>
-  `${step === "opened" ? "mt-play-visit" : "mt-play-started"}:${src ?? ""}:${refCode ?? ""}`;
+type BeaconStep = "loaded" | "opened" | "started";
+
+const STEP_KEY_PREFIX: Record<BeaconStep, string> = {
+  // The visit's key is the one /play has used since 2026-11-03, so a tab
+  // already counted before the steps (or before 2026-11-12's gate) is not
+  // counted again.
+  opened: "mt-play-visit",
+  started: "mt-play-started",
+  loaded: "mt-play-loaded",
+};
+
+/** The tab session's once-only key for a step on one link. Exported for its unit test. */
+export const poolFunnelStepKey = (step: BeaconStep, src: string | null, refCode: string | null) =>
+  `${STEP_KEY_PREFIX[step]}:${src ?? ""}:${refCode ?? ""}`;
 
 /** Already sent in this tab session? False when there is no storage. */
-function sentBefore(step: "opened" | "started", src: string | null, refCode: string | null): boolean {
+function sentBefore(step: BeaconStep, src: string | null, refCode: string | null): boolean {
   try {
-    return !!window.sessionStorage.getItem(stepKey(step, src, refCode));
+    return !!window.sessionStorage.getItem(poolFunnelStepKey(step, src, refCode));
   } catch {
     return false;
   }
 }
 
-function send(step: "opened" | "started", src: string | null, refCode: string | null, trigger: PoolOpenTrigger | null) {
+function send(step: BeaconStep, src: string | null, refCode: string | null, trigger: PoolOpenTrigger | null) {
   try {
-    const key = stepKey(step, src, refCode);
+    const key = poolFunnelStepKey(step, src, refCode);
     if (window.sessionStorage.getItem(key)) return;
     window.sessionStorage.setItem(key, "1");
   } catch {
@@ -67,6 +83,11 @@ function send(step: "opened" | "started", src: string | null, refCode: string | 
 export function PoolFunnelBeacon({ src, refCode, children }: { src: string | null; refCode: string | null; children: ReactNode }) {
   /** Open now if not yet: a start arriving first opens it (set while the gate listens). */
   const openBeforeStart = useRef<(() => void) | null>(null);
+  // Loaded (2026-12-05): once, on mount, nothing to wait for. `send` keeps
+  // it to once per tab session for this link, under its own key.
+  useEffect(() => {
+    send("loaded", src, refCode, null);
+  }, [src, refCode]);
   // The opened gate: listens until a person shows he is there, then sends
   // once and stops listening. A tab that already sent it does not listen.
   useEffect(() => {

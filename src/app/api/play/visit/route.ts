@@ -8,7 +8,10 @@
  * carried them, read exactly as the page reads them (`readSignupSource`).
  * Only a beacon the page sends counts (`readPoolPageBeacon`, 2026-11-16):
  * "opened" (or no step) with what a person did, a tap, touch, key, wheel or
- * scroll, or a start first; "started" as ever. An open by time on screen,
+ * scroll, or a start first; "started" as ever; "loaded" (2026-12-05), sent
+ * once the page has loaded, before anyone touches it, which goes into the
+ * daily breakdown only and never a counter (`recordPoolVisit`). Our staff
+ * count nothing for a load either. An open by time on screen,
  * or with no trigger, counts nothing: on 15 November 2026 the 4 counted
  * opens were scanners that waited 5 seconds. The trigger is read only to
  * tell the two apart: it is never passed on, stored or logged (round 2 of
