@@ -7,7 +7,7 @@
  * the clearing to that one answer, whatever Auth.js itself sends back.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ handlers: { GET: vi.fn(), POST: vi.fn() } }));
@@ -117,7 +117,8 @@ describe("every sign-out goes through that route", () => {
 
   it("each signOut in the app is next-auth/react's (it POSTs to /api/auth/signout), never the server's", () => {
     const users = files(SRC)
-      .map((p) => ({ path: relative(SRC, p), text: readFileSync(p, "utf8") }))
+      // Paths relative to src, always with "/" (Windows gives "\\"), the form the list below uses.
+      .map((p) => ({ path: relative(SRC, p).split(sep).join("/"), text: readFileSync(p, "utf8") }))
       .filter((f) => /\bsignOut\s*\(/.test(f.text));
     expect(users.map((f) => f.path).sort()).toEqual(["app/(auth)/claim/page.tsx", "app/play/manage/manage-view.tsx", "components/layout/sidebar.tsx"]);
     for (const f of users) expect(f.text, f.path).toMatch(/import \{[^}]*\bsignOut\b[^}]*\} from "next-auth\/react"/);

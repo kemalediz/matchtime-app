@@ -13,6 +13,9 @@ import { buildUserContent, parseDetection, planSetup, type OrgSettingsState } fr
 import { EMAIL_REMOVED, LINK_REMOVED, NUMBER_REMOVED } from "../../group-description";
 import { blankAnswer, FIXTURE_NAMES, loadFixture, OBSERVED_ANSWERS, STUB_ANSWERS } from "./stubs";
 
+/** A file's text with LF line ends, whatever the checkout wrote: the checks below match whole lines. */
+const readText = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+
 describe("the prompt", () => {
   it("is Haiku, and is deliberately NOT cached: no 2x cache write for a once-per-club call", () => {
     expect(SETUP_LEARNING_MODEL).toBe("claude-haiku-5-5");
@@ -21,7 +24,7 @@ describe("the prompt", () => {
     // say `cache: false` itself (run.ts), which `anthropicModel` honours
     // (pipeline/__tests__/cache-threshold.test.ts).
     expect(estimateTokens(SETUP_LEARNING_SYSTEM_PROMPT)).toBeGreaterThanOrEqual(MIN_CACHEABLE_TOKENS[SETUP_LEARNING_MODEL]);
-    const run = readFileSync(path.resolve(__dirname, "../run.ts"), "utf8");
+    const run = readText(path.resolve(__dirname, "../run.ts"));
     const at = run.indexOf(".complete({");
     expect(run.slice(at, run.indexOf("})", at))).toMatch(/cache:\s*false/);
   });
@@ -100,7 +103,7 @@ describe("the prompt", () => {
   });
 
   it("is the size its header reports", () => {
-    const header = readFileSync(path.join(__dirname, "..", "prompt.ts"), "utf8");
+    const header = readText(path.join(__dirname, "..", "prompt.ts"));
     expect(header).toContain(`${SETUP_LEARNING_SYSTEM_PROMPT.length.toLocaleString("en-GB")} after`);
     expect(header).toContain(`${estimateTokens(SETUP_LEARNING_SYSTEM_PROMPT).toLocaleString("en-GB")} tokens`);
   });
@@ -282,7 +285,7 @@ describe("the organiser's DM", () => {
     const sources = readdirSync(dir).filter((f) => f.endsWith(".ts"));
     expect(sources.length).toBeGreaterThan(4);
     for (const f of sources) {
-      let source = readFileSync(path.join(dir, f), "utf8");
+      let source = readText(path.join(dir, f));
       if (f === "run.ts") {
         // Review fix 5 (PR #238): the reading READS the mode, once, to
         // leave the fee suggestion out for a monthly club. Exactly these

@@ -9,11 +9,15 @@
  * been moved yet.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_QUIET_HOURS, NEW_CLUB_QUIET_HOURS_ENABLED, newClubQuietHoursFields } from "../message-hours";
 
 const ROOT = join(__dirname, "..", "..", "..");
+/** A path relative to the repo, always with "/" (Windows gives "\\"). */
+const repoPath = (p: string) => relative(ROOT, p).split(sep).join("/");
+/** A file's text with LF line ends, whatever the checkout wrote. */
+const readText = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
 
 /** Every .ts/.tsx file under src, tests and generated code left out. */
 function sources(dir: string, out: string[] = []): string[] {
@@ -35,7 +39,7 @@ describe("a new club's quiet hours", () => {
   });
 
   it("the schema's column default is off too, and the times keep their defaults", () => {
-    const schema = readFileSync(join(ROOT, "prisma/schema.prisma"), "utf8");
+    const schema = readText(join(ROOT, "prisma/schema.prisma"));
     expect(schema).toMatch(/quietHoursEnabled\s+Boolean\s+@default\(false\)/);
     expect(schema).toMatch(/quietHoursFrom\s+String\s+@default\("23:00"\)/);
     expect(schema).toMatch(/quietHoursTo\s+String\s+@default\("09:00"\)/);
@@ -43,7 +47,7 @@ describe("a new club's quiet hours", () => {
 
   it("the migration only moves the column default, and touches no row", () => {
     const dir = join(ROOT, "prisma/migrations/20261031120000_quiet_hours_default_off");
-    const sql = readFileSync(join(dir, "migration.sql"), "utf8");
+    const sql = readText(join(dir, "migration.sql"));
     const statements = sql
       .split("\n")
       .filter((l) => !l.trim().startsWith("--"))
@@ -55,14 +59,14 @@ describe("a new club's quiet hours", () => {
 
   it("source guard: every organisation.create in src passes newClubQuietHoursFields()", () => {
     const files = sources(join(ROOT, "src")).filter((f) => /organisation\.create\(/.test(readFileSync(f, "utf8")));
-    const rel = files.map((f) => relative(ROOT, f)).sort();
+    const rel = files.map(repoPath).sort();
     // The creation paths known on 2026-10-31; a new one must be added here.
     expect(rel).toEqual(["src/app/actions/onboarding.ts", "src/app/actions/org.ts", "src/lib/self-join-club.ts"]);
     for (const f of files) {
       const text = readFileSync(f, "utf8");
       const creates = text.match(/organisation\.create\(/g)!.length;
       const spreads = text.match(/\.\.\.newClubQuietHoursFields\(\)/g)?.length ?? 0;
-      expect(spreads, relative(ROOT, f)).toBe(creates);
+      expect(spreads, repoPath(f)).toBe(creates);
     }
   });
 });

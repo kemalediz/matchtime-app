@@ -28,7 +28,20 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { codeOf } from "./hq-squad-paste-no-parsing.source.test";
+
+/** The code without comments and with every string literal emptied, so a
+ *  comment or a string that names a parser is not code. The same helper as
+ *  hq-squad-paste-no-parsing.source.test.ts. Kept here rather than imported:
+ *  importing a test file runs that file's tests inside this one, so its
+ *  results were reported (and failed) under this file's name. */
+function codeOf(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
+    .replace(/`(?:\\[\s\S]|\$\{[^}]*\}|[^`\\])*`/g, "``")
+    .replace(/"(?:\\.|[^"\\\n])*"/g, '""')
+    .replace(/'(?:\\.|[^'\\\n])*'/g, "''");
+}
 
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");

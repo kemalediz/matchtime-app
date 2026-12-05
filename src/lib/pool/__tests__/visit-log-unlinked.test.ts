@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SRC = join(ROOT, "src");
@@ -24,10 +24,12 @@ function files(dir: string): string[] {
 /** The code without its comments, which may name the table to explain it. */
 const withoutComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-const SOURCES = files(SRC).map((p) => ({ path: relative(ROOT, p), text: withoutComments(readFileSync(p, "utf8")) }));
+/** Paths relative to the repo, always with "/" (Windows gives "\\"), the form the checks name. */
+const SOURCES = files(SRC).map((p) => ({ path: relative(ROOT, p).split(sep).join("/"), text: withoutComments(readFileSync(p, "utf8")) }));
 
 describe("the visit breakdown is never linked to a person", () => {
   it("only visits.ts touches the table", () => {
+    expect(SOURCES.map((f) => f.path)).toContain("src/lib/pool/visits.ts"); // the scan is alive, in the form named below
     const touching = SOURCES.filter((f) => /\bpoolVisitDaily\b|"PoolVisitDaily"/.test(f.text)).map((f) => f.path);
     expect(touching).toEqual(["src/lib/pool/visits.ts"]);
   });

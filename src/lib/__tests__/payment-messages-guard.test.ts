@@ -22,6 +22,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 const SRC = path.resolve(__dirname, "../..");
+/** A path relative to src, always with "/" (Windows gives "\\"), the form COPY_ONLY uses. */
+const srcPath = (f: string) => path.relative(SRC, f).split(path.sep).join("/");
 
 /** A payment message's words: the builders and the i18n keys for them. */
 const PAYMENT_BUILDER =
@@ -57,12 +59,15 @@ function sourceFiles(dir: string): string[] {
 }
 
 const senders = sourceFiles(SRC)
-  .map((f) => ({ rel: path.relative(SRC, f), text: readFileSync(f, "utf8") }))
+  .map((f) => ({ rel: srcPath(f), text: readFileSync(f, "utf8") }))
   .filter((f) => !COPY_ONLY.has(f.rel) && PAYMENT_BUILDER.test(f.text));
 
 describe("every payment message sender reads the club's payment flags", () => {
   it("finds the senders (the scan is alive)", () => {
     const rels = senders.map((s) => s.rel);
+    // The copy files are left out by name, so each name must be one the scan produces.
+    const scanned = sourceFiles(SRC).map(srcPath);
+    for (const copy of COPY_ONLY) expect(scanned).toContain(copy);
     for (const known of ["lib/bot-scheduler.ts", "lib/month-payment.ts", "lib/month-close.ts", "lib/fee-waiver.ts", "lib/match-cancel.ts", "lib/direct-payment.ts"]) {
       expect(rels).toContain(known);
     }

@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 
 const SRC = path.resolve(__dirname, "..", "..");
 const REPO = path.resolve(SRC, "..");
-const rel = (f: string) => path.relative(REPO, f);
+/** A path relative to the repo, always with "/" (Windows gives "\\"), the form the allowlists use. */
+const rel = (f: string) => path.relative(REPO, f).split(path.sep).join("/");
 
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -31,6 +32,11 @@ const WRITE = /partnerAsk\s*\.\s*(create|createMany|update|updateMany|upsert|del
 describe("partner asks: one writer", () => {
   it("nothing but partner-ask.ts and partner-guest.ts writes a PartnerAsk row", () => {
     const files = [...walk(SRC), ...walk(path.join(REPO, "scripts"))];
+    // The scan is alive: it sees both writers, in the form WRITERS names them, and each writes.
+    for (const w of WRITERS) {
+      expect(files.map(rel)).toContain(w);
+      expect(WRITE.test(readFileSync(path.join(REPO, w), "utf8")), w).toBe(true);
+    }
     const offenders = files.filter((f) => !WRITERS.includes(rel(f)) && WRITE.test(readFileSync(f, "utf8")));
     expect(offenders.map(rel)).toEqual([]);
   });
