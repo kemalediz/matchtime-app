@@ -89,6 +89,10 @@ export async function cancelMatchById(
      *  else is the same: the status, a monthly club's credits, the guests'
      *  DMs. Only for a game still to come. */
     announce?: boolean;
+    /** A record written in the SAME transaction as the status, only when
+     *  this call is the one that cancels (2026-12-05: a range marks each
+     *  game it calls off, so lifting it can put back exactly those). */
+    mark?: { key: string; kind: string };
   } = {},
 ): Promise<CancelResult> {
   const now = opts.now ?? new Date();
@@ -133,7 +137,19 @@ export async function cancelMatchById(
         }
         return r;
       })
-    : await db.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
+    : opts.mark
+      ? await db.$transaction(async (tx) => {
+          const r = await tx.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
+          if (r.count === 1) {
+            await tx.sentNotification.upsert({
+              where: { key: opts.mark!.key },
+              create: { key: opts.mark!.key, kind: opts.mark!.kind, matchId },
+              update: {},
+            });
+          }
+          return r;
+        })
+      : await db.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
   if (res.count === 0) {
     if (past) {
       const now2 = await db.match.findUnique({ where: { id: matchId }, select: { redScore: true, yellowScore: true } });
@@ -313,6 +329,13 @@ export async function restoreMatchById(
   const res = await db.match.updateMany({ where: { id: matchId, status: "CANCELLED" }, data: { status: past ? "COMPLETED" : "UPCOMING" } });
   if (res.count === 0) return { kind: "not-cancelled" };
   if (past) await db.sentNotification.deleteMany({ where: { key: notPlayedKey(matchId) } });
+  // Back on by any door (2026-12-05, review of the range, item 6): a range's
+  // hold on the game ends, so a later cancel by hand is never undone by
+  // lifting the break; a monthly list's paused game is counted in its month.
+  {
+    const { afterPauseGameRestored } = await import("./cancel-until");
+    await afterPauseGameRestored(matchId, now);
+  }
   // Its guests' results (player pool, slice L7; review of #404, 2): a game
   // back on is played and marked as any other, so nothing stays settled.
   await db.guestPlace.updateMany({ where: { matchId, settledAt: { not: null } }, data: { settledAt: null } });
@@ -566,7 +589,7 @@ export async function playersGroupCancelOrRestore(input: {
   if (input.range?.everyGame) {
     const r = await applyRange({ ...input, range: input.range });
     const outcome = `match_${r.outcome.replace(/-/g, "_")}`;
-    return r.posted ? { outcome, replyText: null, react: "✅" } : { outcome, replyText: r.replyText, react: r.changed ? "✅" : null };
+    return r.posted ? { outcome, replyText: r.note ?? null, react: "✅" } : { outcome, replyText: r.replyText, react: r.changed ? "✅" : null };
   }
   const r = await pickAndApply({ ...input, where: "the players' group", ratingsLineInReply: true });
   if (r.kind === "nothing-done") return { outcome: O.nothingDone, replyText: r.replyText ?? s.hq_restore_no_match, react: null };

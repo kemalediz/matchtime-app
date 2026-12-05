@@ -65,14 +65,28 @@ describe("a range by DM", () => {
     expect(range.applyCancelUntilWords).not.toHaveBeenCalled();
   });
 
-  it("an organiser of two clubs: which club is unclear, so no range (one monthly club keeps its season break)", async () => {
+  // Review of the range (2026-12-05, item 5): never silence. "We're back in
+  // January" is a range now, so an organiser of two clubs is asked which.
+  it("an organiser of two clubs: a range is answered with which club, nothing changed (one monthly club keeps its season break)", async () => {
     dbMock.membership.findMany.mockResolvedValue([
-      { org: { id: "sutton", squadMode: "weekly", language: "en" } },
-      { org: { id: "vets", squadMode: "monthly", language: "en" } },
+      { org: { id: "sutton", name: "Sutton FC", squadMode: "weekly", language: "en" } },
+      { org: { id: "vets", name: "Monday Vets", squadMode: "monthly", language: "en" } },
     ]);
-    expect(await dm(UNTIL)).toBeNull();
+    expect(await dm([{ action: "restore_match", everyGame: true, backFrom: "2027-01-01", words: "we're back in January" }])).toEqual({ handled: "cancel-until-which-club" });
     expect(range.applyCancelUntilWords).not.toHaveBeenCalled();
+    expect(dbMock.botJob.create.mock.calls[0][0].data.text).toBe(
+      "Which club is that for: Sutton FC or Monday Vets? Tag me in that club's admin group, or its players' group, and say it there.",
+    );
     expect(await dm([{ action: "season_break", breakMonths: ["2026-12"], words: "no football in December" }])).toEqual({ handled: "season-break-set" });
     expect(words.applySeasonBreakWords).toHaveBeenCalledWith(expect.objectContaining({ orgId: "vets" }));
+  });
+
+  it("an organiser of two weekly clubs: the range is still answered, not dropped", async () => {
+    dbMock.membership.findMany.mockResolvedValue([
+      { org: { id: "sutton", name: "Sutton FC", squadMode: "weekly", language: "en" } },
+      { org: { id: "fnf", name: "FNF", squadMode: "weekly", language: "en" } },
+    ]);
+    expect(await dm(UNTIL)).toEqual({ handled: "cancel-until-which-club" });
+    expect(await dm([{ action: "cancel_match", matchDay: "Friday", words: "cancel Friday" }])).toBeNull();
   });
 });

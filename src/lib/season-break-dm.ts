@@ -13,9 +13,11 @@
  *   season_break                                     a monthly club's months
  *                                                    (`season-break-words.ts`)
  *
- * Only for an OWNER or ADMIN of exactly one club (with two, which club is
- * the page's question; one monthly club among them keeps its season break,
- * as before). One Haiku call per such DM, none for anybody else.
+ * Only for an OWNER or ADMIN. A range is done for an organiser of one club;
+ * an organiser of several is asked which club, never left unanswered
+ * (review of 2026-12-05, item 5). A season break is a monthly club's: the
+ * one club, or the one monthly club among several, as before. One Haiku
+ * call per such DM, none for anybody else.
  */
 import { db } from "./db";
 import { ORDINARY_MEMBER_WHERE } from "./guest-membership";
@@ -46,15 +48,15 @@ export async function handleSeasonBreakDm(input: {
   try {
     const clubs = await db.membership.findMany({
       where: { userId: input.userId, leftAt: null, role: { in: ["OWNER", "ADMIN"] }, ...ORDINARY_MEMBER_WHERE },
-      select: { org: { select: { id: true, squadMode: true, language: true } } },
+      select: { org: { select: { id: true, name: true, squadMode: true, language: true } } },
     });
+    if (clubs.length === 0 || !input.text.trim()) return null;
     const monthly = clubs.filter((c) => normaliseSquadMode(c.org.squadMode) === "monthly");
-    // One club: its range, and its season break when it is monthly. Several
-    // with exactly one monthly: that one's season break only.
-    const org = clubs.length === 1 ? clubs[0].org : monthly.length === 1 ? monthly[0].org : null;
-    if (!org || !input.text.trim()) return null;
-    const rangeOk = clubs.length === 1;
-    const breakOk = normaliseSquadMode(org.squadMode) === "monthly";
+    // The club a season break is for: the one club when it is monthly, or
+    // the one monthly club among several.
+    const breakOrg = monthly.length === 1 ? monthly[0].org : null;
+    // The club whose budget and language the reading uses.
+    const org = breakOrg ?? clubs[0].org;
     const model = input.deps?.model === undefined ? (extractorStubFromEnv() ?? (process.env.ANTHROPIC_API_KEY?.trim() ? anthropicModel() : null)) : input.deps.model;
     if (!model) return null;
     const { withOrgAiBudget } = await import("./ai-budget");
@@ -63,12 +65,17 @@ export async function handleSeasonBreakDm(input: {
     );
     // The break, wherever it sits among the actions read (2026-11-23,
     // review of #629); any other action is named in the same DM.
-    const { picked, others } = pickAdminAction(ex.facts, (a) => (rangeOk && isRange(a)) || (breakOk && a.action === "season_break"));
+    const { picked, others } = pickAdminAction(ex.facts, (a) => isRange(a) || (breakOrg !== null && a.action === "season_break"));
     if (!picked) return null;
     let r: { outcome: string; replyText: string };
     if (picked.action === "season_break") {
       const { applySeasonBreakWords } = await import("./season-break-words");
       r = await applySeasonBreakWords({ orgId: org.id, breakMonths: picked.breakMonths ?? [], playMonths: picked.playMonths ?? [], lang: org.language, now: input.now });
+    } else if (clubs.length > 1) {
+      // Several clubs: which one is unclear, so nothing is changed and he is
+      // told where to say it.
+      const { cancelUntilCopy } = await import("./i18n/cancel-until");
+      r = { outcome: "cancel-until-which-club", replyText: cancelUntilCopy(org.language).whichClub({ clubs: clubs.map((c) => c.org.name) }) };
     } else {
       const { applyCancelUntilWords } = await import("./cancel-until");
       r = await applyCancelUntilWords({

@@ -35,7 +35,7 @@ import { appUrl } from "./app-url";
 import { isClubOperational } from "./club-approval-state";
 import { SETUP_STAGE_SELECT, isClubSettingUp } from "./club-setup-rules";
 import { formatLondon, londonDateTimeToUtc } from "./london-time";
-import { dateKeyOf, isPausedKickoff, monthFullyPaused } from "./cancel-until-rules";
+import { PAUSE_CANCEL_KIND, PAUSE_UNCOUNTED_KIND, dateKeyOf, isPausedKickoff, monthFullyPaused, pauseCancelKey, pauseUncountedKey } from "./cancel-until-rules";
 import { hasMatchForSlot, isSameRecurringFixture, type RecurringFixtureKey } from "./match-slot";
 import type { MonthlyReading } from "./monthly-reader-prompt";
 import { weekListHash } from "./monthly-week-rules";
@@ -623,6 +623,10 @@ export async function openMonthList(args: {
             select: { id: true },
           });
           await tx.sentNotification.create({ data: { key: cancelledAtKey(orgId, off.id), kind: "month-cancelled-at", createdAt: now } });
+          // The range's own (lifting the break puts it back), and left out of
+          // the month's games (put back, it is counted in: cancel-until.ts).
+          await tx.sentNotification.create({ data: { key: pauseCancelKey(off.id), kind: PAUSE_CANCEL_KIND, matchId: off.id } });
+          await tx.sentNotification.create({ data: { key: pauseUncountedKey(off.id), kind: PAUSE_UNCOUNTED_KIND, matchId: off.id } });
           taken.push({ ...fixture, instant: kickoff });
           continue;
         }

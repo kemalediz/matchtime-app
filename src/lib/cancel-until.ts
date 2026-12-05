@@ -44,6 +44,9 @@ import {
   liftPlan,
   londonDayKey,
   matchesInRange,
+  pauseCancelKey,
+  pauseUncountedKey,
+  PAUSE_CANCEL_KIND,
   pickFixture,
   resumeKickoff,
   type Fixture,
@@ -53,12 +56,9 @@ import { londonDateTimeToUtc } from "./london-time";
 import { cancelUntilCopy } from "./i18n/cancel-until";
 import { dayLabel, dayTimeLabel } from "./i18n/dates";
 import { normaliseLang } from "./i18n/lang";
-import { normaliseSquadMode } from "./squad-month-rules";
+import { londonMonthStart, monthStartToDate, normaliseSquadMode } from "./squad-month-rules";
 
-/** The record of a game a range called off: only those come back when the
- *  pause is lifted early. */
-export const pauseCancelKey = (matchId: string): string => `cancel-until:${matchId}`;
-const PAUSE_CANCEL_KIND = "cancel-until";
+export { pauseCancelKey, pauseUncountedKey } from "./cancel-until-rules";
 
 export type CancelUntilResult =
   | { kind: "ask-date" }
@@ -66,7 +66,10 @@ export type CancelUntilResult =
   | { kind: "which"; options: string[] }
   | { kind: "none" }
   | { kind: "unchanged"; activityName: string; untilKey: string; resumes: Date | null }
-  | { kind: "done"; activityName: string; untilKey: string; cancelled: Date[]; resumes: Date | null; creditedGames: number };
+  /** `cancelled`: EVERY game the range has off up to the day (a retry
+   *  after a failure part way lists them all); `restored`: games it had off
+   *  after a shortened day, back on. */
+  | { kind: "done"; activityName: string; untilKey: string; cancelled: Date[]; restored: Date[]; resumes: Date | null; creditedGames: number };
 
 export type LiftResult =
   | { kind: "bad-date" }
@@ -102,6 +105,91 @@ function fixtureMatches(orgId: string, f: Fixture, from: Date, to: Date) {
   });
 }
 
+/** Of these games, the ones a range called off (its marks). */
+async function markedIds(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db.sentNotification.findMany({ where: { key: { in: ids.map(pauseCancelKey) } }, select: { key: true } });
+  const keys = new Set(rows.map((r) => r.key));
+  return new Set(ids.filter((id) => keys.has(pauseCancelKey(id))));
+}
+
+/** Put games a range had off back on, quietly, through the single
+ *  restore's own core (which clears their marks and counts a monthly list's
+ *  paused game in its month: `afterPauseGameRestored`). */
+async function restorePauseGames(games: ReadonlyArray<{ id: string; date: Date }>, now: Date): Promise<Date[]> {
+  if (games.length === 0) return [];
+  const { restoreMatchById } = await import("./match-cancel");
+  const restored: Date[] = [];
+  for (const m of [...games].sort((a, b) => a.date.getTime() - b.date.getTime())) {
+    const r = await restoreMatchById(m.id, now, { announce: false });
+    console.log(`[cancel-until] ${m.id}: back on: ${r.kind}`);
+    if (r.kind === "restored") restored.push(r.date);
+  }
+  return restored;
+}
+
+/**
+ * A game back on, by ANY door (`restoreMatchById` calls this): a range's
+ * mark goes, so cancelling it by hand later is never undone by lifting a
+ * break (review of 2026-12-05, item 6).
+ *
+ * A monthly list's paused kickoff (made CANCELLED when its month opened, so
+ * not one of the month's games, `pauseUncountedKey`) is counted in now, as
+ * if it had always been on (item 1): the month's `gamesScheduled` goes up
+ * by one, and every regular who covered the whole month covers the new
+ * whole month through the coverage writer (`setMonthMemberCoverage`), which
+ * prices it with the existing rules: not paid, priced again; paid or says
+ * so, the amount due follows the games and the page shows the difference; a
+ * confirmed payment keeps what was paid. A regular covering only some games,
+ * a pay-as-you-go player, and a closed or not yet opened month are left as
+ * they are.
+ */
+export async function afterPauseGameRestored(matchId: string, now: Date): Promise<void> {
+  const uncounted = await db.sentNotification.findUnique({ where: { key: pauseUncountedKey(matchId) }, select: { id: true } });
+  if (!uncounted) {
+    await db.sentNotification.deleteMany({ where: { key: { in: [pauseCancelKey(matchId)] } } });
+    return;
+  }
+  const keys = [pauseCancelKey(matchId), pauseUncountedKey(matchId)];
+  const match = await db.match.findUnique({ where: { id: matchId }, select: { date: true, activity: { select: { orgId: true, venue: true, dayOfWeek: true } } } });
+  const month = match
+    ? (
+        await db.squadMonth.findMany({
+          where: { orgId: match.activity.orgId, monthStart: monthStartToDate(londonMonthStart(match.date)), status: { not: "closed" } },
+          select: { id: true, status: true, activity: { select: { venue: true, dayOfWeek: true } } },
+        })
+      ).find((m) => m.activity.venue === match.activity.venue && m.activity.dayOfWeek === match.activity.dayOfWeek)
+    : undefined;
+  if (!match || !month) {
+    await db.sentNotification.deleteMany({ where: { key: { in: keys } } });
+    return;
+  }
+  // Counted once: the count and the marks go together, under the month's lock.
+  const { lockMonth } = await import("./month-signup");
+  const whole = await db.$transaction(async (tx) => {
+    await lockMonth(tx, month.id);
+    const row = await tx.squadMonth.findUnique({ where: { id: month.id }, select: { status: true, gamesScheduled: true } });
+    if (!row || row.status === "closed") {
+      await tx.sentNotification.deleteMany({ where: { key: { in: keys } } });
+      return [] as string[];
+    }
+    const members = await tx.squadMonthMember.findMany({
+      where: { monthId: month.id, kind: "regular", leftAt: null },
+      select: { userId: true, gamesCovered: true },
+    });
+    await tx.squadMonth.update({ where: { id: month.id }, data: { gamesScheduled: row.gamesScheduled + 1 } });
+    await tx.sentNotification.deleteMany({ where: { key: { in: keys } } });
+    return members.filter((m) => m.gamesCovered >= row.gamesScheduled).map((m) => m.userId);
+  });
+  if (whole.length === 0) return;
+  const { setMonthMemberCoverage } = await import("./month-member-coverage");
+  for (const userId of whole) {
+    const r = await setMonthMemberCoverage({ squadMonthId: month.id, userId, coverage: "whole", now });
+    if (!r.ok) console.error(`[cancel-until] ${matchId}: ${userId} not moved to the whole month on ${month.id}: ${r.error}`);
+  }
+  console.log(`[cancel-until] ${matchId}: counted in month ${month.id}, ${whole.length} whole-month regular(s) moved`);
+}
+
 const orgOf = (orgId: string) =>
   db.organisation.findUnique({ where: { id: orgId }, select: { language: true, squadMode: true, seasonBreakMonths: true } });
 
@@ -130,25 +218,39 @@ export async function cancelUntil(input: {
   if (picked.kind === "which") return { kind: "which", options: picked.options.map((f) => f.name) };
   const f = picked.fixture;
 
+  const previous = activePause(f.pausedUntil, now);
   const pauseChanged = f.pausedUntil !== until;
-  if (pauseChanged) await db.activity.updateMany({ where: { id: { in: f.activityIds } }, data: { pausedUntil: dateFromKey(until) } });
+  // Every game the pause could touch: up to the later of the new day and
+  // the day it replaces (a shortened pause gives back what it had off).
+  const lastDay = previous && previous > until ? previous : until;
+  const inWindow = await fixtureMatches(orgId, f, now, londonDateTimeToUtc(addDaysKey(lastDay, 1), "00:00"));
+  const marked = await markedIds(inWindow.filter((m) => m.status === "CANCELLED").map((m) => m.id));
 
-  const inWindow = await fixtureMatches(orgId, f, now, londonDateTimeToUtc(addDaysKey(until, 1), "00:00"));
-  const cancelled: Date[] = [];
+  // Shortened: the games this range called off after the new day come back,
+  // through the single restore's own core (which also clears their marks).
+  const restored = await restorePauseGames(
+    inWindow.filter((m) => m.status === "CANCELLED" && marked.has(m.id) && londonDayKey(m.date) > until),
+    now,
+  );
+
+  // The single cancel's own core, one game at a time, each mark written in
+  // the cancel's own transaction (imported here: match-cancel.ts imports
+  // this module for its doors). A throw stops here, BEFORE the post and the
+  // pause: said again, every game the range has off is listed.
+  const offBefore = inWindow.filter((m) => m.status === "CANCELLED" && marked.has(m.id) && londonDayKey(m.date) <= until);
+  const cancelledNow: Array<{ id: string; date: Date }> = [];
   let creditedGames = 0;
-  // The single cancel's own core, one game at a time (imported here:
-  // match-cancel.ts imports this module for its doors).
   const { cancelMatchById } = await import("./match-cancel");
   for (const m of matchesInRange(inWindow, now, until)) {
-    const r = await cancelMatchById(m.id, { now, announce: false });
+    const r = await cancelMatchById(m.id, { now, announce: false, mark: { key: pauseCancelKey(m.id), kind: PAUSE_CANCEL_KIND } });
     console.log(`[cancel-until] ${m.id}: ${r.kind} (until ${until})`);
     if (r.kind !== "cancelled") continue;
-    cancelled.push(r.date);
+    cancelledNow.push({ id: m.id, date: r.date });
     creditedGames += r.creditedGames ?? 0;
-    await db.sentNotification.create({ data: { key: pauseCancelKey(m.id), kind: PAUSE_CANCEL_KIND, matchId: m.id } }).catch(() => undefined);
   }
   const resumes = resumeKickoff(until, f.dayOfWeek, f.time);
-  if (!pauseChanged && cancelled.length === 0) return { kind: "unchanged", activityName: f.name, untilKey: until, resumes };
+  if (!pauseChanged && cancelledNow.length === 0 && restored.length === 0) return { kind: "unchanged", activityName: f.name, untilKey: until, resumes };
+  const cancelled = [...offBefore, ...cancelledNow].sort((a, b) => a.date.getTime() - b.date.getTime()).map((m) => m.date);
 
   const org = await orgOf(orgId);
   const lang = normaliseLang(org?.language);
@@ -157,7 +259,8 @@ export async function cancelUntil(input: {
     const { buildCancelCreditLine } = await import("./month-close-copy");
     creditLine = `\n${buildCancelCreditLine({ count: creditedGames, lang })}`;
   }
-  await db.botJob.create({
+  // The one post and the pause together: both or neither.
+  const post = db.botJob.create({
     data: {
       orgId,
       kind: "group",
@@ -166,12 +269,15 @@ export async function cancelUntil(input: {
           activityName: f.name,
           until: untilLabel(lang, until),
           dates: cancelled.map((d) => dayLabel(lang, d)),
+          restored: restored.map((d) => dayLabel(lang, d)),
           resume: resumes ? dayTimeLabel(lang, resumes) : null,
         }) + creditLine,
     },
   });
-  console.log(`[cancel-until] org ${orgId} "${f.name}": no games until ${until}, ${cancelled.length} cancelled`);
-  return { kind: "done", activityName: f.name, untilKey: until, cancelled, resumes, creditedGames };
+  if (pauseChanged) await db.$transaction([post, db.activity.updateMany({ where: { id: { in: f.activityIds } }, data: { pausedUntil: dateFromKey(until) } })]);
+  else await post;
+  console.log(`[cancel-until] org ${orgId} "${f.name}": no games until ${until}, ${cancelled.length} off, ${restored.length} back on`);
+  return { kind: "done", activityName: f.name, untilKey: until, cancelled, restored, resumes, creditedGames };
 }
 
 /**
@@ -213,29 +319,18 @@ export async function liftPause(input: {
   if (plan.kind === "no-pause") return { kind: "no-pause" };
   if (plan.kind === "unchanged") return { kind: "unchanged", activityName: f.name, resumes: resumeKickoff(plan.current, f.dayOfWeek, f.time) };
 
-  await db.activity.updateMany({ where: { id: { in: f.activityIds } }, data: { pausedUntil: plan.next ? dateFromKey(plan.next) : null } });
-
-  // Back on: the games this range called off after the new pause.
+  // Back on: the games this range called off after the new pause. The new
+  // pause is written with the post, after them, so a failure part way
+  // leaves the old pause and saying it again finishes the job.
   const firstBack = plan.next ? addDaysKey(plan.next, 1) : today;
   const off = (await fixtureMatches(orgId, f, now, londonDateTimeToUtc(addDaysKey(f.pausedUntil!, 1), "00:00"))).filter(
     (m) => m.status === "CANCELLED" && londonDayKey(m.date) >= firstBack,
   );
-  const marked = new Set(
-    off.length === 0
-      ? []
-      : (await db.sentNotification.findMany({ where: { key: { in: off.map((m) => pauseCancelKey(m.id)) } }, select: { key: true } })).map((r) => r.key),
+  const marked = await markedIds(off.map((m) => m.id));
+  const restored = await restorePauseGames(
+    off.filter((m) => marked.has(m.id)),
+    now,
   );
-  const { restoreMatchById } = await import("./match-cancel");
-  const restored: Date[] = [];
-  const restoredKeys: string[] = [];
-  for (const m of off.filter((x) => marked.has(pauseCancelKey(x.id)))) {
-    const r = await restoreMatchById(m.id, now, { announce: false });
-    console.log(`[cancel-until] ${m.id}: restore on lifting the pause: ${r.kind}`);
-    if (r.kind !== "restored") continue;
-    restored.push(r.date);
-    restoredKeys.push(pauseCancelKey(m.id));
-  }
-  if (restoredKeys.length > 0) await db.sentNotification.deleteMany({ where: { key: { in: restoredKeys } } });
 
   const resumes = plan.next
     ? resumeKickoff(plan.next, f.dayOfWeek, f.time)
@@ -243,17 +338,20 @@ export async function liftPause(input: {
 
   const org = await orgOf(orgId);
   const lang = normaliseLang(org?.language);
-  await db.botJob.create({
-    data: {
-      orgId,
-      kind: "group",
-      text: cancelUntilCopy(lang).liftGroupPost({
-        activityName: f.name,
-        resume: resumes ? dayTimeLabel(lang, resumes) : null,
-        restored: restored.map((d) => dayLabel(lang, d)),
-      }),
-    },
-  });
+  await db.$transaction([
+    db.botJob.create({
+      data: {
+        orgId,
+        kind: "group",
+        text: cancelUntilCopy(lang).liftGroupPost({
+          activityName: f.name,
+          resume: resumes ? dayTimeLabel(lang, resumes) : null,
+          restored: restored.map((d) => dayLabel(lang, d)),
+        }),
+      },
+    }),
+    db.activity.updateMany({ where: { id: { in: f.activityIds } }, data: { pausedUntil: plan.next ? dateFromKey(plan.next) : null } }),
+  ]);
   console.log(`[cancel-until] org ${orgId} "${f.name}": pause lifted (now ${plan.next ?? "none"}), ${restored.length} back on`);
   return { kind: "lifted", activityName: f.name, resumes, restored };
 }
@@ -265,6 +363,35 @@ export interface CancelUntilReply {
   posted: boolean;
   /** Something was changed (a tick in HQ). */
   changed: boolean;
+  /** A line for the organiser beyond what the post says (a monthly club's
+   *  break months lifted with the pause): a door whose post is the reply
+   *  (the players' group) says this instead of nothing. */
+  note: string | null;
+}
+
+/** "2027-01" to "2027-02". */
+const nextYm = (ym: string): string => {
+  const [y, m] = ym.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+};
+
+/**
+ * The season break months a "we're back" lifts (review of 2026-12-05, item
+ * 5): the month of the day back and the break months running on from it,
+ * never a later break apart from it ("back mid January" lifts January and a
+ * February next to it, never July) nor one before it (December stays off).
+ * Back now: from this month, or the next when this one is not a break.
+ */
+export function breakMonthsLifted(breakMonths: readonly string[], backFromKey: string | null, todayKey: string): string[] {
+  const set = new Set(breakMonths);
+  let m = (backFromKey ?? todayKey).slice(0, 7);
+  if (backFromKey === null && !set.has(m)) m = nextYm(m);
+  const out: string[] = [];
+  while (set.has(m) && out.length < 24) {
+    out.push(m);
+    m = nextYm(m);
+  }
+  return out;
 }
 
 /**
@@ -286,7 +413,7 @@ export async function applyCancelUntilWords(p: {
 }): Promise<CancelUntilReply> {
   const lang = normaliseLang(p.lang);
   const c = cancelUntilCopy(lang);
-  const say = (outcome: string, replyText: string, posted = false, changed = posted): CancelUntilReply => ({ outcome, replyText, posted, changed });
+  const say = (outcome: string, replyText: string, posted = false, changed = posted, note: string | null = null): CancelUntilReply => ({ outcome, replyText, posted, changed, note });
   const resume = (d: Date | null) => (d ? dayTimeLabel(lang, d) : null);
 
   if (p.mode === "cancel") {
@@ -305,7 +432,13 @@ export async function applyCancelUntilWords(p: {
       case "done":
         return say(
           "cancel-until-done",
-          c.done({ activityName: r.activityName, until: untilLabel(lang, r.untilKey), dates: r.cancelled.map((d) => dayLabel(lang, d)), resume: resume(r.resumes) }),
+          c.done({
+            activityName: r.activityName,
+            until: untilLabel(lang, r.untilKey),
+            dates: r.cancelled.map((d) => dayLabel(lang, d)),
+            restored: r.restored.map((d) => dayLabel(lang, d)),
+            resume: resume(r.resumes),
+          }),
           true,
         );
     }
@@ -314,15 +447,15 @@ export async function applyCancelUntilWords(p: {
   const r = await liftPause({ orgId: p.orgId, backFrom: p.backFrom, dayPhrase: p.dayPhrase, activityId: p.activityId ?? null, now: p.now });
   if (r.kind === "bad-date") return say("cancel-until-bad-date", c.badDate("bad"));
   if (r.kind === "which") return say("cancel-until-which", c.which({ options: r.options }));
-  // A monthly club's season break months from the day back on are lifted
+  // A monthly club's season break months the day back reaches are lifted
   // too ("we're back mid January" lifted January before 2026-12-05), by the
   // months page's own writer. Not from the web's activity page, whose
   // control is this pause only (the months page has its own).
   const org = await orgOf(p.orgId);
   let breakReply: { outcome: string; replyText: string } | null = null;
   if (!p.activityId && normaliseSquadMode(org?.squadMode) === "monthly") {
-    const from = (p.backFrom && /^\d{4}-\d{2}-\d{2}$/.test(p.backFrom.trim()) ? p.backFrom.trim() : londonDayKey(p.now)).slice(0, 7);
-    const months = (org?.seasonBreakMonths ?? []).filter((m) => m >= from).sort();
+    const back = p.backFrom && /^\d{4}-\d{2}-\d{2}$/.test(p.backFrom.trim()) ? p.backFrom.trim() : null;
+    const months = breakMonthsLifted(org?.seasonBreakMonths ?? [], back, londonDayKey(p.now));
     if (months.length > 0) {
       const { applySeasonBreakWords } = await import("./season-break-words");
       breakReply = await applySeasonBreakWords({ orgId: p.orgId, breakMonths: [], playMonths: months, lang, now: p.now });
@@ -330,7 +463,13 @@ export async function applyCancelUntilWords(p: {
   }
   const withBreak = (text: string) => (breakReply ? `${text}\n${breakReply.replyText}` : text);
   if (r.kind === "lifted") {
-    return say("cancel-until-lifted", withBreak(c.lifted({ activityName: r.activityName, resume: resume(r.resumes), restored: r.restored.map((d) => dayLabel(lang, d)) })), true);
+    return say(
+      "cancel-until-lifted",
+      withBreak(c.lifted({ activityName: r.activityName, resume: resume(r.resumes), restored: r.restored.map((d) => dayLabel(lang, d)) })),
+      true,
+      true,
+      breakReply?.replyText ?? null,
+    );
   }
   if (r.kind === "unchanged") return say("cancel-until-lift-unchanged", withBreak(c.liftUnchanged({ activityName: r.activityName, resume: resume(r.resumes) })));
   if (breakReply) return say(breakReply.outcome, breakReply.replyText, false, breakReply.outcome === "season-break-set");

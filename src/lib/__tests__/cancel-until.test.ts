@@ -10,17 +10,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const dbMock = vi.hoisted(() => ({
   organisation: { findUnique: vi.fn() },
   activity: { findMany: vi.fn(), updateMany: vi.fn() },
-  match: { findMany: vi.fn() },
+  match: { findMany: vi.fn(), findUnique: vi.fn() },
   botJob: { create: vi.fn() },
-  sentNotification: { create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
+  sentNotification: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
+  squadMonth: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+  squadMonthMember: { findMany: vi.fn() },
+  $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ db: dbMock }));
 const core = vi.hoisted(() => ({ cancelMatchById: vi.fn(), restoreMatchById: vi.fn() }));
 vi.mock("@/lib/match-cancel", () => core);
 const breaks = vi.hoisted(() => ({ applySeasonBreakWords: vi.fn() }));
 vi.mock("@/lib/season-break-words", () => breaks);
+const coverage = vi.hoisted(() => ({ setMonthMemberCoverage: vi.fn() }));
+vi.mock("@/lib/month-member-coverage", () => coverage);
 
-import { applyCancelUntilWords, cancelUntil, liftPause, pauseCancelKey } from "../cancel-until";
+import { afterPauseGameRestored, applyCancelUntilWords, cancelUntil, liftPause, pauseCancelKey, pauseUncountedKey } from "../cancel-until";
+
+/** The range's marks, as the database would hold them (written by the core, in its own transaction). */
+const marks = new Set<string>();
 
 // Sat 5 Dec 2026, 21:18 London.
 const NOW = new Date("2026-12-05T21:18:00Z");
@@ -36,6 +45,12 @@ const vetsMatches = () => [
   { id: "dec28", date: at("2026-12-28T21:00:00Z"), status: "UPCOMING" },
 ];
 
+/** Every Monday from 7 Dec to 11 Jan, for a pause already in place. */
+const ALL = ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11"].map((d) => ({
+  id: `m${d}`,
+  date: at(`${d}T21:00:00Z`),
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   dbMock.organisation.findUnique.mockResolvedValue(org());
@@ -44,15 +59,20 @@ beforeEach(() => {
   dbMock.match.findMany.mockResolvedValue(vetsMatches());
   dbMock.botJob.create.mockResolvedValue({});
   dbMock.sentNotification.create.mockResolvedValue({});
-  dbMock.sentNotification.findMany.mockResolvedValue([]);
+  marks.clear();
+  dbMock.sentNotification.findMany.mockImplementation(async (a: { where: { key: { in: string[] } } }) => a.where.key.in.filter((k) => marks.has(k)).map((key) => ({ key })));
+  dbMock.sentNotification.findUnique.mockResolvedValue(null);
   dbMock.sentNotification.deleteMany.mockResolvedValue({ count: 0 });
-  core.cancelMatchById.mockImplementation(async (id: string) => ({
-    kind: "cancelled",
-    activityName: "Monday Vets",
-    date: vetsMatches().find((m) => m.id === id)!.date,
-    creditedGames: 0,
-  }));
-  core.restoreMatchById.mockImplementation(async () => ({ kind: "restored", activityName: "Monday Vets", date: at("2027-01-04T21:00:00Z"), past: false }));
+  dbMock.$transaction.mockImplementation(async (a: unknown) => (Array.isArray(a) ? Promise.all(a) : (a as (tx: unknown) => unknown)(dbMock)));
+  dbMock.$executeRaw.mockResolvedValue(0);
+  core.cancelMatchById.mockImplementation(async (id: string, opts: { mark?: { key: string } }) => {
+    if (opts?.mark) marks.add(opts.mark.key);
+    return { kind: "cancelled", activityName: "Monday Vets", date: vetsMatches().find((m) => m.id === id)!.date, creditedGames: 0 };
+  });
+  core.restoreMatchById.mockImplementation(async (id: string) => {
+    marks.delete(pauseCancelKey(id));
+    return { kind: "restored", activityName: "Monday Vets", date: ALL.find((m) => m.id === id)?.date ?? at("2027-01-04T21:00:00Z"), past: false };
+  });
   breaks.applySeasonBreakWords.mockResolvedValue({ outcome: "season-break-set", replyText: "✅ Football is back in January." });
 });
 
@@ -65,10 +85,11 @@ describe("cancelUntil", () => {
     expect(r.resumes?.toISOString()).toBe("2027-01-18T21:00:00.000Z");
     // The same core a single cancel uses, one game at a time, its own post off.
     expect(core.cancelMatchById.mock.calls.map((c) => c[0])).toEqual(["dec07", "dec14", "dec21", "dec28"]);
-    for (const c of core.cancelMatchById.mock.calls) expect(c[1]).toEqual({ now: NOW, announce: false });
+    // Each game it calls off is marked IN the core's own transaction, so
+    // lifting the pause can put back exactly those (review, item 4).
+    for (const c of core.cancelMatchById.mock.calls) expect(c[1]).toEqual({ now: NOW, announce: false, mark: { key: pauseCancelKey(c[0]), kind: "cancel-until" } });
+    expect(dbMock.sentNotification.create).not.toHaveBeenCalled();
     expect(dbMock.activity.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["act-vets"] } }, data: { pausedUntil: new Date("2027-01-11T00:00:00.000Z") } });
-    // Each game it called off is marked, so lifting the pause can put it back.
-    expect(dbMock.sentNotification.create.mock.calls.map((c) => c[0].data.key)).toEqual(["dec07", "dec14", "dec21", "dec28"].map(pauseCancelKey));
     // The fixture's games only, to the end of the declared London day.
     expect(dbMock.match.findMany.mock.calls[0][0].where).toMatchObject({
       isHistorical: false,
@@ -92,11 +113,15 @@ describe("cancelUntil", () => {
   });
 
   it("a game another door already cancelled, or one the core refuses, is not listed", async () => {
-    core.cancelMatchById.mockImplementation(async (id: string) => (id === "dec07" ? { kind: "already" } : { kind: "cancelled", activityName: "Monday Vets", date: vetsMatches().find((m) => m.id === id)!.date }));
+    core.cancelMatchById.mockImplementation(async (id: string, opts: { mark?: { key: string } }) => {
+      if (id === "dec07") return { kind: "already" };
+      if (opts?.mark) marks.add(opts.mark.key);
+      return { kind: "cancelled", activityName: "Monday Vets", date: vetsMatches().find((m) => m.id === id)!.date };
+    });
     const r = await cancelUntil({ orgId: "org1", untilDate: "2026-12-14", now: NOW });
     if (r.kind !== "done") throw new Error("not done");
     expect(r.cancelled.map((d) => d.toISOString())).toEqual(["2026-12-14T21:00:00.000Z"]);
-    expect(dbMock.sentNotification.create).toHaveBeenCalledTimes(1);
+    expect([...marks]).toEqual([pauseCancelKey("dec14")]);
   });
 
   it("no games made yet in the range (January): the pause alone, and the players are still told", async () => {
@@ -165,7 +190,6 @@ describe("liftPause", () => {
     expect(r).toMatchObject({ kind: "lifted", activityName: "Monday Vets" });
     expect(dbMock.activity.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["act-vets"] } }, data: { pausedUntil: new Date("2027-01-03T00:00:00.000Z") } });
     expect(core.restoreMatchById.mock.calls).toEqual([["jan04", NOW, { announce: false }]]);
-    expect(dbMock.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [pauseCancelKey("jan04")] } } });
     expect(dbMock.botJob.create).toHaveBeenCalledTimes(1);
     expect(dbMock.botJob.create.mock.calls[0][0].data.text).toContain("✅ *Games are back*: Monday Vets from Mon 4 Jan at 21:00.");
   });
@@ -192,6 +216,7 @@ describe("applyCancelUntilWords", () => {
       outcome: "cancel-until-done",
       posted: true,
       changed: true,
+      note: null,
       replyText: "✅ Done: no *Monday Vets* games until Mon 14 Dec.\nCancelled: Mon 7 Dec, Mon 14 Dec.\nGames resume on Mon 21 Dec at 21:00. I've told the players' group.",
     });
   });
@@ -210,9 +235,127 @@ describe("applyCancelUntilWords", () => {
     expect(r).toMatchObject({ outcome: "season-break-set", replyText: "✅ Football is back in January.", posted: false, changed: true });
   });
 
+  // Review, item 5: "back mid January" lifts January and the break months
+  // running on from it, never a July break (nor December, still off).
+  it("restore: only the break months from the day back's month, running on from it", async () => {
+    dbMock.organisation.findUnique.mockResolvedValue(org({ squadMode: "monthly", seasonBreakMonths: ["2026-12", "2027-01", "2027-07"] }));
+    await applyCancelUntilWords({ orgId: "org1", mode: "restore", untilDate: null, backFrom: "2027-01-15", dayPhrase: null, lang: "en", now: NOW });
+    expect(breaks.applySeasonBreakWords).toHaveBeenCalledWith(expect.objectContaining({ playMonths: ["2027-01"] }));
+  });
+
+  // Review, nit: the players' group hears the break-months line too.
+  it("a lift that also lifts break months: the break line is the note, for a door whose post is the announcement", async () => {
+    dbMock.organisation.findUnique.mockResolvedValue(org({ squadMode: "monthly", seasonBreakMonths: ["2027-01"] }));
+    dbMock.activity.findMany.mockResolvedValue([{ ...VETS, pausedUntil: new Date("2027-01-31T00:00:00.000Z") }]);
+    dbMock.match.findMany.mockResolvedValue([]);
+    const r = await applyCancelUntilWords({ orgId: "org1", mode: "restore", untilDate: null, backFrom: "2027-01-15", dayPhrase: null, lang: "en", now: NOW });
+    expect(r).toMatchObject({ outcome: "cancel-until-lifted", posted: true, note: "✅ Football is back in January." });
+  });
+
   it("restore with nothing to lift: says so", async () => {
     const r = await applyCancelUntilWords({ orgId: "org1", mode: "restore", untilDate: null, backFrom: null, dayPhrase: null, lang: "en", now: NOW });
-    expect(r).toEqual({ outcome: "cancel-until-no-pause", posted: false, changed: false, replyText: "There's no break set, so the games are on as usual." });
+    expect(r).toEqual({ outcome: "cancel-until-no-pause", posted: false, changed: false, note: null, replyText: "There's no break set, so the games are on as usual." });
     expect(breaks.applySeasonBreakWords).not.toHaveBeenCalled();
+  });
+});
+
+// Review of the range (2026-12-05), items 1, 3 and 4.
+describe("the range changed, or interrupted", () => {
+  const cancelledAll = () => ALL.map((m) => ({ ...m, status: "CANCELLED" }));
+  const ids = (ds: Date[]) => ds.map((d) => d.toISOString().slice(0, 10));
+
+  it("a failure part way: nothing posted and no pause written; the retry posts EVERY date the range has off", async () => {
+    core.cancelMatchById.mockImplementation(async (id: string, opts: { mark?: { key: string } }) => {
+      if (id === "dec21") throw new Error("db down");
+      if (opts?.mark) marks.add(opts.mark.key);
+      return { kind: "cancelled", activityName: "Monday Vets", date: vetsMatches().find((m) => m.id === id)!.date, creditedGames: 0 };
+    });
+    await expect(cancelUntil({ orgId: "org1", untilDate: "2027-01-11", now: NOW })).rejects.toThrow("db down");
+    expect(dbMock.botJob.create).not.toHaveBeenCalled();
+    expect(dbMock.activity.updateMany).not.toHaveBeenCalled();
+    expect([...marks]).toEqual([pauseCancelKey("dec07"), pauseCancelKey("dec14")]);
+
+    // Said again: the two already off stay off, the other two go now.
+    core.cancelMatchById.mockClear();
+    dbMock.match.findMany.mockResolvedValue(vetsMatches().map((m) => (m.id === "dec07" || m.id === "dec14" ? { ...m, status: "CANCELLED" } : m)));
+    core.cancelMatchById.mockImplementation(async (id: string, opts: { mark?: { key: string } }) => {
+      if (opts?.mark) marks.add(opts.mark.key);
+      return { kind: "cancelled", activityName: "Monday Vets", date: vetsMatches().find((m) => m.id === id)!.date, creditedGames: 0 };
+    });
+    const r = await cancelUntil({ orgId: "org1", untilDate: "2027-01-11", now: NOW });
+    if (r.kind !== "done") throw new Error("not done");
+    expect(core.cancelMatchById.mock.calls.map((c) => c[0])).toEqual(["dec21", "dec28"]);
+    expect(ids(r.cancelled)).toEqual(["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+    expect(dbMock.botJob.create.mock.calls[0][0].data.text).toContain("• Mon 7 Dec\n• Mon 14 Dec\n• Mon 21 Dec\n• Mon 28 Dec");
+    expect(dbMock.activity.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("shortened (until 11 Jan, then until 21 Dec): the games the range called off after the new day come back, and the post says so", async () => {
+    dbMock.activity.findMany.mockResolvedValue([{ ...VETS, pausedUntil: new Date("2027-01-11T00:00:00.000Z") }]);
+    dbMock.match.findMany.mockResolvedValue(cancelledAll());
+    for (const m of ALL) if (m.id !== "m2027-01-11") marks.add(pauseCancelKey(m.id)); // 11 Jan was cancelled by hand
+    const r = await cancelUntil({ orgId: "org1", untilDate: "2026-12-21", now: NOW });
+    if (r.kind !== "done") throw new Error(r.kind);
+    expect(core.restoreMatchById.mock.calls.map((c) => [c[0], c[2]])).toEqual([
+      ["m2026-12-28", { announce: false }],
+      ["m2027-01-04", { announce: false }],
+    ]);
+    expect(core.cancelMatchById).not.toHaveBeenCalled();
+    expect(ids(r.cancelled)).toEqual(["2026-12-07", "2026-12-14", "2026-12-21"]);
+    expect(ids(r.restored)).toEqual(["2026-12-28", "2027-01-04"]);
+    expect(dbMock.activity.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["act-vets"] } }, data: { pausedUntil: new Date("2026-12-21T00:00:00.000Z") } });
+    const text = dbMock.botJob.create.mock.calls[0][0].data.text as string;
+    expect(text).toContain("Back on:\n• Mon 28 Dec\n• Mon 4 Jan");
+    expect(text).toContain("We're back on Mon 28 Dec at 21:00.");
+  });
+
+  it("lengthened (until 14 Dec, then until 28 Dec): the extra games are called off and the post lists all four", async () => {
+    dbMock.activity.findMany.mockResolvedValue([{ ...VETS, pausedUntil: new Date("2026-12-14T00:00:00.000Z") }]);
+    dbMock.match.findMany.mockResolvedValue(vetsMatches().map((m) => (m.id === "dec07" || m.id === "dec14" ? { ...m, status: "CANCELLED" } : m)));
+    marks.add(pauseCancelKey("dec07"));
+    marks.add(pauseCancelKey("dec14"));
+    const r = await cancelUntil({ orgId: "org1", untilDate: "2026-12-28", now: NOW });
+    if (r.kind !== "done") throw new Error(r.kind);
+    expect(core.cancelMatchById.mock.calls.map((c) => c[0])).toEqual(["dec21", "dec28"]);
+    expect(ids(r.cancelled)).toEqual(["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+    expect(r.restored).toEqual([]);
+  });
+});
+
+// Review, items 1 and 6: what any restore does with a range's marks.
+describe("afterPauseGameRestored", () => {
+  const JAN04 = at("2027-01-04T21:00:00Z");
+
+  it("a game the range called off: its mark goes, so a later cancel by hand is never undone by a lift", async () => {
+    await afterPauseGameRestored("m1", NOW);
+    expect(dbMock.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [pauseCancelKey("m1")] } } });
+    expect(dbMock.squadMonth.update).not.toHaveBeenCalled();
+  });
+
+  it("a monthly list's paused game (not counted when the month opened): counted now, and every whole-month regular covers it, through the coverage writer's own pricing", async () => {
+    dbMock.sentNotification.findUnique.mockResolvedValue({ id: "x" });
+    dbMock.match.findUnique.mockResolvedValue({ date: JAN04, activity: { orgId: "org1", venue: "Goals", dayOfWeek: 1 } });
+    dbMock.squadMonth.findMany.mockResolvedValue([{ id: "month-jan", status: "open", activity: { venue: "Goals", dayOfWeek: 1 } }]);
+    dbMock.squadMonth.findUnique.mockResolvedValue({ status: "open", gamesScheduled: 2 });
+    dbMock.squadMonthMember.findMany.mockResolvedValue([
+      { userId: "u-whole", gamesCovered: 2 },
+      { userId: "u-part", gamesCovered: 1 },
+    ]);
+    coverage.setMonthMemberCoverage.mockResolvedValue({ ok: true, changed: true });
+    await afterPauseGameRestored("m-jan04", NOW);
+    expect(dbMock.squadMonth.findMany.mock.calls[0][0].where).toMatchObject({ orgId: "org1", monthStart: new Date("2027-01-01T00:00:00.000Z"), status: { not: "closed" } });
+    expect(dbMock.squadMonth.update).toHaveBeenCalledWith({ where: { id: "month-jan" }, data: { gamesScheduled: 3 } });
+    expect(dbMock.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [pauseCancelKey("m-jan04"), pauseUncountedKey("m-jan04")] } } });
+    expect(coverage.setMonthMemberCoverage.mock.calls).toEqual([[{ squadMonthId: "month-jan", userId: "u-whole", coverage: "whole", now: NOW }]]);
+  });
+
+  it("a paused game whose month is closed, or not opened: only the marks go", async () => {
+    dbMock.sentNotification.findUnique.mockResolvedValue({ id: "x" });
+    dbMock.match.findUnique.mockResolvedValue({ date: JAN04, activity: { orgId: "org1", venue: "Goals", dayOfWeek: 1 } });
+    dbMock.squadMonth.findMany.mockResolvedValue([]);
+    await afterPauseGameRestored("m-jan04", NOW);
+    expect(dbMock.squadMonth.update).not.toHaveBeenCalled();
+    expect(dbMock.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: { in: [pauseCancelKey("m-jan04"), pauseUncountedKey("m-jan04")] } } });
+    expect(coverage.setMonthMemberCoverage).not.toHaveBeenCalled();
   });
 });

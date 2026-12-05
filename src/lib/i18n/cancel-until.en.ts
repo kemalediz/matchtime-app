@@ -17,15 +17,18 @@ export const CANCEL_UNTIL_EN: CancelUntilCopy = {
         : `I couldn't read that date. Tell me the last day with no games, for example ${EXAMPLE}.`,
   which: (p) => `Which game: ${orList(p.options)}? Say it again with the day, for example *@Match Time cancel the Friday games until 11 January*.`,
   noGames: "There's no weekly game to call off.",
+  whichClub: (p) => `Which club is that for: ${orList(p.clubs)}? Tag me in that club's admin group, or its players' group, and say it there.`,
   done: (p) => {
     const lines = [`✅ Done: no *${p.activityName}* games until ${p.until}.`];
     lines.push(p.dates.length > 0 ? `Cancelled: ${p.dates.join(", ")}.` : "There were no games made for that time, and I won't make any.");
+    if (p.restored.length > 0) lines.push(`Back on: ${p.restored.join(", ")}.`);
     lines.push(p.resume ? `Games resume on ${p.resume}. ${TOLD}` : TOLD);
     return lines.join("\n");
   },
   groupPost: (p) => {
     const lines = [`❌ *No ${p.activityName} games until ${p.until}*`];
     if (p.dates.length > 0) lines.push("", "Off:", ...p.dates.map((d) => `• ${d}`));
+    if (p.restored.length > 0) lines.push("", "Back on:", ...p.restored.map((d) => `• ${d}`));
     lines.push("", p.resume ? `We're back on ${p.resume}. See you then! 👋` : "See you after the break! 👋");
     return lines.join("\n");
   },

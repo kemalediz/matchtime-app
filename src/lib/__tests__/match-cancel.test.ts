@@ -27,7 +27,7 @@ const monthClose = vi.hoisted(() => ({ afterMatchesCancelled: vi.fn() }));
 vi.mock("@/lib/month-close", () => monthClose);
 const guests = vi.hoisted(() => ({ tellGuestsGameOff: vi.fn(), tellGuestsGameBackOn: vi.fn() }));
 vi.mock("@/lib/match-cancel-guests", () => guests);
-const range = vi.hoisted(() => ({ applyCancelUntilWords: vi.fn() }));
+const range = vi.hoisted(() => ({ applyCancelUntilWords: vi.fn(), afterPauseGameRestored: vi.fn() }));
 vi.mock("@/lib/cancel-until", () => range);
 
 import { cancelMatchById, hqCancelOrRestore, notPlayedGameLabel, notPlayedReply, playersGroupCancelOrRestore, ratingsClosedLine, restoreMatchById } from "../match-cancel";
@@ -60,6 +60,7 @@ beforeEach(() => {
   monthClose.afterMatchesCancelled.mockResolvedValue({ creditedGames: 0 });
   guests.tellGuestsGameOff.mockResolvedValue({ told: 0 });
   guests.tellGuestsGameBackOn.mockResolvedValue({ told: 0 });
+  range.afterPauseGameRestored.mockResolvedValue(undefined);
 });
 
 describe("cancelMatchById", () => {
@@ -122,9 +123,43 @@ describe("cancelMatchById", () => {
     expect(guests.tellGuestsGameOff).toHaveBeenCalledWith("m1", NOW);
     expect(dbMock.botJob.create).not.toHaveBeenCalled();
   });
+
+  // Review of the range (2026-12-05, item 4): a range's own record of the
+  // game is written in the SAME transaction as the status, never swallowed.
+  it("a mark (a range): written in the status update's own transaction", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("UPCOMING"));
+    await cancelMatchById("m1", { now: NOW, announce: false, mark: { key: "cancel-until:m1", kind: "cancel-until" } });
+    expect(dbMock.$transaction).toHaveBeenCalledTimes(1);
+    expect(dbMock.sentNotification.upsert).toHaveBeenCalledWith({
+      where: { key: "cancel-until:m1" },
+      create: { key: "cancel-until:m1", kind: "cancel-until", matchId: "m1" },
+      update: {},
+    });
+  });
+
+  it("a mark, and another door won the race: no mark written", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("UPCOMING"));
+    dbMock.match.updateMany.mockResolvedValue({ count: 0 });
+    expect((await cancelMatchById("m1", { now: NOW, announce: false, mark: { key: "cancel-until:m1", kind: "cancel-until" } })).kind).toBe("already");
+    expect(dbMock.sentNotification.upsert).not.toHaveBeenCalled();
+  });
 });
 
 describe("restoreMatchById", () => {
+  // Review of the range (2026-12-05, item 6): any restore, by any door, ends
+  // the range's hold on the game (and counts a monthly list's paused game).
+  it("any restore hands the game to cancel-until's after-restore step", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("CANCELLED"));
+    expect((await restoreMatchById("m1", NOW)).kind).toBe("restored");
+    expect(range.afterPauseGameRestored).toHaveBeenCalledWith("m1", NOW);
+  });
+
+  it("nothing restored: no after-restore step", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("UPCOMING"));
+    await restoreMatchById("m1", NOW);
+    expect(range.afterPauseGameRestored).not.toHaveBeenCalled();
+  });
+
   it("announce false (a pause lifted): back on, guests told, no post of its own", async () => {
     dbMock.match.findUnique.mockResolvedValue(row("CANCELLED"));
     expect((await restoreMatchById("m1", NOW, { announce: false })).kind).toBe("restored");
@@ -246,6 +281,14 @@ describe("a range through the doors (2026-12-05)", () => {
     dbMock.organisation.findUnique.mockResolvedValue({ adminGroupId: null, squadMode: "weekly" });
     const r = await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, organiser: true, now: NOW, range: RANGE });
     expect(r).toEqual({ outcome: "match_cancel_until_done", replyText: null, react: "✅" });
+  });
+
+  // Review, nit: a lift that also lifted break months says that line here.
+  it("the players' group: a lift's note (break months lifted too) is said with the tick", async () => {
+    dbMock.organisation.findUnique.mockResolvedValue({ adminGroupId: null, squadMode: "monthly" });
+    range.applyCancelUntilWords.mockResolvedValue({ outcome: "cancel-until-lifted", replyText: "✅ Back.", posted: true, changed: true, note: "✅ Football is back in January." });
+    const r = await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "restore", dayPhrase: null, organiser: true, now: NOW, range: { everyGame: true, untilDate: null, backFrom: "2027-01-15" } });
+    expect(r).toEqual({ outcome: "match_cancel_until_lifted", replyText: "✅ Football is back in January.", react: "✅" });
   });
 
   it("the players' group: a question back is said", async () => {

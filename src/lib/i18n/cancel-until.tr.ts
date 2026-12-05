@@ -17,15 +17,18 @@ export const CANCEL_UNTIL_TR: CancelUntilCopy = {
         : `O tarihi okuyamadım. Maç olmayacak son günü yaz, örneğin ${EXAMPLE}.`,
   which: (p) => `Hangi maç: ${orList(p.options)}? Günüyle birlikte tekrar yaz, örneğin *@Match Time 11 Ocak'a kadar cuma maçlarını iptal et*.`,
   noGames: "İptal edilecek haftalık bir maç yok.",
+  whichClub: (p) => `Bu hangi kulüp için: ${orList(p.clubs)}? O kulübün yönetici grubunda ya da oyuncu grubunda beni etiketleyip orada yaz.`,
   done: (p) => {
     const lines = [`✅ Tamam: ${p.until} tarihine kadar *${p.activityName}* maçı yok.`];
     lines.push(p.dates.length > 0 ? `İptal edilenler: ${p.dates.join(", ")}.` : "O tarihler için oluşturulmuş maç yoktu, oluşturmayacağım da.");
+    if (p.restored.length > 0) lines.push(`Yeniden yapılacaklar: ${p.restored.join(", ")}.`);
     lines.push(p.resume ? `Maçlar ${p.resume} itibarıyla yeniden başlıyor. ${TOLD}` : TOLD);
     return lines.join("\n");
   },
   groupPost: (p) => {
     const lines = [`❌ *${p.until} tarihine kadar ${p.activityName} maçı yok*`];
     if (p.dates.length > 0) lines.push("", "İptal:", ...p.dates.map((d) => `• ${d}`));
+    if (p.restored.length > 0) lines.push("", "Yeniden yapılacaklar:", ...p.restored.map((d) => `• ${d}`));
     lines.push("", p.resume ? `${p.resume} itibarıyla dönüyoruz. Görüşmek üzere! 👋` : "Aradan sonra görüşürüz! 👋");
     return lines.join("\n");
   },

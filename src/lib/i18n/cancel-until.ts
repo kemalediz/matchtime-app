@@ -25,10 +25,13 @@ export interface CancelUntilCopy {
   /** The club has no weekly game to pause. */
   noGames: string;
   /** The organiser's reply. `until`: the last day off; `dates`: the games
-   *  cancelled; `resume`: the first kickoff after, or null. */
-  done: (p: { activityName: string; until: string; dates: string[]; resume: string | null }) => string;
+   *  off up to it; `restored`: games back on after a shortened break;
+   *  `resume`: the first kickoff after, or null. */
+  done: (p: { activityName: string; until: string; dates: string[]; restored: string[]; resume: string | null }) => string;
   /** The players' group post, one for the whole range. */
-  groupPost: (p: { activityName: string; until: string; dates: string[]; resume: string | null }) => string;
+  groupPost: (p: { activityName: string; until: string; dates: string[]; restored: string[]; resume: string | null }) => string;
+  /** By DM, from an organiser of several clubs: which club is unclear. */
+  whichClub: (p: { clubs: string[] }) => string;
   /** The same break already set, and nothing left to cancel. */
   unchanged: (p: { activityName: string; until: string; resume: string | null }) => string;
   /** The organiser's reply to a break lifted. `restored`: games back on. */

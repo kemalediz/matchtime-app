@@ -60,6 +60,13 @@ const CASES: Case[] = [
   // A player back from a holiday is attendance, never the club's break over.
   { text: "@Match Time I'm back from 4 January, count me in then", where: "PG", want: "not-range" },
   { text: "back from holiday on the 4th, I'm in for Monday", where: "PG", want: "not-range" },
+  // Review of 2026-12-05, item 2: only everyGame makes a range, so a day
+  // said for ONE game stays one game.
+  { text: "@Match Time cancel the game on the 14th", where: "HQ", want: "one-cancel" },
+  { text: "@Match Time Tuesday's game didn't happen, cancel it", where: "HQ", want: "one-cancel" },
+  { text: "@Match Time uncancel Friday the 11th", where: "HQ", want: "one-restore" },
+  { text: "@Match Time 14 Aralık'taki maçı iptal et", where: "HQ", want: "one-cancel" },
+  { text: "@Match Time no games until 11 January", where: "HQ", want: "until:2027-01-11" },
 ];
 
 function reading(f: { action?: string; everyGame?: boolean; untilDate?: string; backFrom?: string } | null): string {
@@ -71,7 +78,8 @@ function reading(f: { action?: string; everyGame?: boolean; untilDate?: string; 
 }
 
 async function main() {
-  const list = process.argv.includes("--first") ? CASES.slice(0, 1) : CASES;
+  const from = process.argv.find((a) => a.startsWith("--from="));
+  const list = process.argv.includes("--first") ? CASES.slice(0, 1) : from ? CASES.slice(Number(from.slice(7))) : CASES;
   let pass = 0;
   for (const [i, c] of list.entries()) {
     const id = `c${i}`;

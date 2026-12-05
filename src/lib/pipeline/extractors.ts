@@ -1570,9 +1570,11 @@ function adminStepFacts(raw: Record<string, unknown>, toMatchTime: boolean, bad:
   // can be asked or DM'd. The narrower reading wins.
   const clubRef = named ? "" : typeof raw.clubRef === "string" ? raw.clubRef.trim() : "";
   const from = named ? new Set<"club" | "partners" | "pool">() : playersFromOf(raw.playersFrom);
-  const untilDate = action === "cancel_match" ? dayKeyOf(raw.untilDate) : null;
-  const backFrom = action === "restore_match" ? dayKeyOf(raw.backFrom) : null;
-  const everyGame = ["cancel_match", "restore_match"].includes(action) && (raw.everyGame === true || untilDate !== null || backFrom !== null);
+  // Only everyGame says every game (review of 2026-12-05, item 2): a day
+  // written for ONE game ("cancel the game on the 14th") stays one game.
+  const everyGame = ["cancel_match", "restore_match"].includes(action) && raw.everyGame === true;
+  const untilDate = everyGame && action === "cancel_match" ? dayKeyOf(raw.untilDate) : null;
+  const backFrom = everyGame && action === "restore_match" ? dayKeyOf(raw.backFrom) : null;
   const facts: AdminFacts = {
     kind: "admin",
     action: action as AdminFacts["action"],

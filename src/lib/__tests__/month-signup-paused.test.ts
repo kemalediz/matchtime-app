@@ -121,6 +121,11 @@ describe("a pause part of the way into the month (until Mon 11 Jan)", () => {
     const cancelledAt = h.marks.filter((k) => k.key.includes("cancelled-at:"));
     expect(cancelledAt).toHaveLength(2);
     for (const k of cancelledAt) expect(k.createdAt).toEqual(now);
+    // Review of the range (2026-12-05, item 1): marked as the range's own,
+    // so lifting the break puts them back, and as left out of the month's
+    // games, so putting one back counts it in.
+    expect(h.marks.filter((k) => k.key.startsWith("cancel-until:")).map((k) => k.key)).toEqual(["cancel-until:m1", "cancel-until:m2"]);
+    expect(h.marks.filter((k) => k.key.startsWith("cancel-until-uncounted:")).map((k) => k.key)).toEqual(["cancel-until-uncounted:m1", "cancel-until-uncounted:m2"]);
   });
 });
 

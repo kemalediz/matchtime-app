@@ -21,6 +21,16 @@ import { monthKickoffs } from "./month-signup-rules";
 /** A pause can be declared up to this many days ahead. */
 export const MAX_PAUSE_DAYS = 366;
 
+/** The record of a game a range called off: only those come back when the
+ *  pause is lifted or shortened. Written in the cancel's own transaction
+ *  (`cancelMatchById`'s `mark`), cleared by any restore. */
+export const pauseCancelKey = (matchId: string): string => `cancel-until:${matchId}`;
+export const PAUSE_CANCEL_KIND = "cancel-until";
+/** A monthly list's paused kickoff, made CANCELLED when its month opened and
+ *  so left out of the month's games: put back, it is counted in then. */
+export const pauseUncountedKey = (matchId: string): string => `cancel-until-uncounted:${matchId}`;
+export const PAUSE_UNCOUNTED_KIND = "cancel-until-uncounted";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Not played yet and not off: the statuses a range cancels. */
 const ACTIVE = new Set(["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"]);

@@ -1199,9 +1199,23 @@ describe("admin · every game up to a date (2026-12-05, Monday night vets)", () 
     expect("untilDate" in f).toBe(false);
   });
 
-  it("a well-formed day alone says every game; pastGame never rides with it", () => {
-    expect(of({ action: "cancel_match", untilDate: "2027-01-11", pastGame: true })).toMatchObject({ everyGame: true, untilDate: "2027-01-11" });
-    expect("pastGame" in of({ action: "cancel_match", untilDate: "2027-01-11", pastGame: true })).toBe(false);
+  // Review of the range (2026-12-05, item 2): only everyGame says every
+  // game. A day the model wrote for ONE game ("cancel the game on the 14th",
+  // "uncancel Friday the 11th", "Tuesday's game didn't happen") never turns
+  // it into a range, and its pastGame stays.
+  it("a day without everyGame is one game: no range, and pastGame kept", () => {
+    const one = of({ action: "cancel_match", matchDay: "the 14th", untilDate: "2026-12-14" });
+    for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in one, k).toBe(false);
+    expect(one).toMatchObject({ action: "cancel_match", matchDay: "the 14th" });
+    const gone = of({ action: "cancel_match", matchDay: "Tuesday", pastGame: true, untilDate: "2026-12-01" });
+    expect(gone).toMatchObject({ pastGame: true });
+    expect("everyGame" in gone).toBe(false);
+    const back = of({ action: "restore_match", matchDay: "Friday the 11th", backFrom: "2026-12-11" });
+    for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in back, k).toBe(false);
+  });
+
+  it("with everyGame, pastGame never rides with it", () => {
+    expect("pastGame" in of({ action: "cancel_match", everyGame: true, untilDate: "2027-01-11", pastGame: true })).toBe(false);
   });
 
   it("one game stays one game; the fields are dropped on every other action and on the wrong one", () => {
