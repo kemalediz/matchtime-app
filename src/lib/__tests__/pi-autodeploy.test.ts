@@ -18,19 +18,27 @@
  *   matchtime-autodeploy-failed           "<sha> <attempts> <reason>"
  *   matchtime-autodeploy-restart-pending  a restart began and has not finished
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { IS_WINDOWS, PATH_KEY, POSIX_SH, shPath } from "./support/posix-shell";
 
+// Git for Windows emulates fork(), so each script run (dozens of git, sed
+// and mktemp children) costs several times what it does on Linux, and the
+// longest tests here pass 5s. Same checks, more time; Linux keeps the default.
+if (IS_WINDOWS) vi.setConfig({ testTimeout: 60_000 });
+
+// Paths handed to the shell (argv, env, `sh -c` strings, generated scripts)
+// go through shPath(): identity on Linux and macOS, /c/... on Windows.
 const SCRIPT = path.resolve(__dirname, "../../../scripts/pi-autodeploy.sh");
 const DEPLOY_PI = path.resolve(__dirname, "../../../scripts/deploy-pi.sh");
 /** The Pi's /bin/sh is dash; run the script under dash where it exists. */
-const SCRIPT_SH = existsSync("/bin/dash") ? "/bin/dash" : "sh";
-const HAS_FLOCK = spawnSync("sh", ["-c", "command -v flock"]).status === 0;
+const SCRIPT_SH = existsSync("/bin/dash") ? "/bin/dash" : POSIX_SH;
+const HAS_FLOCK = spawnSync(POSIX_SH, ["-c", "command -v flock"]).status === 0;
 
 const GIT_ENV = {
   GIT_AUTHOR_NAME: "t",
@@ -50,7 +58,7 @@ afterAll(() => {
 });
 
 function sh(cwd: string, cmd: string) {
-  const r = spawnSync("sh", ["-c", cmd], { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+  const r = spawnSync(POSIX_SH, ["-c", cmd], { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
   if (r.status !== 0) throw new Error(`${cmd} failed: ${r.stderr}`);
   return r.stdout.trim();
 }
@@ -73,8 +81,8 @@ function world(): World {
   const origin = path.join(dir, "origin.git");
   const dev = path.join(dir, "dev");
   const pi = path.join(dir, "matchtime-bot");
-  sh(dir, `git init --quiet --bare ${origin} && git --git-dir=${origin} symbolic-ref HEAD refs/heads/main`);
-  sh(dir, `git clone --quiet ${origin} ${dev}`);
+  sh(dir, `git init --quiet --bare ${shPath(origin)} && git --git-dir=${shPath(origin)} symbolic-ref HEAD refs/heads/main`);
+  sh(dir, `git clone --quiet ${shPath(origin)} ${shPath(dev)}`);
   mkdirSync(path.join(dev, "whatsapp-bot/src"), { recursive: true });
   mkdirSync(path.join(dev, "scripts"), { recursive: true });
   mkdirSync(path.join(dev, "src"), { recursive: true });
@@ -84,15 +92,18 @@ function world(): World {
   writeFileSync(path.join(dev, "src/page.ts"), "v1\n");
   writeFileSync(path.join(dev, ".env.example"), "KEY=\n");
   sh(dev, "git checkout --quiet -b main && git add -A && git commit --quiet -m init && git push --quiet origin main");
-  sh(dir, `git clone --quiet -b main ${origin} ${pi}`);
+  sh(dir, `git clone --quiet -b main ${shPath(origin)} ${shPath(pi)}`);
   const log = path.join(dir, "calls.log");
   writeFileSync(log, "");
   const npmOk = path.join(dir, "npm-ok");
-  writeFileSync(npmOk, `#!/bin/sh\necho "npm $(git rev-parse --short HEAD)" >> ${log}\n`);
+  writeFileSync(npmOk, `#!/bin/sh\necho "npm $(git rev-parse --short HEAD)" >> ${shPath(log)}\n`);
   const npmFail = path.join(dir, "npm-fail");
-  writeFileSync(npmFail, `#!/bin/sh\necho "npm-fail $(git rev-parse --short HEAD)" >> ${log}\nexit 1\n`);
+  writeFileSync(npmFail, `#!/bin/sh\necho "npm-fail $(git rev-parse --short HEAD)" >> ${shPath(log)}\nexit 1\n`);
   const npmFailLocking = path.join(dir, "npm-fail-locking");
-  writeFileSync(npmFailLocking, `#!/bin/sh\necho "npm-fail $(git rev-parse --short HEAD)" >> ${log}\n: > ${pi}/.git/index.lock\nexit 1\n`);
+  writeFileSync(
+    npmFailLocking,
+    `#!/bin/sh\necho "npm-fail $(git rev-parse --short HEAD)" >> ${shPath(log)}\n: > ${shPath(pi)}/.git/index.lock\nexit 1\n`,
+  );
   for (const f of [npmOk, npmFail, npmFailLocking]) chmodSync(f, 0o755);
   return { dir, origin, dev, pi, log, npmOk, npmFail, npmFailLocking };
 }
@@ -107,18 +118,18 @@ function push(w: World, file: string, content = `${Date.now()}-${Math.random()}\
 
 /** deploy-pi.sh stand-in: logs the commit it ran on; fails on the runs listed (1-based, across ticks). */
 function deployCmd(w: World, failOn: number[] = []): string {
-  const counter = path.join(w.dir, "deploy-count");
+  const counter = shPath(path.join(w.dir, "deploy-count"));
   const fails = failOn.map((n) => `[ "$n" = "${n}" ] && exit 1;`).join(" ");
-  return `n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; echo "deploy $n $(git rev-parse --short HEAD)" >> ${w.log}; ${fails} exit 0`;
+  return `n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; echo "deploy $n $(git rev-parse --short HEAD)" >> ${shPath(w.log)}; ${fails} exit 0`;
 }
 
 function baseEnv(w: World): Record<string, string> {
   return {
     ...GIT_ENV,
     MT_AUTODEPLOY_TEST: "1",
-    MT_AUTODEPLOY_ROOT: w.pi,
-    MT_AUTODEPLOY_LOCK: path.join(w.dir, "lock"),
-    MT_NPM: w.npmOk,
+    MT_AUTODEPLOY_ROOT: shPath(w.pi),
+    MT_AUTODEPLOY_LOCK: shPath(path.join(w.dir, "lock")),
+    MT_NPM: shPath(w.npmOk),
     MT_AUTODEPLOY_DEPLOY_CMD: deployCmd(w),
     MT_AUTODEPLOY_HEALTH_TIMEOUT: "0",
     MT_AUTODEPLOY_HEALTH_INTERVAL: "0",
@@ -126,7 +137,7 @@ function baseEnv(w: World): Record<string, string> {
 }
 
 function run(w: World, env: Record<string, string> = {}, args: string[] = []) {
-  const r = spawnSync(SCRIPT_SH, [SCRIPT, ...args], {
+  const r = spawnSync(SCRIPT_SH, [shPath(SCRIPT), ...args], {
     cwd: w.dir,
     encoding: "utf8",
     env: {
@@ -387,7 +398,7 @@ describe("npm install fails: reset to the deployed commit, never restart", () =>
     const before = head(w);
     push(w, "whatsapp-bot/package.json", '{"v":2}\n');
     for (let i = 1; i <= 3; i++) {
-      const r = run(w, { MT_NPM: w.npmFail });
+      const r = run(w, { MT_NPM: shPath(w.npmFail) });
       expect(r.status).not.toBe(0);
       expect(r.out).toContain(`Attempt ${i} of 3`);
       expect(r.out).toContain("the bot was NOT restarted");
@@ -395,7 +406,7 @@ describe("npm install fails: reset to the deployed commit, never restart", () =>
       expect(head(w)).toBe(before);
     }
     expect(deploys(w)).toEqual([]);
-    const r = run(w, { MT_NPM: w.npmFail });
+    const r = run(w, { MT_NPM: shPath(w.npmFail) });
     expect(r.status).toBe(0);
     expect(r.out).toContain("DECISION: skip-failed");
   });
@@ -404,7 +415,7 @@ describe("npm install fails: reset to the deployed commit, never restart", () =>
     const w = world();
     run(w);
     push(w, "whatsapp-bot/package.json", '{"v":2}\n');
-    const r = run(w, { MT_NPM: w.npmFailLocking });
+    const r = run(w, { MT_NPM: shPath(w.npmFailLocking) });
     expect(r.status).not.toBe(0);
     expect(r.out).toMatch(/git reset --hard \S+ FAILED/);
     expect(deploys(w)).toEqual([]);
@@ -539,7 +550,7 @@ describe("the real HTTP path (curl against a local server)", () => {
   /** Runs the script asynchronously so the in-process server can answer. */
   function runAsync(w: World, env: Record<string, string> = {}): Promise<{ status: number | null; out: string }> {
     return new Promise((resolve) => {
-      const child = spawn(SCRIPT_SH, [SCRIPT], { cwd: w.dir, env: { ...process.env, ...baseEnv(w), ...env } });
+      const child = spawn(SCRIPT_SH, [shPath(SCRIPT)], { cwd: w.dir, env: { ...process.env, ...baseEnv(w), ...env } });
       let out = "";
       child.stdout.on("data", (d) => (out += d));
       child.stderr.on("data", (d) => (out += d));
@@ -651,7 +662,7 @@ describe("the real HTTP path (curl against a local server)", () => {
 
 describe("guards", () => {
   it("refuses the test-only settings outside test mode", () => {
-    const r = spawnSync(SCRIPT_SH, [SCRIPT], {
+    const r = spawnSync(SCRIPT_SH, [shPath(SCRIPT)], {
       encoding: "utf8",
       env: { ...process.env, MT_AUTODEPLOY_TEST: "", MT_AUTODEPLOY_DEPLOY_CMD: "true" },
     });
@@ -667,7 +678,7 @@ describe("guards", () => {
   it.skipIf(!HAS_FLOCK)("skips the tick while another run holds the lock", () => {
     const w = world();
     const lock = path.join(w.dir, "lock");
-    const holder = spawnSync("sh", ["-c", `flock -n ${lock} ${SCRIPT_SH} ${SCRIPT}`], {
+    const holder = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} ${SCRIPT_SH} ${shPath(SCRIPT)}`], {
       encoding: "utf8",
       env: { ...process.env, ...baseEnv(w) },
     });
@@ -714,7 +725,7 @@ describe("guards", () => {
 
 describe("deploy-pi.sh shares the auto-deploy lock", () => {
   function deployPi(args: string[], env: Record<string, string> = {}) {
-    return spawnSync(SCRIPT_SH, [DEPLOY_PI, ...args], {
+    return spawnSync(SCRIPT_SH, [shPath(DEPLOY_PI), ...args], {
       encoding: "utf8",
       env: { ...process.env, MT_DEPLOY_DRY_RUN: "1", MT_DEPLOY_FAKE_COUNT: "1", ...env },
     });
@@ -738,12 +749,14 @@ describe("deploy-pi.sh shares the auto-deploy lock", () => {
     const dir = mkdtempSync(path.join(base, "flock-"));
     writeFileSync(path.join(dir, "flock"), `#!/bin/sh\nexit ${held ? 1 : 0}\n`);
     chmodSync(path.join(dir, "flock"), 0o755);
-    return `${dir}:${process.env.PATH}`;
+    // path.delimiter is ":" on Linux and macOS. On Windows the list is
+    // ";"-separated drive paths, which Git's sh converts on start-up.
+    return `${dir}${path.delimiter}${process.env.PATH}`;
   }
 
   it("refuses with exit 4 while the lock is held (stand-in flock), and creates no second restart", () => {
     const dir = mkdtempSync(path.join(base, "lock-"));
-    const r = deployPi([], { PATH: fakeFlockPath(true), MT_DEPLOY_LOCK_FILE: path.join(dir, "lock") });
+    const r = deployPi([], { [PATH_KEY]: fakeFlockPath(true), MT_DEPLOY_LOCK_FILE: shPath(path.join(dir, "lock")) });
     expect(r.status).toBe(4);
     expect(r.stderr).toContain("auto-deploy");
     expect(r.stdout).not.toContain("stopping");
@@ -751,13 +764,13 @@ describe("deploy-pi.sh shares the auto-deploy lock", () => {
 
   it("does not take the lock with --lock-held even when it looks held", () => {
     const dir = mkdtempSync(path.join(base, "lock-"));
-    const r = deployPi(["--lock-held"], { PATH: fakeFlockPath(true), MT_DEPLOY_LOCK_FILE: path.join(dir, "lock") });
+    const r = deployPi(["--lock-held"], { [PATH_KEY]: fakeFlockPath(true), MT_DEPLOY_LOCK_FILE: shPath(path.join(dir, "lock")) });
     expect(r.status).toBe(0);
   });
 
   it("the auto-deploy skips its tick while the lock is held (stand-in flock)", () => {
     const w = world();
-    const r = run(w, { PATH: fakeFlockPath(true) });
+    const r = run(w, { [PATH_KEY]: fakeFlockPath(true) });
     expect(r.status).toBe(0);
     expect(r.out).toContain("another run holds");
     expect(existsSync(state(w, "deployed"))).toBe(false);
@@ -766,9 +779,9 @@ describe("deploy-pi.sh shares the auto-deploy lock", () => {
   it.skipIf(!HAS_FLOCK)("refuses to run while the auto-deploy holds the lock", () => {
     const dir = mkdtempSync(path.join(base, "lock-"));
     const lock = path.join(dir, "lock");
-    const r = spawnSync("sh", ["-c", `flock -n ${lock} ${SCRIPT_SH} ${DEPLOY_PI}`], {
+    const r = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} ${SCRIPT_SH} ${shPath(DEPLOY_PI)}`], {
       encoding: "utf8",
-      env: { ...process.env, MT_DEPLOY_DRY_RUN: "1", MT_DEPLOY_FAKE_COUNT: "1", MT_DEPLOY_LOCK_FILE: lock },
+      env: { ...process.env, MT_DEPLOY_DRY_RUN: "1", MT_DEPLOY_FAKE_COUNT: "1", MT_DEPLOY_LOCK_FILE: shPath(lock) },
     });
     expect(r.status).toBe(4);
     expect(r.stdout + r.stderr).toContain("auto-deploy");
