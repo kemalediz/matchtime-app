@@ -1047,3 +1047,21 @@ RUNNING COUNT (today): posts 13, LIVE 11, PENDING 2 (Warlingham, Mitcham Morden 
 - Nextdoor: no comments or replies; insights ready for the 2 Dec posts (not opened).
 RUNNING COUNT (today): posts 2, LIVE 2. $0.
 Next: Sun 6 Dec Nextdoor Event plus one post; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views.
+
+## Sat 5 Dec daily expansion (~11:20 to 12:25, CS2)
+Sutton Tue 8 Dec 21:30, 5 places, no fee. Same text (first game free, SM3 9BY, g=727b3d0d), card checked in each composer.
+Searched: Banstead (all already handled), Balham, Earlsfield, Wandsworth community, South Croydon, Surrey business advertising. About and rules read before each join.
+JOINED or REQUESTED (8):
+- Balham Networking (518202598907171, public 3.6K, local events and business, one post per business per week): JOINED. POSTED fb2 ("near Sutton, South London") ~11:30, LIVE.
+- Earlsfield Shop Local (863411625021365, public 2.5K): JOINED, but its welcome says posts are for those based in or serving Earlsfield, so NOT posted (DO NOT POST).
+- I love wandsworth (2144792362289738, public 4.6K, local people and businesses, no rules): JOINED. POSTED fb2 ~11:45, LIVE.
+- Its All About Croydon! (802112159444537, private 2.1K, one ad per company per 24h): membership PENDING.
+- Croydon Business (croydonbusiness, public 8.3K, no rules): JOINED. POSTED fb2 ~11:55, LIVE.
+- Advertise Your Business Surrey (1739582456272650, public 3.7K, free Surrey business adverts): JOINED. POSTED fb1 ("Sutton, Surrey") ~12:05, LIVE.
+- Business Advertising in Surrey (UK) (1533040250264986, public 8.8K, Surrey businesses only, one promo a day): joined; participant questions answered honestly ("MatchTime, based in Sutton." / "I organise a weekly local amateur game and run a free local player list. I'll post game dates when places are open."), rules agreed. Participation PENDING; post once approved.
+- Surrey Small Businesses UK (1771091313111799, public 12.6K, free Surrey business adverts): JOINED. POSTED fb1 ~12:15, REMOVED at once (my_removed_content, no reason given, no notification). Not reposted.
+SKIPPED: Balham 441104002630504 (no promotions), Earlsfield Local Community (business posts Fridays with a local postcode; we are not local), Earlsfield Together+ (volunteer support group), Wandsworth Notice Board (keep it local), We love Wandsworth (residents only), We love Surrey (skipped before, no business adverts).
+Newly approved since yesterday: Morden News and Views (post Fri 11 Dec, Fridays only), Tooting Community Group (post Mon 7 Dec, Mondays only).
+Other platforms: Nextdoor Sun 6 Dec (Event plus one post). No new free noticeboards.
+RUNNING COUNT (today): joined or requested 8 (1 membership pending, 1 participation pending, 1 member we will not post in). Posts today 6: LIVE 6 (Old Malden, Wallington Surrey UK, Balham Networking, I love wandsworth, Croydon Business, Advertise Your Business Surrey), REMOVED 1 (Surrey Small Businesses UK). $0.
+Next: Sun 6 Dec Nextdoor; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views; Its All About Croydon and Business Advertising in Surrey once approved.
