@@ -678,7 +678,7 @@ describe("guards", () => {
   it.skipIf(!HAS_FLOCK)("skips the tick while another run holds the lock", () => {
     const w = world();
     const lock = path.join(w.dir, "lock");
-    const holder = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} ${SCRIPT_SH} ${shPath(SCRIPT)}`], {
+    const holder = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} "${shPath(SCRIPT_SH)}" ${shPath(SCRIPT)}`], {
       encoding: "utf8",
       env: { ...process.env, ...baseEnv(w) },
     });
@@ -779,7 +779,7 @@ describe("deploy-pi.sh shares the auto-deploy lock", () => {
   it.skipIf(!HAS_FLOCK)("refuses to run while the auto-deploy holds the lock", () => {
     const dir = mkdtempSync(path.join(base, "lock-"));
     const lock = path.join(dir, "lock");
-    const r = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} ${SCRIPT_SH} ${shPath(DEPLOY_PI)}`], {
+    const r = spawnSync(POSIX_SH, ["-c", `flock -n ${shPath(lock)} "${shPath(SCRIPT_SH)}" ${shPath(DEPLOY_PI)}`], {
       encoding: "utf8",
       env: { ...process.env, MT_DEPLOY_DRY_RUN: "1", MT_DEPLOY_FAKE_COUNT: "1", MT_DEPLOY_LOCK_FILE: shPath(lock) },
     });

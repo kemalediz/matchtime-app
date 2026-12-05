@@ -21,12 +21,15 @@
  * BYTE-IDENTICAL command line. Killing by pattern took it down. The
  * discriminator is now the working directory.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { IS_WINDOWS, POSIX_SH, shPath } from "./support/posix-shell";
+
+// Git Bash starts processes slowly on Windows; Linux keeps the default.
+if (IS_WINDOWS) vi.setConfig({ testTimeout: 60_000 });
 
 const SCRIPT = path.resolve(__dirname, "../../../scripts/deploy-pi.sh");
 
