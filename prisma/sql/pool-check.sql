@@ -224,6 +224,12 @@ ALTER TABLE "PoolVisitDaily" ADD CONSTRAINT "PoolVisitDaily_inApp_check"
 ALTER TABLE "PoolVisitDaily" DROP CONSTRAINT IF EXISTS "PoolVisitDaily_count_check";
 ALTER TABLE "PoolVisitDaily" ADD CONSTRAINT "PoolVisitDaily_count_check"
   CHECK ("count" >= 0);
+-- Its step (2026-12-05, loads beside opens): src/lib/pool/visit-log-rules.ts
+-- POOL_VISIT_DAILY_STEPS; applied to production by
+-- prisma/migrations/20261205120000_pool_visit_daily_step
+ALTER TABLE "PoolVisitDaily" DROP CONSTRAINT IF EXISTS "PoolVisitDaily_step_check";
+ALTER TABLE "PoolVisitDaily" ADD CONSTRAINT "PoolVisitDaily_step_check"
+  CHECK ("step" IN ('opened', 'loaded'));
 
 -- GuestPlace
 ALTER TABLE "GuestPlace" DROP CONSTRAINT IF EXISTS "GuestPlace_source_check";

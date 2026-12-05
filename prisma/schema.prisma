@@ -3922,7 +3922,7 @@ model PoolCampaignVisit {
   @@id([code, day, step])
 }
 
-/// The /play visit breakdown, DAILY TOTALS OF OPENS ONLY (2026-11-16, Kemal;
+/// The /play visit breakdown, DAILY TOTALS OF OPENS (and loads since 2026-12-05) ONLY (2026-11-16, Kemal;
 /// src/lib/pool/visit-log-rules.ts). Each open adds one to the total for its
 /// bucket and London day, split by in-app browser and scanner flag, so link
 /// scanners can be told from people after the server log has gone. Nothing
@@ -3938,11 +3938,17 @@ model PoolCampaignVisit {
 /// 20261116120200_pool_visit_daily_backfill (the per-visit opens added up).
 /// RETENTION exactly 90 London days, today included: older days deleted by the daily 06:00 cron
 /// (`purgeOldPoolVisitDaily`, POOL_VISIT_RETENTION_DAYS).
+/// LOADS (2026-12-05, migration 20261205120000_pool_visit_daily_step): the
+/// page also says it loaded, before anyone touches it, and each load adds
+/// one to its own total, step "loaded". Never a counter. Every row before
+/// it is an open (the default), so a sum of opens filters step = 'opened'.
 model PoolVisitDaily {
   /// The bucket the counters use: a campaign code, "_direct" or "_referral".
   code    String
   /// The London day, as "PoolCampaignVisit".
   day     DateTime @db.Date
+  /// "opened" or "loaded" (POOL_VISIT_DAILY_STEPS).
+  step    String   @default("opened")
   /// An app's in-app browser: facebook, instagram, nextdoor, whatsapp,
   /// other or none.
   inApp   String
@@ -3950,7 +3956,7 @@ model PoolVisitDaily {
   scanner Boolean
   count   Int      @default(0)
 
-  @@id([code, day, inApp, scanner])
+  @@id([code, day, step, inApp, scanner])
   @@index([day])
 }
 

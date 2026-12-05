@@ -51,13 +51,13 @@ function upsertValues(): unknown[] {
   return calls[0].values;
 }
 
-const DAILY_COLUMNS = ["code", "day", "inApp", "scanner"];
+const DAILY_COLUMNS = ["code", "day", "step", "inApp", "scanner"];
 
 /** The bound values of the one daily total upsert, by column. */
 function dailyRow(): Record<string, unknown> {
   const calls = dailyCalls();
   expect(calls).toHaveLength(1);
-  const cols = `"code", "day", "inApp", "scanner"`;
+  const cols = `"code", "day", "step", "inApp", "scanner"`;
   expect(calls[0].sql).toContain(`INSERT INTO "PoolVisitDaily" (${cols}, "count")`);
   expect(calls[0].sql).toContain(`ON CONFLICT (${cols}) DO UPDATE SET "count" = "PoolVisitDaily"."count" + 1`);
   expect(calls[0].values).toHaveLength(DAILY_COLUMNS.length);
@@ -115,7 +115,7 @@ describe("recordPoolVisit: the page's steps, opened and started", () => {
     expect(counterCalls()).toHaveLength(0);
     const rows = dailyCalls().map((c) => Object.fromEntries(DAILY_COLUMNS.map((k, i) => [k, c.values[i]])));
     expect(rows).toHaveLength(4);
-    for (const row of rows) expect(row).toMatchObject({ code: "fb-sutton", scanner: true });
+    for (const row of rows) expect(row).toMatchObject({ code: "fb-sutton", step: "opened", scanner: true });
   });
 
   it("stores nothing about the person: only the bucket, the day and the step are bound", async () => {
@@ -143,14 +143,14 @@ describe("recordPoolVisit: the daily totals by category (2026-11-16)", () => {
       now: new Date("2026-11-03T23:34:56.789Z"),
       step: "opened",
     });
-    expect(dailyRow()).toEqual({ code: "fb-sutton", day: "2026-11-03", inApp: "none", scanner: false });
+    expect(dailyRow()).toEqual({ code: "fb-sutton", day: "2026-11-03", step: "opened", inApp: "none", scanner: false });
   });
 
   it("a friend's link: under _referral, and never the friend's code, the user agent or the time of day", async () => {
     await recordPoolVisit({ source: { campaignCode: null, referralCode: "AB12cd" }, userAgent: PERSON, now: new Date("2026-11-03T12:34:56Z"), step: "opened" });
     expect(dailyRow()).toMatchObject({ code: POOL_VISIT_REFERRAL });
     const stored = JSON.stringify(dailyCalls()[0].values);
-    for (const secret of ["AB12cd", "iPhone", "Mozilla", "Safari", "safari", "mobile", "12:34", "T12", "key", "opened"]) expect(stored).not.toContain(secret);
+    for (const secret of ["AB12cd", "iPhone", "Mozilla", "Safari", "safari", "mobile", "12:34", "T12", "key"]) expect(stored).not.toContain(secret);
   });
 
   it("a failed total never costs the count", async () => {
@@ -174,6 +174,60 @@ describe("recordPoolVisit: the daily totals by category (2026-11-16)", () => {
     });
     expect(await recordPoolVisit({ source: { campaignCode: null, referralCode: null }, userAgent: PERSON, now: NOW, step: "opened" })).toBeNull();
     expect(dailyRow()).toMatchObject({ code: POOL_VISIT_DIRECT, scanner: false });
+    warn.mockRestore();
+  });
+});
+
+// 2026-12-05: since 21 November live Facebook posts (fb1, fb2, sng) had 0
+// opens; an open needs a tap, touch, key or scroll, so a page loaded and
+// left was recorded nowhere. "loaded" goes into the daily breakdown ONLY:
+// never a counter, so opened, started, sent and confirmed keep their meaning.
+describe("recordPoolVisit: loaded, the daily breakdown only (2026-12-05)", () => {
+  const loaded = (source: { campaignCode: string | null; referralCode: string | null }, userAgent: string | null = PERSON, now = NOW) =>
+    recordPoolVisit({ source, userAgent, now, step: "loaded" });
+
+  it("a person on a live campaign's link: one more load in that code's daily total, and no counter touched", async () => {
+    expect(await loaded({ campaignCode: "fb1", referralCode: null })).toBeNull();
+    expect(dbMock.db.poolCampaign.findFirst).toHaveBeenCalledWith({ where: { code: "fb1", active: true }, select: { code: true } });
+    expect(counterCalls()).toHaveLength(0);
+    expect(dailyRow()).toEqual({ code: "fb1", day: "2026-11-03", step: "loaded", inApp: "none", scanner: false });
+  });
+
+  it("an unknown or switched-off code, or none: under direct, exactly as a sign-up from it counts as the web", async () => {
+    dbMock.db.poolCampaign.findFirst.mockResolvedValue(null);
+    await loaded({ campaignCode: "old-post", referralCode: null });
+    expect(dailyRow()).toMatchObject({ code: POOL_VISIT_DIRECT, step: "loaded" });
+    vi.clearAllMocks();
+    dbMock.db.$executeRaw.mockResolvedValue(1);
+    await loaded({ campaignCode: null, referralCode: null });
+    expect(dailyRow()).toMatchObject({ code: POOL_VISIT_DIRECT, step: "loaded" });
+    expect(counterCalls()).toHaveLength(0);
+  });
+
+  it("a friend's link: under _referral, never the friend's code", async () => {
+    await loaded({ campaignCode: null, referralCode: "AB12cd" });
+    expect(dailyRow()).toMatchObject({ code: POOL_VISIT_REFERRAL, step: "loaded" });
+    expect(JSON.stringify(dailyCalls()[0].values)).not.toContain("AB12cd");
+  });
+
+  it("a scanner's load is added with the scanner flag, an in-app browser's with its app; still no counter", async () => {
+    const FB_APP = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/476.0.0.40.110;]";
+    await loaded({ campaignCode: "fb1", referralCode: null }, "facebookexternalhit/1.1");
+    await loaded({ campaignCode: "fb1", referralCode: null }, FB_APP);
+    const rows = dailyCalls().map((c) => Object.fromEntries(DAILY_COLUMNS.map((k, i) => [k, c.values[i]])));
+    expect(rows).toEqual([
+      { code: "fb1", day: "2026-11-03", step: "loaded", inApp: "none", scanner: true },
+      { code: "fb1", day: "2026-11-03", step: "loaded", inApp: "facebook", scanner: false },
+    ]);
+    expect(counterCalls()).toHaveLength(0);
+  });
+
+  it("a failed total is logged and swallowed, naming the step", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    dbMock.db.$executeRaw.mockRejectedValue(new Error('column "step" does not exist'));
+    await expect(loaded({ campaignCode: "fb1", referralCode: null })).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("[pool-funnel] loaded not added to the daily breakdown");
     warn.mockRestore();
   });
 });

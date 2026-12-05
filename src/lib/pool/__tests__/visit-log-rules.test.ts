@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   POOL_IN_APPS,
   POOL_OPEN_TRIGGERS,
+  POOL_VISIT_DAILY_STEPS,
   POOL_VISIT_RETENTION_DAYS,
   poolBeaconRejectedLogLine,
   poolVisitDailyKey,
@@ -140,32 +141,55 @@ describe("readPoolPageBeacon: only a well-formed beacon counts (2026-11-16)", ()
     }
   });
 
+  // 2026-12-05: since 21 November live Facebook posts (fb1, fb2, sng) had 0
+  // opens, and an open needs a tap, touch, key or scroll, so a page loaded
+  // and left untouched was recorded nowhere. "loaded" says it arrived.
+  it("loaded is the page's own, sent on load with no trigger: it is well formed whatever trigger it carries, and keeps none", () => {
+    for (const trigger of [undefined, null, "touch", "visible-time", "<script>"]) {
+      expect(readPoolPageBeacon({ src: "fb1", step: "loaded", trigger })).toEqual({ ok: true, beacon: { step: "loaded", trigger: null } });
+    }
+  });
+
+  it("only the exact step loaded: another spelling is nobody's", () => {
+    for (const step of ["Loaded", "LOADED", "load", " loaded"]) {
+      expect(readPoolPageBeacon({ step })).toEqual({ ok: false, step: "other", reason: "unknown-step" });
+    }
+  });
 });
 
 describe("poolVisitDailyKey: the daily total an open adds one to, and nothing finer (round 2 of #607)", () => {
   const NOW = new Date("2026-11-13T12:34:56.789Z");
 
-  it("holds exactly the bucket, the London day, the in-app browser and the scanner flag: not what opened the page", () => {
-    const key = poolVisitDailyKey({ code: "_referral", now: NOW, userAgent: FB_IPHONE });
-    expect(key).toEqual({ code: "_referral", day: "2026-11-13", inApp: "facebook", scanner: false });
+  it("holds exactly the bucket, the London day, the step, the in-app browser and the scanner flag: not what opened the page", () => {
+    const key = poolVisitDailyKey({ code: "_referral", now: NOW, userAgent: FB_IPHONE, step: "opened" });
+    expect(key).toEqual({ code: "_referral", day: "2026-11-13", step: "opened", inApp: "facebook", scanner: false });
     const stored = JSON.stringify(key);
-    for (const secret of ["iPhone", "FBAN", "safari", "mobile", "12:34", "12:00", "touch", "wheel", "key", "opened"]) expect(stored).not.toContain(secret);
+    for (const secret of ["iPhone", "FBAN", "safari", "mobile", "12:34", "12:00", "touch", "wheel", "key"]) expect(stored).not.toContain(secret);
+  });
+
+  // 2026-12-05: a load and an open of the same bucket, day and category are
+  // two different totals, so an open's total still means opens only.
+  it("a load is its own total, beside the open's, with the same categories", () => {
+    const opened = poolVisitDailyKey({ code: "fb1", now: NOW, userAgent: FB_IPHONE, step: "opened" });
+    const loaded = poolVisitDailyKey({ code: "fb1", now: NOW, userAgent: FB_IPHONE, step: "loaded" });
+    expect(loaded).toEqual({ ...opened, step: "loaded" });
+    expect([...POOL_VISIT_DAILY_STEPS]).toEqual(["opened", "loaded"]);
   });
 
   // "wheel" and "key" come first only from a computer, and a phone's tap
   // starts with pointerdown: the interaction type would tell a computer
   // from a phone on a day with one sign-up. So it is never part of the key.
   it("people on different phones, browsers and computers, whatever they did first, add to the same total", () => {
-    const keys = [SAFARI_IPHONE, CHROME_ANDROID, SAFARI_MAC, EDGE_WINDOWS].map((userAgent) => poolVisitDailyKey({ code: "fb", now: NOW, userAgent }));
+    const keys = [SAFARI_IPHONE, CHROME_ANDROID, SAFARI_MAC, EDGE_WINDOWS].map((userAgent) => poolVisitDailyKey({ code: "fb", now: NOW, userAgent, step: "opened" }));
     for (const k of keys) expect(k).toEqual(keys[0]);
   });
 
   it("the day is London's: 00:30 in summer time is the next day", () => {
-    expect(poolVisitDailyKey({ code: "_direct", now: new Date("2026-07-01T23:30:00Z"), userAgent: SAFARI_IPHONE }).day).toBe("2026-07-02");
+    expect(poolVisitDailyKey({ code: "_direct", now: new Date("2026-07-01T23:30:00Z"), userAgent: SAFARI_IPHONE, step: "loaded" }).day).toBe("2026-07-02");
   });
 
   it("no user agent: a scanner", () => {
-    expect(poolVisitDailyKey({ code: "_direct", now: NOW, userAgent: null })).toMatchObject({ scanner: true, inApp: "none" });
+    expect(poolVisitDailyKey({ code: "_direct", now: NOW, userAgent: null, step: "loaded" })).toMatchObject({ scanner: true, inApp: "none" });
   });
 });
 

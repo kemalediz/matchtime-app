@@ -19,6 +19,13 @@
  * device or what opened the page. Started, sent and confirmed have no breakdown: the counters
  * already count them, and a start is the step just before a sign-up.
  *
+ * LOADS (2026-12-05). The page also says it loaded, before anyone touches
+ * it, so a source whose visitors arrive and leave can be told from one
+ * nobody reaches (from 21 November the live Facebook posts fb1, fb2 and
+ * sng recorded 0 opens). A load adds one to the daily breakdown ONLY, as
+ * its own step: it is never a counter, so "PoolCampaignVisit", the codes
+ * page and every alert still mean what they meant.
+ *
  * STAFF TESTS (2026-11-16; rounds 3 and 4 of #607). A sign-up ticked as a
  * test from a verified MatchTime staff session (`PoolProfile.staffTest`,
  * set by `createPoolSignup`, never from the staff cookie) is counted as
@@ -31,7 +38,7 @@
  *
  * PRIVACY. Stored in the counters: the bucket (a campaign code, "_direct"
  * or "_referral"), the London day, the step and a count. In the breakdown:
- * the same for opens, plus the in-app browser and the scanner flag. No id, no address, no cookie, no friend's code, no
+ * the same for opens and loads, plus the in-app browser and the scanner flag. No id, no address, no cookie, no friend's code, no
  * browser or device, no time of day, and never the user agent itself: it
  * is read to skip link preview fetchers and to make that label, and never
  * stored or logged. No line is logged per visit (round 3 of #607).
@@ -41,6 +48,7 @@ import {
   poolVisitDailyKey,
   poolVisitPurgeBeforeDay,
   POOL_VISIT_RETENTION_DAYS,
+  type PoolBeaconStep,
   type PoolVisitDailyKey,
 } from "./visit-log-rules";
 import {
@@ -49,7 +57,6 @@ import {
   poolVisitBucket,
   poolVisitDay,
   type PoolFunnelStep,
-  type PoolPageStep,
 } from "./visit-rules";
 
 /** One more for (bucket, day, step). One statement: two at once both count. */
@@ -74,39 +81,40 @@ async function pageStepBucket(source: { campaignCode: string | null; referralCod
 }
 
 /**
- * One more for the open's daily total (2026-11-16, `visit-log-rules.ts`):
- * only the columns `poolVisitDailyKey` builds, never the user agent, a
- * browser or device, what opened the page, the friend's code or the time
- * of day. One statement,
+ * One more for the open's or load's daily total (2026-11-16, loads
+ * 2026-12-05, `visit-log-rules.ts`): only the columns `poolVisitDailyKey`
+ * builds, never the user agent, a browser or device, what opened the page,
+ * the friend's code or the time of day. One statement,
  * so two at once both count. Best-effort on its own: a failure (the table not yet migrated, a
  * blip) is logged and costs nothing else, the count least of all.
  */
 async function addToDailyTotal(k: PoolVisitDailyKey): Promise<void> {
   try {
-    await db.$executeRaw`INSERT INTO "PoolVisitDaily" ("code", "day", "inApp", "scanner", "count")
-      VALUES (${k.code}, ${k.day}::date, ${k.inApp}, ${k.scanner}, 1)
-      ON CONFLICT ("code", "day", "inApp", "scanner") DO UPDATE SET "count" = "PoolVisitDaily"."count" + 1`;
+    await db.$executeRaw`INSERT INTO "PoolVisitDaily" ("code", "day", "step", "inApp", "scanner", "count")
+      VALUES (${k.code}, ${k.day}::date, ${k.step}, ${k.inApp}, ${k.scanner}, 1)
+      ON CONFLICT ("code", "day", "step", "inApp", "scanner") DO UPDATE SET "count" = "PoolVisitDaily"."count" + 1`;
   } catch (err) {
-    console.warn("[pool-funnel] opened not added to the daily breakdown:", err instanceof Error ? err.message : err);
+    console.warn(`[pool-funnel] ${k.step} not added to the daily breakdown:`, err instanceof Error ? err.message : err);
   }
 }
 
 /**
- * A page step (opened, started). The bucket counted, or null when nothing
- * was (a fetcher, or a failure).
+ * A page step (loaded, opened, started). The bucket counted, or null when
+ * nothing was (a load, a fetcher, or a failure).
  *
- * A link preview fetcher is never counted, but its open is added to the
- * daily breakdown with the scanner flag (2026-11-13), so a burst of
- * scanners on a new post can be told from people. A start is added to no
- * breakdown. A failed count still adds the total, and a failed total never
- * fails the count. Nothing per visit is logged (round 3 of #607); a
- * failure is a warning with its error only.
+ * A load (2026-12-05) adds one to the daily breakdown and nothing else:
+ * never a counter. A link preview fetcher is never counted, but its open
+ * or load is added to the daily breakdown with the scanner flag
+ * (2026-11-13), so a burst of scanners on a new post can be told from
+ * people. A start is added to no breakdown. A failed count still adds the
+ * total, and a failed total never fails the count. Nothing per visit is
+ * logged (round 3 of #607); a failure is a warning with its error only.
  */
 export async function recordPoolVisit(a: {
   source: { campaignCode: string | null; referralCode: string | null };
   userAgent: string | null;
   now: Date;
-  step: PoolPageStep;
+  step: PoolBeaconStep;
 }): Promise<string | null> {
   const step = a.step;
   const fetcher = isLinkPreviewFetcher(a.userAgent);
@@ -115,6 +123,10 @@ export async function recordPoolVisit(a: {
     code = await pageStepBucket(a.source);
   } catch (err) {
     warn(step, err);
+    return null;
+  }
+  if (step === "loaded") {
+    await addToDailyTotal(poolVisitDailyKey({ code, now: a.now, userAgent: a.userAgent, step }));
     return null;
   }
   let counted = false;
@@ -126,7 +138,7 @@ export async function recordPoolVisit(a: {
       warn(step, err);
     }
   }
-  if (step === "opened") await addToDailyTotal(poolVisitDailyKey({ code, now: a.now, userAgent: a.userAgent }));
+  if (step === "opened") await addToDailyTotal(poolVisitDailyKey({ code, now: a.now, userAgent: a.userAgent, step }));
   return counted ? code : null;
 }
 

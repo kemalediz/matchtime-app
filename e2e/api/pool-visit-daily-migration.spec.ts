@@ -14,10 +14,17 @@
  *     nothing, and does nothing on a second run; its after-check (b) agrees
  *     on the deploy day;
  *   - 20261116120300 (the drop) refuses to run before the backfill, and
- *     afterwards drops only the renamed old table.
+ *     afterwards drops only the renamed old table;
+ *   - 20261205120000 (the step, loads beside opens) on the table as it was:
+ *     every existing total becomes an open, a load of the same key sits
+ *     beside it, the CHECK refuses any other step, it re-runs cleanly, and
+ *     its header's rollback puts the table back as it was.
  *
  * The e2e database is built by `prisma db push`, which no longer has
  * "PoolVisitEvent": it is made here by its own migration of 2026-11-13.
+ * "PoolVisitDaily" is rebuilt here as the 2026-11-16 files left it (no
+ * step), since those files were written for that shape, and put back in
+ * today's shape by the step migration at the end.
  * No model, no WhatsApp: SQL only. $0.
  */
 import { readFileSync } from "node:fs";
@@ -34,13 +41,22 @@ const DAILY = sql("20261116120000_pool_visit_daily");
 const STAFF = sql("20261116120100_pool_profile_staff_test");
 const BACKFILL = sql("20261116120200_pool_visit_daily_backfill");
 const DROP = sql("20261116120300_drop_pool_visit_events");
+const STEP = sql("20261205120000_pool_visit_daily_step");
 
 const tableOf = async (db: TestDb, name: string) => (await db.one<{ t: string | null }>(`SELECT to_regclass($1)::text AS t`, [`"${name}"`]))?.t ?? null;
 
+/** No old table, and an empty "PoolVisitDaily" as the 2026-11-16 files left it: no step. */
 async function clean(db: TestDb) {
   await db.run(`DROP TABLE IF EXISTS "PoolVisitEvent"`);
   await db.run(`DROP TABLE IF EXISTS "PoolVisitEventBackfilled"`);
-  await db.run(`DELETE FROM "PoolVisitDaily"`);
+  await db.run(`DROP TABLE IF EXISTS "PoolVisitDaily"`);
+  await db.run(DAILY);
+}
+
+/** Back to today's shape (what `prisma db push` builds), empty. */
+async function restore(db: TestDb) {
+  await clean(db);
+  await db.run(STEP);
 }
 
 let seq = 0;
@@ -84,7 +100,7 @@ function afterCheck(deployDay: string): string {
     .replaceAll("<deploy day>", deployDay);
 }
 
-test.afterAll(async ({ db }) => clean(db));
+test.afterAll(async ({ db }) => restore(db));
 
 test("the table and the staff test column: both re-run cleanly, and the CHECKs refuse a bad total", async ({ db }) => {
   await clean(db);
@@ -198,4 +214,70 @@ test("the backfill on a database that never had the old table does nothing", asy
   await clean(db);
   await db.run(BACKFILL);
   expect(await totals(db)).toEqual([]);
+});
+
+// 2026-12-05: from 21 November the live Facebook posts (fb1, fb2, sng) had
+// 0 opens, and a page left untouched sent nothing. The page now also says
+// it loaded; the load is its own total in this table, never a counter.
+test("the step migration: every existing total becomes an open, a load sits beside it, other steps are refused, it re-runs, and its rollback puts the table back", async ({ db }) => {
+  await clean(db);
+  await db.run(`INSERT INTO "PoolVisitDaily" (code, day, "inApp", scanner, count) VALUES ('fb1', '2026-12-04', 'facebook', false, 3), ('_direct', '2026-12-04', 'none', true, 1)`);
+  await db.run(STEP);
+  await db.run(STEP);
+
+  expect(await db.one(`SELECT column_default, is_nullable FROM information_schema.columns WHERE table_name = 'PoolVisitDaily' AND column_name = 'step'`)).toEqual({
+    column_default: "'opened'::text",
+    is_nullable: "NO",
+  });
+  const constraints = await db.all<{ conname: string; def: string }>(
+    `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = '"PoolVisitDaily"'::regclass AND conname IN ('PoolVisitDaily_pkey', 'PoolVisitDaily_step_check') ORDER BY conname`,
+  );
+  expect(constraints).toEqual([
+    { conname: "PoolVisitDaily_pkey", def: `PRIMARY KEY (code, day, step, "inApp", scanner)` },
+    { conname: "PoolVisitDaily_step_check", def: `CHECK ((step = ANY (ARRAY['opened'::text, 'loaded'::text])))` },
+  ]);
+  const rows = () =>
+    db.all<{ code: string; step: string; inApp: string; scanner: boolean; count: number }>(
+      `SELECT code, step, "inApp", scanner, count FROM "PoolVisitDaily" ORDER BY code, step, "inApp", scanner`,
+    );
+  // The existing totals are opens, unchanged.
+  expect(await rows()).toEqual([
+    { code: "_direct", step: "opened", inApp: "none", scanner: true, count: 1 },
+    { code: "fb1", step: "opened", inApp: "facebook", scanner: false, count: 3 },
+  ]);
+
+  // The new code's statement: a load of the same key is its own total, and adds up.
+  const add = (step: string) =>
+    db.run(
+      `INSERT INTO "PoolVisitDaily" ("code", "day", "step", "inApp", "scanner", "count") VALUES ('fb1', '2026-12-04'::date, $1, 'facebook', false, 1)
+       ON CONFLICT ("code", "day", "step", "inApp", "scanner") DO UPDATE SET "count" = "PoolVisitDaily"."count" + 1`,
+      [step],
+    );
+  await add("loaded");
+  await add("loaded");
+  await add("opened");
+  expect(await rows()).toEqual([
+    { code: "_direct", step: "opened", inApp: "none", scanner: true, count: 1 },
+    { code: "fb1", step: "loaded", inApp: "facebook", scanner: false, count: 2 },
+    { code: "fb1", step: "opened", inApp: "facebook", scanner: false, count: 4 },
+  ]);
+  await expect(add("started")).rejects.toThrow(/PoolVisitDaily_step_check/);
+  await expect(db.run(`INSERT INTO "PoolVisitDaily" (code, day, step, "inApp", scanner, count) VALUES ('fb1', '2026-12-04', 'loaded', 'facebook', false, 1)`)).rejects.toThrow(/PoolVisitDaily_pkey/);
+
+  // The header's rollback: the loads go, the table is as the 2026-11-16 files left it.
+  const header = STEP.slice(STEP.indexOf("-- Rolling back"));
+  const rollback = header
+    .slice(header.indexOf("--   BEGIN;"), header.indexOf("--   COMMIT;") + "--   COMMIT;".length)
+    .split("\n")
+    .map((l) => l.replace(/^--\s?/, ""))
+    .join("\n");
+  await db.run(rollback);
+  expect(await db.one(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'PoolVisitDaily' AND column_name = 'step'`)).toEqual({ n: 0 });
+  expect(await totals(db)).toEqual([
+    { code: "_direct", day: "2026-12-04", inApp: "none", scanner: true, count: 1 },
+    { code: "fb1", day: "2026-12-04", inApp: "facebook", scanner: false, count: 4 },
+  ]);
+  // And forward again.
+  await db.run(STEP);
+  expect((await rows()).map((r) => r.step)).toEqual(["opened", "opened"]);
 });
