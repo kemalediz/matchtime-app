@@ -13,7 +13,16 @@
  * re-issues the cookie it is sent. One answering after the sign-in's own
  * answer put the old user's cookie back, so the link's page opened as the
  * old user (traced on the production server, 4 Dec 2026, 3 runs of 5 of
- * e2e/web/auth-switch-user.spec.ts). The /r page uses no session itself.
+ * e2e/web/auth-switch-user.spec.ts).
+ *
+ * "Asks nothing" holds for a production build. Under `next dev`, React
+ * Strict Mode mounts the provider twice; its cleanup forgets the starting
+ * session, so the second mount fetches once as before.
+ *
+ * Every exit of the /r page that does not sign in must therefore restore
+ * the real session itself: an expired link leaves with a full page load,
+ * and the error card asks the provider to load the session (see
+ * src/app/r/[token]/page.tsx and src/lib/magic-link-landing.ts).
  */
 export function sessionProviderStart(pathname: string | null): null | undefined {
   return pathname?.startsWith("/r/") ? null : undefined;

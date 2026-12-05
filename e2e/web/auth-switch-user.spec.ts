@@ -59,3 +59,25 @@ for (let round = 1; round <= 3; round++) {
     });
   }
 }
+
+// The /r page starts the client session as "none" (session-provider-start.ts),
+// so its exits that never sign in must give the real session back.
+test("signed in, a link that is not valid shows the error card and the page loads the real session again", async ({ page }) => {
+  await signInAs(page, U.admin, "/");
+  const reloaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/session", { timeout: 15_000 });
+  await page.goto("/r/this-is-not-a-real-token");
+  await expect(page.getByTestId("link-invalid")).toBeVisible({ timeout: 15_000 });
+  const body = (await (await reloaded).json()) as { user?: { id?: string } } | null;
+  expect(body?.user?.id).toBe(U.admin);
+  expect(await sessionUser(page)).toBe(U.admin);
+});
+
+test("signed in, an expired link goes to sign in with a full page load, and the session is untouched", async ({ page }) => {
+  await signInAs(page, U.admin, "/");
+  await page.goto(`/r/${mintToken(U.player, { nextPath: "/profile", ttlSeconds: -60 })}`);
+  await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 });
+  await expect(page.getByTestId("login-link-expired")).toBeVisible();
+  // The document itself is /login: a full load, not a client-side replace.
+  expect(new URL(await page.evaluate(() => performance.getEntriesByType("navigation")[0].name)).pathname).toBe("/login");
+  expect(await sessionUser(page)).toBe(U.admin);
+});
