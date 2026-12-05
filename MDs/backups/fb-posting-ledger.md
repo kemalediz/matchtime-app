@@ -1065,3 +1065,15 @@ Newly approved since yesterday: Morden News and Views (post Fri 11 Dec, Fridays 
 Other platforms: Nextdoor Sun 6 Dec (Event plus one post). No new free noticeboards.
 RUNNING COUNT (today): joined or requested 8 (1 membership pending, 1 participation pending, 1 member we will not post in). Posts today 6: LIVE 6 (Old Malden, Wallington Surrey UK, Balham Networking, I love wandsworth, Croydon Business, Advertise Your Business Surrey), REMOVED 1 (Surrey Small Businesses UK). $0.
 Next: Sun 6 Dec Nextdoor; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views; Its All About Croydon and Business Advertising in Surrey once approved.
+
+## Sat 5 Dec nightly missing-players job (~19:20 to 19:50, CS2)
+- Prod read only, next 8 days (real clubs): Vets Mon 7 Dec 20:15 Oaks Park High School: December SquadMonth (open), 14 regulars, 0 absent, 0 PAYG = 14/14 FULL, report only; Sutton Tue 8 Dec 21:30 7-a-side Goals North Cheam 10/14, 4 places, bench 0, no fee; FNF Fri 11 Dec 20:30 Harris Merton 18/18 (never post). No Friday MT Community match. Test orgs ignored.
+- Sign-ups since this morning: 1 (fb2: opened, started, sent, confirmed 1 each today). Loads today: fb1 1, fb2 2, sng 3.
+- Comment: Diland Raffauel on our post in Football players looking for a team (1622335602179473) said "I wish to have". Replied ~19:35: join the free player list via the link, we'll WhatsApp you about Tuesday, first game free.
+- Approvals since midday: Its All About Croydon membership APPROVED; Business Advertising in Surrey (UK) participation APPROVED (admin welcome: max 2 posts a week).
+- POSTED (pending empty before each; text read back in the composer, link and card "Tuesday 7-a-side in Sutton, first game free" checked; 4 places):
+  - Its All About Croydon! (802112159444537): fb2&g=727b3d0d ~19:40, PENDING admin review.
+  - Business Advertising in Surrey (UK) (1533040250264986): fb1&g=727b3d0d ~19:45, PENDING (new participant review).
+- Chases: none sent tonight. South Of The Borough (28 Nov post, participant review pending) is chase-eligible; Warlingham (4 Dec) not yet.
+RUNNING COUNT (today): posts 8: LIVE 6, PENDING 2 (Its All About Croydon, Business Advertising in Surrey), REMOVED 1 (Surrey Small Businesses UK, counted separately). Groups joined or requested today 8. $0.
+Next: Sun 6 Dec Nextdoor Event plus one post; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views.
