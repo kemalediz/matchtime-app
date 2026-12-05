@@ -24,6 +24,7 @@ import {
   resolveFilters,
   selectSpecs,
   splitPlaywrightArgs,
+  unbatchedDevRefusal,
   unbatchedWebRefusal,
   withPartOutputDir,
 } from "./selection";
@@ -98,6 +99,32 @@ describe("unbatchedWebRefusal", () => {
   });
 });
 
+describe("unbatchedDevRefusal: next dev grows to several GB, so a dev batch is smaller", () => {
+  const all = allSpecFiles(E2E_ROOT);
+  const isDev = (f: string) => f.includes("dev");
+  const devs = ["web/dev1.spec.ts", "web/dev2.spec.ts", "web/dev3.spec.ts", "web/dev4.spec.ts"];
+
+  it("refuses an unbatched run that resolves to more dev-server web specs than a dev batch holds, and says how to batch it", () => {
+    const msg = unbatchedDevRefusal([...devs, "web/pay.spec.ts"], 3, isDev, ["web/dev"], ["--headed"]);
+    expect(msg).toMatch(/REFUSING/);
+    expect(msg).toMatch(/4 web specs that need the dev server/);
+    expect(msg).toContain("npx tsx e2e/run.ts --batch web/dev -- --headed");
+    expect(msg).toContain("MT_E2E_DEV_BATCH_SIZE");
+  });
+
+  it("lets a dev batch's worth through, and never counts specs that run on the production build", () => {
+    expect(unbatchedDevRefusal(devs.slice(0, 3), 3, isDev)).toBeNull();
+    expect(unbatchedDevRefusal(["web/a.spec.ts", "web/b.spec.ts", "web/c.spec.ts", "web/d.spec.ts"], 3, isDev)).toBeNull();
+  });
+
+  it("counts the real NEEDS_DEV_SERVER list: `web/play` reaches dev-server specs", () => {
+    const play = selectSpecs(E2E_ROOT, all, ["web/play"]);
+    const devCount = play.filter(needsDevServer).length;
+    expect(unbatchedDevRefusal(play, devCount, needsDevServer)).toBeNull();
+    if (devCount > 1) expect(unbatchedDevRefusal(play, devCount - 1, needsDevServer)).toMatch(/REFUSING/);
+  });
+});
+
 describe("planFullSuite: the unscoped run, made safe", () => {
   const isolate = (f: string) => f.includes("needs-dev");
   const specs = [
@@ -124,6 +151,16 @@ describe("planFullSuite: the unscoped run, made safe", () => {
     ]);
   });
 
+  it("cuts the dev-server web specs into batches of the dev batch size", () => {
+    const dev = ["web/needs-dev-1.spec.ts", "web/needs-dev-2.spec.ts", "web/needs-dev-3.spec.ts"];
+    const plan = planFullSuite([...specs.filter((f) => !f.includes("needs-dev")), ...dev], 3, isolate, 2);
+    expect(plan.filter((p) => p.kind === "web-batch").map((p) => p.files)).toEqual([
+      ["web/a.spec.ts", "web/b.spec.ts", "web/c.spec.ts"],
+      ["web/needs-dev-1.spec.ts", "web/needs-dev-2.spec.ts"],
+      ["web/needs-dev-3.spec.ts"],
+    ]);
+  });
+
   it("gives a folder run one folder filter and a web batch its exact files, each with the flags and --pass-with-no-tests", () => {
     const [api, , , web1] = planFullSuite(specs, 2, isolate);
     expect(partPlaywrightArgs(api, ["--grep", "pay"])).toEqual(["e2e/api/", "--grep", "pay", "--pass-with-no-tests"]);
@@ -137,7 +174,7 @@ describe("planFullSuite: the unscoped run, made safe", () => {
 
   describe("on the real suite", () => {
     const all = allSpecFiles(E2E_ROOT);
-    const plan = planFullSuite(all, 8, needsDevServer);
+    const plan = planFullSuite(all, 8, needsDevServer, 3);
 
     it("runs every spec exactly once", () => {
       const run = plan.flatMap((p) => p.files);
@@ -148,7 +185,7 @@ describe("planFullSuite: the unscoped run, made safe", () => {
     it("never puts a web spec in a folder run, nor more than a batch of web specs on one server", () => {
       for (const p of plan) {
         if (p.kind === "folder") expect(p.files.some((f) => f.startsWith("web/")), p.label).toBe(false);
-        else expect(p.files.length).toBeLessThanOrEqual(8);
+        else expect(p.files.length, p.label).toBeLessThanOrEqual(p.files.some(needsDevServer) ? 3 : 8);
       }
     });
 
@@ -317,21 +354,29 @@ describe("re-review of 19083245: selection", () => {
     const parts = planFullSuite(["api/a.spec.ts", "sim/b.spec.ts", "web/a.spec.ts", "web/b.spec.ts"], 1, () => false);
 
     it("re-runs a folder or a web batch with the flags", () => {
-      const cmds = fullSuiteCommands(parts, ["--grep", "pay me"]);
+      const cmds = fullSuiteCommands(parts, ["--grep", "pay me"], 3);
       expect(cmds[0].rerun).toBe('npm run test:e2e -- e2e/api/ --grep "pay me"');
-      expect(cmds[3].rerun).toBe('npm run test:e2e:web -- --start 2 --end 2 -- --grep "pay me"');
+      expect(cmds[3].rerun).toBe('npm run test:e2e:web -- --dev-size 3 --start 2 --end 2 -- --grep "pay me"');
     });
 
     it("resumes from a folder with that folder, the later ones and the web batches; from a web batch with --start", () => {
-      const cmds = fullSuiteCommands(parts, ["--headed"]);
-      expect(cmds[0].resume).toBe("npm run test:e2e -- e2e/api/ --headed, npm run test:e2e -- e2e/sim/ --headed, npm run test:e2e:web -- -- --headed");
-      expect(cmds[2].resume).toBe("npm run test:e2e:web -- --start 1 -- --headed");
+      const cmds = fullSuiteCommands(parts, ["--headed"], 3);
+      expect(cmds[0].resume).toBe(
+        "npm run test:e2e -- e2e/api/ --headed, npm run test:e2e -- e2e/sim/ --headed, npm run test:e2e:web -- --dev-size 3 -- --headed",
+      );
+      expect(cmds[2].resume).toBe("npm run test:e2e:web -- --dev-size 3 --start 1 -- --headed");
     });
 
     it("prints no trailing -- when there are no flags", () => {
-      const cmds = fullSuiteCommands(parts, []);
-      expect(cmds[3].rerun).toBe("npm run test:e2e:web -- --start 2 --end 2");
-      expect(cmds[1].resume).toBe("npm run test:e2e -- e2e/sim/, npm run test:e2e:web");
+      const cmds = fullSuiteCommands(parts, [], 3);
+      expect(cmds[3].rerun).toBe("npm run test:e2e:web -- --dev-size 3 --start 2 --end 2");
+      expect(cmds[1].resume).toBe("npm run test:e2e -- e2e/sim/, npm run test:e2e:web -- --dev-size 3");
+    });
+
+    it("names the run's dev-server batch size in every web command, whatever the shell's MT_E2E_DEV_BATCH_SIZE", () => {
+      const cmds = fullSuiteCommands(parts, [], 2);
+      expect(cmds[3].rerun).toBe("npm run test:e2e:web -- --dev-size 2 --start 2 --end 2");
+      expect(cmds[2].resume).toBe("npm run test:e2e:web -- --dev-size 2 --start 1");
     });
   });
 });

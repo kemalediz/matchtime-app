@@ -8,6 +8,8 @@
  * returns, and stops the postmaster itself (pg_ctl when confirmed, then the
  * handle), never through pg.stop().
  */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { describe, expect, it, vi } from "vitest";
 import { stopOwnPostmaster, takePostmasterHandle } from "./pg-handle";
@@ -94,5 +96,45 @@ describe("stopOwnPostmaster", () => {
     expect(await stopOwnPostmaster({ child: gone as never, confirmed: async () => false, pgCtlStop: async () => {}, waitMs: 50 })).toBe("gone");
     expect(gone.kill).not.toHaveBeenCalled();
     expect(await stopOwnPostmaster({ child: undefined, confirmed: async () => false, pgCtlStop: async () => {}, waitMs: 50 })).toBe("gone");
+  });
+});
+
+describe("no harness stops a cluster through embedded-postgres", () => {
+  // pg.stop() is `taskkill /pid <pid> /f /t` on Windows: a tree kill by a
+  // pid that may have been reused, and the hard kill that left PG 18
+  // io_workers orphaned (helpers/pg-stop.ts). Every harness stops its
+  // cluster with helpers/pg-stop.ts stopCluster instead.
+  const E2E_DIR = path.resolve(__dirname, "..");
+  // This file calls stop() on purpose, on an instance with no process, to
+  // prove the library's exit hook then touches nothing.
+  const ALLOWED = new Set([path.join(E2E_DIR, "helpers", "pg-handle.test.ts")]);
+  const posix = (f: string) => path.relative(E2E_DIR, f).split(path.sep).join("/");
+  const usesPg = (text: string) => /from\s+["']embedded-postgres["']/.test(text);
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        if (entry !== "node_modules") walk(full);
+      } else if (/\.tsx?$/.test(entry)) files.push(full);
+    }
+  };
+  walk(E2E_DIR);
+
+  it("finds the harness files it guards", () => {
+    const names = files.filter((f) => usesPg(readFileSync(f, "utf8"))).map(posix);
+    expect(names).toEqual(expect.arrayContaining(["run.ts", "helpers/isolation-probe.ts", "helpers/isolation.test.ts"]));
+  });
+
+  it("no file that uses embedded-postgres calls its stop()", () => {
+    const offenders = files.filter((f) => {
+      if (ALLOWED.has(f)) return false;
+      // Code only: the headers that explain why say "pg.stop()" in prose.
+      const code = readFileSync(f, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "");
+      return usesPg(code) && /\.stop\(\s*\)/.test(code);
+    });
+    expect(offenders.map(posix)).toEqual([]);
   });
 });

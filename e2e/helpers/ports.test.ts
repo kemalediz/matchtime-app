@@ -9,6 +9,7 @@
  * evidence lives in `isolation.test.ts`, which starts two real
  * databases from two real checkouts at the same time.
  */
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   PORT_BASE,
@@ -114,7 +115,10 @@ describe("resolvePorts", () => {
     const line = describePorts(resolvePorts(A, {}));
     expect(line).toContain(String(resolvePorts(A, {}).app));
     expect(line).toContain(String(resolvePorts(A, {}).db));
-    expect(line).toContain(A);
+    // The checkout as this OS spells an absolute path: A itself on POSIX,
+    // `C:\Users\dev\...` on Windows (path.resolve, as ports.ts canonicalises).
+    expect(line).toContain(path.resolve(A));
+    expect(resolvePorts(A, {}).checkout).toBe(path.resolve(A));
     expect(line).toMatch(/MT_E2E_APP_PORT|override/i);
   });
 });

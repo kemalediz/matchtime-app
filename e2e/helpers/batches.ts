@@ -9,6 +9,7 @@
  *
  *   npm run test:e2e:web                         every web spec, 8 files a batch
  *   npm run test:e2e:web -- --size 4             4 a batch
+ *   npm run test:e2e:web -- --dev-size 2         the dev-server specs 2 a batch (default 3)
  *   npm run test:e2e:web -- --start 6            resume from batch 6
  *   npm run test:e2e:web -- --start 2 --end 2    just batch 2
  *   tsx e2e/run.ts --batch web/play              the specs a filter selects, batched
@@ -23,6 +24,12 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const DEFAULT_BATCH_SIZE = 8;
+/** Batch size for the NEEDS_DEV_SERVER specs (helpers/server-mode.ts). They
+ *  run on `next dev`, which grows to several GB over a batch (the production
+ *  server stays near 0.3 GB), so a dev batch of 8 could not stay over the
+ *  memory floor. 3 by default; MT_E2E_DEV_BATCH_SIZE or --dev-size changes it. */
+export const DEFAULT_DEV_BATCH_SIZE = 3;
+export const DEV_BATCH_SIZE_ENV = "MT_E2E_DEV_BATCH_SIZE";
 export const MIN_FREE_GB_ENV = "MT_E2E_MIN_FREE_GB";
 /** 6 GB since 4 Dec 2026: CS2 runs on Hyper-V Dynamic Memory, so Windows' "total" is only
  *  what the VM has been given so far (it can grow to 32 GB). See MemoryFloorWatch. */
@@ -35,25 +42,43 @@ export const UNBATCHED_ENV = "MT_E2E_UNBATCHED";
 
 const GB = 1024 ** 3;
 
+const wholeAtLeastOne = (n: number) => Number.isInteger(n) && n >= 1;
+
+/** The dev-server batch size: MT_E2E_DEV_BATCH_SIZE, else 3. */
+export function devBatchSize(env: Record<string, string | undefined> = process.env): number {
+  const raw = env[DEV_BATCH_SIZE_ENV];
+  if (raw === undefined || raw.trim() === "") return DEFAULT_DEV_BATCH_SIZE;
+  const n = Number(raw);
+  if (!wholeAtLeastOne(n)) throw new Error(`e2e: ${DEV_BATCH_SIZE_ENV}="${raw}" is not a whole number of at least 1`);
+  return n;
+}
+
 /** Spec files grouped by folder, each folder in name order, cut into
  *  chunks of `size`. A batch never spans two folders. Files `isolate`
  *  picks (the web specs that need the dev server) go in batches of their
- *  own after the rest of their folder, so no batch mixes the two servers. */
-export function planBatches(files: string[], size: number, isolate: (file: string) => boolean = () => false): string[][] {
-  if (!Number.isInteger(size) || size < 1) throw new Error(`e2e: batch size must be a whole number of at least 1, got ${size}`);
+ *  own after the rest of their folder, so no batch mixes the two servers,
+ *  cut into chunks of `isolatedSize` (smaller: next dev grows to several GB). */
+export function planBatches(
+  files: string[],
+  size: number,
+  isolate: (file: string) => boolean = () => false,
+  isolatedSize: number = size,
+): string[][] {
+  if (!wholeAtLeastOne(size)) throw new Error(`e2e: batch size must be a whole number of at least 1, got ${size}`);
+  if (!wholeAtLeastOne(isolatedSize)) throw new Error(`e2e: dev-server batch size must be a whole number of at least 1, got ${isolatedSize}`);
   const byDir = new Map<string, string[]>();
   for (const f of files) {
     const dir = path.posix.dirname(f);
     byDir.set(dir, [...(byDir.get(dir) ?? []), f]);
   }
   const batches: string[][] = [];
-  const chunk = (list: string[]) => {
-    for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
+  const chunk = (list: string[], n: number) => {
+    for (let i = 0; i < list.length; i += n) batches.push(list.slice(i, i + n));
   };
   for (const dir of [...byDir.keys()].sort()) {
     const list = byDir.get(dir)!.sort();
-    chunk(list.filter((f) => !isolate(f)));
-    chunk(list.filter(isolate));
+    chunk(list.filter((f) => !isolate(f)), size);
+    chunk(list.filter(isolate), isolatedSize);
   }
   return batches;
 }
@@ -80,6 +105,8 @@ export function listSpecFiles(e2eRoot: string, dirs: string[]): string[] {
 export interface BatchArgs {
   dirs: string[];
   size: number;
+  /** Batch size for the specs that need the dev server. */
+  devSize: number;
   /** 1-based batch to start from (resume after a stop). */
   start: number;
   /** 1-based last batch to run, inclusive; null for the last one. */
@@ -91,13 +118,15 @@ export interface BatchArgs {
 const normDir = (d: string) => d.replace(/\\/g, "/").replace(/^e2e\//, "").replace(/\/+$/, "");
 
 /**
- * `<paths...> [--size n] [--start n] [--end n] [-- <playwright flags>]`.
+ * `<paths...> [--size n] [--dev-size n] [--start n] [--end n] [-- <playwright flags>]`.
  * Playwright's flags go after `--` only: guessing whether the word after a
- * flag is its value let `--headed web` swallow the folder.
+ * flag is its value let `--headed web` swallow the folder. The dev-server
+ * batch size is --dev-size, else MT_E2E_DEV_BATCH_SIZE, else 3.
  */
-export function parseBatchArgs(argv: string[]): BatchArgs {
+export function parseBatchArgs(argv: string[], env: Record<string, string | undefined> = process.env): BatchArgs {
   const dirs: string[] = [];
   let size = DEFAULT_BATCH_SIZE;
+  let devSize: number | null = null;
   let start = 1;
   let end: number | null = null;
   const dd = argv.indexOf("--");
@@ -105,15 +134,16 @@ export function parseBatchArgs(argv: string[]): BatchArgs {
   const passthrough = dd === -1 ? [] : argv.slice(dd + 1);
   for (let i = 0; i < own.length; i++) {
     const a = own[i];
-    if (a === "--size" || a === "--start" || a === "--end") {
+    if (a === "--size" || a === "--dev-size" || a === "--start" || a === "--end") {
       const n = Number(own[++i]);
-      if (!Number.isInteger(n) || n < 1) throw new Error(`e2e: ${a} needs a whole number of at least 1`);
+      if (!wholeAtLeastOne(n)) throw new Error(`e2e: ${a} needs a whole number of at least 1`);
       if (a === "--size") size = n;
+      else if (a === "--dev-size") devSize = n;
       else if (a === "--start") start = n;
       else end = n;
     } else if (a.startsWith("-")) {
       throw new Error(
-        `e2e: ${a} is not a batch option (--size, --start, --end). Playwright's flags go after --, ` +
+        `e2e: ${a} is not a batch option (--size, --dev-size, --start, --end). Playwright's flags go after --, ` +
           `e.g. \`tsx e2e/run.ts --batch web -- --grep pay\` (\`npm run test:e2e:web -- -- --grep pay\`).`,
       );
     } else {
@@ -122,7 +152,7 @@ export function parseBatchArgs(argv: string[]): BatchArgs {
   }
   if (dirs.length === 0) throw new Error("e2e: --batch needs at least one spec folder, e.g. `--batch web`");
   if (end !== null && end < start) throw new Error(`e2e: --end ${end} is before --start ${start}`);
-  return { dirs, size, start, end, passthrough };
+  return { dirs, size, devSize: devSize ?? devBatchSize(env), start, end, passthrough };
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -203,9 +233,12 @@ export function shellWord(word: string): string {
 }
 
 /** The command that runs batches `start` to `end` (or to the last) of this
- *  batched run again: its folders, its size and its forwarded flags. */
-export function batchRunCommand(args: Pick<BatchArgs, "dirs" | "size" | "passthrough">, start: number, end?: number): string {
-  const words = ["npx", "tsx", "e2e/run.ts", "--batch", ...args.dirs, "--size", String(args.size), "--start", String(start)];
+ *  batched run again: its folders, its sizes and its forwarded flags. The
+ *  dev-server size is always named, the default too: a shell with another
+ *  MT_E2E_DEV_BATCH_SIZE would otherwise plan different batches. */
+export function batchRunCommand(args: Pick<BatchArgs, "dirs" | "size" | "devSize" | "passthrough">, start: number, end?: number): string {
+  const words = ["npx", "tsx", "e2e/run.ts", "--batch", ...args.dirs, "--size", String(args.size), "--dev-size", String(args.devSize)];
+  words.push("--start", String(start));
   if (end !== undefined) words.push("--end", String(end));
   if (args.passthrough.length) words.push("--", ...args.passthrough);
   return words.map(shellWord).join(" ");

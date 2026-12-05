@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { batchPlaywrightArgs, exactSpecFilter, listSpecFiles, planBatches, shellWord } from "./batches";
+import { DEV_BATCH_SIZE_ENV, batchPlaywrightArgs, exactSpecFilter, listSpecFiles, planBatches, shellWord } from "./batches";
 
 export { exactSpecFilter };
 
@@ -213,6 +213,32 @@ export function unbatchedWebRefusal(resolved: string[], batchSize: number, filte
   );
 }
 
+/**
+ * The same refusal for the specs that need `next dev` (NEEDS_DEV_SERVER):
+ * the dev server grows to several GB over a batch, so their batches are
+ * smaller (helpers/batches.ts DEFAULT_DEV_BATCH_SIZE), and an unbatched run
+ * that selects more of them than one dev batch holds is refused too.
+ */
+export function unbatchedDevRefusal(
+  resolved: string[],
+  devBatchSize: number,
+  isDev: (file: string) => boolean,
+  filters: string[] = [],
+  flags: string[] = [],
+): string | null {
+  const dev = resolved.filter((f) => f.startsWith("web/") && isDev(f)).length;
+  if (dev <= devBatchSize) return null;
+  const batched = ["npx", "tsx", "e2e/run.ts", "--batch", ...(filters.length ? filters : ["web/play"]), ...(flags.length ? ["--", ...flags] : [])]
+    .map(shellWord)
+    .join(" ");
+  return (
+    `e2e: REFUSING to run ${dev} web specs that need the dev server on one next dev server ` +
+    `(more than a dev batch of ${devBatchSize}; next dev grows to several GB). Batch them:\n` +
+    `  ${batched}\n` +
+    `  (${DEV_BATCH_SIZE_ENV} or --dev-size changes the dev batch size.)`
+  );
+}
+
 /** Flags that open an interactive session (the UI, the inspector). */
 const INTERACTIVE_FLAGS = ["--ui", "--ui-host", "--ui-port", "--debug"];
 
@@ -260,10 +286,15 @@ export interface SuitePart {
  * what used 10 to 12 GB. So every top-level folder but web/ runs on its own
  * server, one folder per run (api/, rehearsal/, sim/: next dev, as before),
  * and web/ runs in the same batches as `npm run test:e2e:web` (same order,
- * same numbering, NEEDS_DEV_SERVER specs last), each part with a fresh
- * server and Postgres.
+ * same numbering, NEEDS_DEV_SERVER specs last in batches of
+ * `devBatchSize`), each part with a fresh server and Postgres.
  */
-export function planFullSuite(specs: string[], batchSize: number, isolate: (file: string) => boolean): SuitePart[] {
+export function planFullSuite(
+  specs: string[],
+  batchSize: number,
+  isolate: (file: string) => boolean,
+  devBatchSize: number = batchSize,
+): SuitePart[] {
   const top = (f: string) => f.split("/")[0];
   const dirs = [...new Set(specs.map(top))].filter((d) => d !== "web").sort();
   const parts: SuitePart[] = dirs.map((dir) => ({
@@ -272,7 +303,7 @@ export function planFullSuite(specs: string[], batchSize: number, isolate: (file
     dir,
     files: specs.filter((f) => top(f) === dir).sort(),
   }));
-  const web = planBatches(specs.filter((f) => top(f) === "web"), batchSize, isolate);
+  const web = planBatches(specs.filter((f) => top(f) === "web"), batchSize, isolate, devBatchSize);
   web.forEach((files, i) => parts.push({ kind: "web-batch", label: `web batch ${i + 1}/${web.length}`, files }));
   return parts;
 }
@@ -307,14 +338,15 @@ export function resolveBatchPaths(e2eRoot: string, paths: string[]): string[] {
  * For each full-suite part, the command that runs it again (`rerun`) and the
  * commands that carry on from it after a stop (`resume`), with the run's
  * forwarded flags. Web batch k of the full suite is batch k of
- * `npm run test:e2e:web` (same plan, same numbering).
+ * `npm run test:e2e:web` (same plan, same numbering): every web command
+ * names the run's dev-server batch size, so a shell with another
+ * MT_E2E_DEV_BATCH_SIZE resumes the same batches.
  */
-export function fullSuiteCommands(parts: SuitePart[], flags: string[]): Array<{ rerun: string; resume: string }> {
+export function fullSuiteCommands(parts: SuitePart[], flags: string[], devBatchSize: number): Array<{ rerun: string; resume: string }> {
   const fl = flags.map(shellWord);
   const folderCmd = (dir: string) => ["npm run test:e2e --", shellWord(`e2e/${dir}/`), ...fl].join(" ");
   const webCmd = (range: string[]) => {
-    const words = ["npm run test:e2e:web"];
-    if (range.length || fl.length) words.push("--", ...range);
+    const words = ["npm run test:e2e:web", "--", "--dev-size", String(devBatchSize), ...range];
     if (fl.length) words.push("--", ...fl);
     return words.join(" ");
   };

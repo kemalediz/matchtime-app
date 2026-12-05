@@ -86,7 +86,7 @@ if (process.env.REHEARSAL_LIVE === "1") {
   process.env.MT_SIM_LIVE_LLM = "1";
 }
 
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -120,6 +120,8 @@ import {
 } from "./helpers/server-mode";
 import {
   DEFAULT_BATCH_SIZE,
+  DEFAULT_DEV_BATCH_SIZE,
+  devBatchSize,
   type PartOutcome,
   UNBATCHED_ENV,
   batchPlaywrightArgs,
@@ -144,28 +146,25 @@ import {
   resolveBatchPaths,
   resolveFilters,
   splitPlaywrightArgs,
+  unbatchedDevRefusal,
   unbatchedWebRefusal,
   withPartOutputDir,
 } from "./helpers/selection";
 import {
-  type PostmasterRecord,
   type Proc,
   MemoryStopKiller,
   RunPids,
   appServerLeftovers,
-  clusterProcesses,
   descendantsOf,
   killVerified,
   listProcesses,
-  confirmedPostmaster,
   listListeners,
   listeningPids,
   orphanedPostgresChildren,
-  parsePostmasterPid,
   serverRoots,
 } from "./helpers/procs";
 import { clusterEncodingProblem, initdbFlagsFor } from "./helpers/pg-cluster";
-import { stopOwnPostmaster, takePostmasterHandle } from "./helpers/pg-handle";
+import { readPostmasterRecord, startOwnPostmaster, stopCluster } from "./helpers/pg-stop";
 import {
   E2EPreflightError,
   acquireRunLock,
@@ -318,6 +317,8 @@ class BuildFailedError extends Error {
 }
 
 let MIN_FREE = 0;
+/** Batch size for the NEEDS_DEV_SERVER specs (helpers/batches.ts devBatchSize). */
+let DEV_BATCH_SIZE = DEFAULT_DEV_BATCH_SIZE;
 
 /**
  * Before a build or a part: free memory must be over the floor, now or
@@ -568,25 +569,6 @@ async function sweepAppServer(run: RunPids | null): Promise<void> {
   }
 }
 
-/** The postmaster this checkout's postmaster.pid names: pid and start time. */
-function readPostmasterRecord(): PostmasterRecord | undefined {
-  try {
-    return parsePostmasterPid(readFileSync(path.join(E2E.DATA_DIR, "postmaster.pid"), "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
-async function pgCtlBinary(): Promise<string | null> {
-  const plat = process.platform === "win32" ? "windows" : process.platform;
-  try {
-    const mod = (await import(`@embedded-postgres/${plat}-${process.arch}`)) as { pg_ctl?: string };
-    return mod.pg_ctl && existsSync(mod.pg_ctl) ? mod.pg_ctl : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Postmaster handles this process holds. At exit each one still alive is
  *  stopped by its handle (TerminateProcess on Windows: that one process,
  *  never a reusable pid, never a tree), so a Ctrl-C mid-part leaves no
@@ -605,44 +587,22 @@ function holdPostmaster(child: ChildProcess | undefined): ChildProcess | undefin
 }
 
 /**
- * Stop this checkout's cluster and leave nothing behind. Never pg.stop():
- * on Windows that is `taskkill /f /t` on a pid, and embedded-postgres's
- * exit hook runs it for every instance still holding one (the harness took
- * the handle away at start, helpers/pg-handle.ts).
+ * Stop this checkout's cluster and leave nothing behind
+ * (helpers/pg-stop.ts stopCluster, shared with the isolation probe and
+ * tests). Never pg.stop(): on Windows that is `taskkill /f /t` on a pid,
+ * and embedded-postgres's exit hook runs it for every instance still
+ * holding one (the harness took the handle away at start,
+ * helpers/pg-handle.ts).
  *
- * `pg_ctl stop -m fast` first: a clean shutdown, after which the
- * postmaster's children exit on their own. pg_ctl signals whatever pid
- * postmaster.pid names, so it is sent only when that pid is still OUR
- * postmaster (helpers/procs.ts confirmedPostmaster: a postgres process
- * created no later than the file's start time, not serving another data
- * dir); a reused pid could be another cluster's postmaster. Then, if the
- * postmaster this run started is still alive, it is stopped by the handle
- * Node holds. Then every process of this cluster still alive is killed by
- * pid: the postmaster serving THIS checkout's .e2e/pgdata, its children,
- * and the orphaned children of the dead postmaster postmaster.pid still
- * names that are tied to this checkout's db port (helpers/procs.ts
- * clusterProcesses; never by binary path).
+ * `pg_ctl stop -m fast` first, only when postmaster.pid still names OUR
+ * postmaster (a reused pid could be another cluster's), so the children
+ * exit on their own; then the handle Node holds, if the postmaster is still
+ * alive; then every process of this cluster still alive is killed by pid
+ * plus creation time (helpers/procs.ts clusterProcesses; never by binary
+ * path, never as a tree).
  */
 async function stopPostgres(pgChild: ChildProcess | undefined): Promise<void> {
-  const recorded = readPostmasterRecord();
-  const pgCtl = await pgCtlBinary();
-  await stopOwnPostmaster({
-    child: pgChild,
-    confirmed: async () => !!pgCtl && !!confirmedPostmaster(await listProcesses(), E2E.DATA_DIR, recorded),
-    pgCtlStop: () =>
-      new Promise<void>((resolve) =>
-        execFile(pgCtl!, ["stop", "-D", E2E.DATA_DIR, "-m", "fast", "-w", "-t", "30"], { windowsHide: true }, () =>
-          resolve(),
-        ),
-      ),
-  });
-  const procs = await listProcesses();
-  const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
-  const leftovers = clusterProcesses(procs, E2E.DATA_DIR, recorded, tie);
-  if (leftovers.length) {
-    console.log(`[e2e] killing leftover Postgres process(es), one verified pid at a time: ${leftovers.map((p) => p.pid).join(", ")}.`);
-    await killVerified(leftovers);
-  }
+  await stopCluster({ dataDir: E2E.DATA_DIR, port: E2E.DB_PORT, child: pgChild, log: (l) => console.log(l) });
 }
 
 /** Before a batch: an orphaned child of this checkout's Postgres (its
@@ -653,7 +613,7 @@ async function stopPostgres(pgChild: ChildProcess | undefined): Promise<void> {
 async function reapOrphanedPostgres(): Promise<void> {
   const procs = await listProcesses();
   const tie = { dbPort: E2E.DB_PORT, listeners: await listListeners() };
-  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord(), tie);
+  const orphans = orphanedPostgresChildren(procs, E2E.DATA_DIR, readPostmasterRecord(E2E.DATA_DIR), tie);
   if (orphans.length) {
     console.log(`[e2e] killing orphaned Postgres child pid(s) ${orphans.map((p) => p.pid).join(", ")} (their postmaster is gone).`);
     await killVerified(orphans);
@@ -680,6 +640,7 @@ async function main(): Promise<number> {
   try {
     explicitServerMode(); // a garbage MT_E2E_SERVER stops here, before anything
     MIN_FREE = minFreeBytes();
+    DEV_BATCH_SIZE = devBatchSize();
     if (!batchMode) {
       resolved = filters.length ? resolveFilters(e2eRoot, allSpecFiles(e2eRoot), filters) : [];
       singleMode = serverModeForRun({ files: resolved });
@@ -705,7 +666,7 @@ async function main(): Promise<number> {
     const flagProblem = forwardedFlagsProblem(batchArgs.passthrough, "batch");
     if (flagProblem) throw new E2EPreflightError(flagProblem);
     try {
-      batches = planBatches(resolveBatchPaths(e2eRoot, batchArgs.dirs), batchArgs.size, needsDevServer);
+      batches = planBatches(resolveBatchPaths(e2eRoot, batchArgs.dirs), batchArgs.size, needsDevServer, batchArgs.devSize);
     } catch (err) {
       throw new E2EPreflightError((err as Error).message);
     }
@@ -715,7 +676,11 @@ async function main(): Promise<number> {
   } else if (filters.length > 0) {
     // Counted on the resolved files, so no spelling of the filter (web,
     // e2e/web, eb/, web/p, .) puts more than a batch of web specs on one server.
-    const refusal = unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters, flags);
+    // The dev-server specs have their own, smaller limit: next dev grows to
+    // several GB over a batch.
+    const refusal =
+      unbatchedWebRefusal(resolved, DEFAULT_BATCH_SIZE, filters, flags) ??
+      unbatchedDevRefusal(resolved, DEV_BATCH_SIZE, needsDevServer, filters, flags);
     if (refusal && process.env[UNBATCHED_ENV] !== "1") {
       throw new E2EPreflightError(`${refusal}\n  (${UNBATCHED_ENV}=1 overrides, if you really mean it.)`);
     }
@@ -733,7 +698,7 @@ async function main(): Promise<number> {
   }
   const fullSuite: SuitePart[] | null =
     !batchMode && filters.length === 0 && !argv.includes("--list")
-      ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer)
+      ? planFullSuite(allSpecFiles(e2eRoot), DEFAULT_BATCH_SIZE, needsDevServer, DEV_BATCH_SIZE)
       : null;
   if (fullSuite) {
     const flagProblem = forwardedFlagsProblem(flags, "full");
@@ -831,11 +796,11 @@ async function runFullSuite(parts: SuitePart[], flags: string[]): Promise<number
   const webBatches = parts.length - folders.length;
   console.log(
     `[e2e] full suite: ${parts.length} part(s): ${folders.join(", ")} one folder per run (next dev), ` +
-      `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE}. ` +
+      `then web/ in ${webBatches} batch(es) of up to ${DEFAULT_BATCH_SIZE} (${DEV_BATCH_SIZE} for the dev-server specs). ` +
       `Each part gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
   // Rerun and resume commands keep the forwarded flags (helpers/selection.ts).
-  const commands = fullSuiteCommands(parts, flags);
+  const commands = fullSuiteCommands(parts, flags, DEV_BATCH_SIZE);
   const planned = parts.map((part, i): PlannedPart => {
     const mode = serverModeForRun({ files: part.files });
     return {
@@ -856,7 +821,7 @@ async function runBatches(batches: string[][], args: ReturnType<typeof parseBatc
   const total = batches.length;
   const last = Math.min(args.end ?? total, total);
   console.log(
-    `[e2e] batches: ${total} of up to ${args.size} spec file(s) from ${args.dirs.join(", ")}` +
+    `[e2e] batches: ${total} of up to ${args.size} spec file(s) (${args.devSize} for the dev-server specs) from ${args.dirs.join(", ")}` +
       (args.start > 1 || last < total ? `; running ${args.start} to ${last}` : "") +
       `. Each gets a fresh server and Postgres, stopped by pid afterwards.`,
   );
@@ -944,12 +909,9 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
     }
     console.log(`[e2e] starting embedded Postgres on 127.0.0.1:${E2E.DB_PORT}…`);
     try {
-      await pg.start();
-      pgChild = holdPostmaster(takePostmasterHandle(pg));
+      // Takes the handle at once, a failed start's too (helpers/pg-stop.ts).
+      pgChild = holdPostmaster(await startOwnPostmaster(pg));
     } catch (err) {
-      // A failed start leaves the instance holding a dead child's pid: take it too.
-      const failed = takePostmasterHandle(pg);
-      if (failed && failed.exitCode === null && failed.signalCode === null) failed.kill();
       // embedded-postgres rejects with `undefined` on a bind failure.
       throw new E2EPreflightError(
         `e2e: could not start the embedded Postgres on 127.0.0.1:${E2E.DB_PORT} ` +

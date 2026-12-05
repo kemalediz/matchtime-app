@@ -27,6 +27,8 @@ import {
   portInUse,
 } from "./preflight";
 import { resolvePorts } from "./ports";
+import { clusterSnapshot, startOwnPostmaster, stopCluster } from "./pg-stop";
+import { type Proc, listProcesses, stillSameProcesses } from "./procs";
 
 const REPO = process.cwd();
 const SANDBOX = path.join(REPO, ".e2e", "isolation");
@@ -117,7 +119,15 @@ function closeServer(srv: net.Server): Promise<void> {
   return new Promise((resolve) => srv.close(() => resolve()));
 }
 
-async function startCluster(dir: string, port: number): Promise<EmbeddedPostgres> {
+interface Cluster {
+  dir: string;
+  port: number;
+  /** The cluster's processes while it was up, with their creation times. */
+  procs: Proc[];
+  shutdown: () => Promise<void>;
+}
+
+async function startCluster(dir: string, port: number): Promise<Cluster> {
   const pg = new EmbeddedPostgres({
     databaseDir: dir,
     ...PG_CREDS,
@@ -130,8 +140,29 @@ async function startCluster(dir: string, port: number): Promise<EmbeddedPostgres
     mkdirSync(path.dirname(dir), { recursive: true });
     await pg.initialise();
   }
-  await pg.start();
-  return pg;
+  // Never pg.stop(): helpers/pg-stop.ts takes the handle and stops the
+  // cluster with pg_ctl, then sweeps by pid and creation time.
+  const child = await startOwnPostmaster(pg);
+  const procs = await clusterSnapshot(child);
+  return { dir, port, procs, shutdown: () => stopCluster({ dataDir: dir, port, child }) };
+}
+
+/** Stop the cluster and prove none of its processes (postmaster, io_workers,
+ *  every other child) is still alive: an orphaned io_worker holds the
+ *  cluster's shared memory, and the next initdb on that data dir hangs. */
+async function stopLeavingNothing(c: Cluster): Promise<void> {
+  // Shut down first, whatever the checks below say: an empty process
+  // listing (PowerShell timing out on a busy CS2) must never leave the
+  // cluster running.
+  await c.shutdown();
+  expect(c.procs.length, "the cluster's processes were recorded while it ran").toBeGreaterThan(1);
+  let alive: Proc[] = [];
+  for (let i = 0; i < 20; i++) {
+    alive = stillSameProcesses(await listProcesses(), c.procs);
+    if (alive.length === 0) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  expect(alive.map((p) => `${p.pid} ${p.cmd}`), `processes of the cluster on ${c.dir} outlived its stop`).toEqual([]);
 }
 
 beforeAll(() => {
@@ -141,6 +172,22 @@ beforeAll(() => {
 
 afterAll(() => {
   rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+describe("stopLeavingNothing", () => {
+  it("shuts the cluster down even when its processes were not recorded (an empty listing on a busy machine)", async () => {
+    let shutDown = 0;
+    const cluster: Cluster = {
+      dir: path.join(SANDBOX, "never-started"),
+      port: 1,
+      procs: [],
+      shutdown: async () => {
+        shutDown += 1;
+      },
+    };
+    await expect(stopLeavingNothing(cluster)).rejects.toThrow(/recorded/);
+    expect(shutDown).toBe(1);
+  });
 });
 
 describe("two checkouts running the suite at the same time", () => {
@@ -176,10 +223,19 @@ describe("two checkouts running the suite at the same time", () => {
         appPort: number;
         dataDir: string;
         seen: string[];
+        procs: Proc[];
       };
     };
     const ra = parse(a);
     const rb = parse(b);
+
+    // Each probe stopped its own cluster before exiting, and left nothing:
+    // not the postmaster, not one io_worker.
+    for (const r of [ra, rb]) {
+      expect(r.procs?.length ?? 0, `probe for ${r.root} recorded its cluster's processes`).toBeGreaterThan(1);
+      const alive = stillSameProcesses(await listProcesses(), r.procs);
+      expect(alive.map((p) => `${p.pid} ${p.cmd}`), `processes of ${r.dataDir} outlived the probe`).toEqual([]);
+    }
 
     // Different worlds, top to bottom.
     expect(ra.root).not.toBe(rb.root);
@@ -216,7 +272,7 @@ describe("the preflight refuses resources it does not own", () => {
   it("rejects a Postgres on the db port whose data directory is another checkout's", async () => {
     const port = await freePort();
     const foreignDir = path.join(SANDBOX, "foreign-pgdata");
-    const pg = await startCluster(foreignDir, port);
+    const cluster = await startCluster(foreignDir, port);
     try {
       const promise = inspectDbPort({
         port,
@@ -228,19 +284,19 @@ describe("the preflight refuses resources it does not own", () => {
         inspectDbPort({ port, dataDir: path.join(SANDBOX, "mine", "pgdata"), ...PG_CREDS }),
       ).rejects.toThrow(/ANOTHER checkout/);
     } finally {
-      await pg.stop().catch(() => {});
+      await stopLeavingNothing(cluster);
     }
   }, 120_000);
 
   it("still reuses THIS checkout's own cluster, left running by a crashed run", async () => {
     const port = await freePort();
     const ownDir = path.join(SANDBOX, "own-pgdata");
-    const pg = await startCluster(ownDir, port);
+    const cluster = await startCluster(ownDir, port);
     try {
       const verdict = await inspectDbPort({ port, dataDir: ownDir, ...PG_CREDS });
       expect(verdict.kind).toBe("ours");
     } finally {
-      await pg.stop().catch(() => {});
+      await stopLeavingNothing(cluster);
     }
     expect(await inspectDbPort({ port, dataDir: ownDir, ...PG_CREDS })).toEqual({ kind: "free" });
   }, 120_000);
@@ -320,7 +376,7 @@ describe("e2e/run.ts", () => {
     const appPort = await freePort();
     const dbPort = await freePort();
     const foreignDir = path.join(SANDBOX, "foreign-runner-pgdata");
-    const pg = await startCluster(foreignDir, dbPort);
+    const cluster = await startCluster(foreignDir, dbPort);
     try {
       const r = await runNode(["tsx", RUNNER, "--list"], {
         cwd: REPO,
@@ -333,7 +389,7 @@ describe("e2e/run.ts", () => {
       expect(r.stderr).toContain(foreignDir);
       expect(r.stdout).not.toMatch(/prisma db push|seeding fixture world/);
     } finally {
-      await pg.stop().catch(() => {});
+      await stopLeavingNothing(cluster);
     }
   }, 150_000);
 });

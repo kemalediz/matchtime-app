@@ -68,7 +68,13 @@ starved every other session; `--max-old-space-size` did not hold it. So:
   it is refused, so it can never swallow a folder. Every batch runs with
   `--pass-with-no-tests`, so a `--grep` that matches nothing in one batch
   does not fail it. The `NEEDS_DEV_SERVER` specs come last, in batches of
-  their own.
+  their own, and those batches are smaller: **3 files by default**
+  (`--dev-size 2`, or `MT_E2E_DEV_BATCH_SIZE=2`, which the unscoped full
+  suite reads too). `next dev` grows to several GB over a batch while the
+  production server stays near 0.3 GB, so a dev batch of 8 could not stay
+  over the memory floor. Every rerun and resume command names
+  `--dev-size`, the default too, so it runs the same batches in a shell
+  with a different `MT_E2E_DEV_BATCH_SIZE`.
   After every batch, whatever this run left alive is killed by pid
   (`e2e/helpers/procs.ts`), including the orphaned Postgres `io_worker`
   child that used to hold the db port on Windows. Ownership is never the
@@ -77,13 +83,19 @@ starved every other session; `--max-old-space-size` did not hold it. So:
   under this run's Playwright child), and Postgres by this checkout's
   `.e2e/pgdata` on the postmaster's command line, plus the children of the
   dead postmaster `postmaster.pid` still names. Postgres is stopped with
-  `pg_ctl stop -m fast` first, so its children exit cleanly. An unbatched
-  run whose selection resolves to more than 8 web specs is refused,
-  whatever the filter's spelling (`MT_E2E_UNBATCHED=1` overrides).
+  `pg_ctl stop -m fast` first, so its children exit cleanly, never through
+  embedded-postgres's `stop()` (`taskkill /f /t` by pid on Windows, which
+  left orphaned `io_worker`s holding the cluster's shared memory). The
+  run, the isolation probe and the isolation tests share that one start
+  and stop path (`e2e/helpers/pg-stop.ts`). An unbatched run whose
+  selection resolves to more than 8 web specs, or more than a dev batch of
+  `NEEDS_DEV_SERVER` specs, is refused, whatever the filter's spelling
+  (`MT_E2E_UNBATCHED=1` overrides).
 - **The memory floor**: the run checks free system memory before every
   batch and every 2 s during the build and each batch, and stops (exit 3,
-  the running child's tree killed) the moment it drops under 8 GB
-  (`MT_E2E_MIN_FREE_GB` changes the floor). Each batch reports the Next
+  the running child's tree killed) once it has stayed under 6 GB for about
+  30 s (Hyper-V Dynamic Memory adds memory as demand rises;
+  `MT_E2E_MIN_FREE_GB` changes the floor). Each batch reports the Next
   server's peak memory, sampled every 3 s.
 
 That single command:
