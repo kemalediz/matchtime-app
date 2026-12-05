@@ -32,6 +32,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 const SRC = path.resolve(__dirname, "../..");
 
@@ -208,7 +209,7 @@ describe("only one surface in the whole product loads an overall rating", () => 
   it("is referenced by exactly one page, plus the module that defines it", () => {
     const callers = files
       .filter((f) => /\bloadAllClubsOverview\b/.test(readFileSync(f, "utf8")))
-      .map((f) => path.relative(SRC, f))
+      .map((f) => relPosix(SRC, f))
       .sort();
     expect(callers).toEqual(["app/profile/stats/page.tsx", "lib/player-stats.ts"]);
   });

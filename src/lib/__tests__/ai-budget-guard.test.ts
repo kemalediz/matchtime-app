@@ -6,6 +6,7 @@
  * implements it is tested against Postgres in `e2e/api/ai-daily-cap.spec.ts`.
  */
 import { describe, expect, it, vi } from "vitest";
+import { relPosix } from "./support/repo-paths";
 import {
   AiBudgetExceededError,
   bindAiBudgetKey,
@@ -363,9 +364,9 @@ describe("every model call site in src/ is behind the guard", () => {
         .replace(/\/\/.*$/gm, "");
       const calls = src.match(/\.messages\.create\(/g)?.length ?? 0;
       if (calls === 0) continue;
-      sites.push(path.relative(root, f));
+      sites.push(relPosix(root, f));
       const guarded = src.match(/guardedAnthropicCall\([^,]+,\s*\(\)\s*=>\s*\n?\s*[\w.]*\.messages\.create\(/g)?.length ?? 0;
-      if (guarded < calls) unguarded.push(`${path.relative(root, f)} (${calls - guarded} unguarded)`);
+      if (guarded < calls) unguarded.push(`${relPosix(root, f)} (${calls - guarded} unguarded)`);
     }
     expect(unguarded).toEqual([]);
     // The inventory, so a new site is noticed in review: pipeline/llm.ts

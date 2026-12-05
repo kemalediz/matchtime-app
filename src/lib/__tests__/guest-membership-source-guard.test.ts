@@ -14,11 +14,12 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 import { describe, expect, it } from "vitest";
 
 const SRC = path.resolve(__dirname, "..", "..");
 const REPO = path.resolve(SRC, "..");
-const rel = (f: string) => path.relative(REPO, f);
+const rel = (f: string) => relPosix(REPO, f);
 
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -87,6 +88,13 @@ describe("guest membership: one definition", () => {
     for (const f of ALLOWED) expect(existsSync(path.join(REPO, f)), f).toBe(true);
   });
 
+  it("the scan sees src/ and scripts/, and names every allowlisted file as the allowlist does (so it is not vacuous)", () => {
+    const seen = files.map(rel);
+    expect(seen.length).toBeGreaterThan(100);
+    for (const f of ALLOWED) expect(seen, f).toContain(f);
+    expect(seen.some((f) => f.startsWith("scripts/"))).toBe(true);
+  });
+
   it("the guard catches each shape it is meant to", () => {
     const hits = [
       "where: { orgId, leftAt: null, guestFromOrgId: null }",
@@ -115,6 +123,9 @@ describe("guest membership: one definition", () => {
 
 describe("organiser rights never reach a guest (review of #400, M1)", () => {
   const files = walk(SRC).filter((f) => !/guest-membership\.ts$/.test(f));
+  it("the scan sees the source files (so it is not vacuous)", () => {
+    expect(files.length).toBeGreaterThan(100);
+  });
   it("every membership query granting OWNER/ADMIN also says 'not a guest'", () => {
     const ROLE = /role:\s*(\{\s*in:\s*\[\s*"(OWNER|ADMIN)",\s*"(OWNER|ADMIN)"\s*\]\s*\}|"OWNER")\s*,\s*(leftAt: null)?/g;
     const bad: string[] = [];

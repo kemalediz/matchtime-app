@@ -22,6 +22,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const SRC = path.join(ROOT, "src");
@@ -68,7 +69,7 @@ const importsOf = (rel: string) =>
   specifiersOf(read(rel))
     .map((s) => resolveImport(path.join(ROOT, rel), s))
     .filter((x): x is string => !!x)
-    .map((f) => path.relative(ROOT, f));
+    .map((f) => relPosix(ROOT, f));
 
 /** The code of a source, comments and string contents left out. */
 export function codeOf(src: string): string {
@@ -86,9 +87,15 @@ export const OLD_READER = /export\s+(?:async\s+function|function|const|let|var)\
 export const TEXT_PARSING = /\.(split|match|matchAll|test|replace|replaceAll|search)\s*\(|\bRegExp\s*\(/;
 
 describe("a list pasted in HQ is read by the model, never by code", () => {
+  it("the scan sees the production files, named as the constants name them (so it is not vacuous)", () => {
+    const seen = prodFiles.map((f) => relPosix(ROOT, f));
+    expect(seen.length).toBeGreaterThan(100);
+    for (const f of [PASTE, READER, PROMPT, RULES]) expect(seen, f).toContain(f);
+  });
+
   it("no production file defines the old readers", () => {
     const offenders = prodFiles.filter((f) => OLD_READER.test(readFileSync(f, "utf8")));
-    expect(offenders.map((f) => path.relative(ROOT, f))).toEqual([]);
+    expect(offenders.map((f) => relPosix(ROOT, f))).toEqual([]);
   });
 
   it("the HQ paste path imports no text parser", () => {

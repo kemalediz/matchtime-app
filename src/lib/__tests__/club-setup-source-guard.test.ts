@@ -26,12 +26,13 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 import { describe, expect, it } from "vitest";
 
 const SRC = path.resolve(__dirname, "..", "..");
 const REPO = path.resolve(SRC, "..");
 const SCRIPTS = path.join(REPO, "scripts");
-const rel = (file: string) => path.relative(REPO, file);
+const rel = (file: string) => relPosix(REPO, file);
 
 /** The column itself. */
 const STAGE_FILES = ["src/lib/club-setup-rules.ts", "src/lib/club-setup.ts"];

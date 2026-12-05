@@ -25,6 +25,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 import { describe, expect, it, vi } from "vitest";
 import {
   capturedAtLink,
@@ -232,13 +233,13 @@ describe("nothing outside captured-chat.ts writes the captured chat or the descr
     const files = [...walk(path.join(ROOT, "src")), ...walk(path.join(ROOT, "scripts"))];
     for (const file of files) {
       if (MAY_WRITE.has(file)) continue;
-      for (const hit of writesIn(readFileSync(file, "utf8"))) offenders.push(`${path.relative(ROOT, file)}:${hit}`);
+      for (const hit of writesIn(readFileSync(file, "utf8"))) offenders.push(`${relPosix(ROOT, file)}:${hit}`);
     }
     expect(offenders).toEqual([]);
   });
 
   it("the allow-list is one file", () => {
-    expect([...MAY_WRITE].map((f) => path.relative(ROOT, f))).toEqual(["src/lib/captured-chat.ts"]);
+    expect([...MAY_WRITE].map((f) => relPosix(ROOT, f))).toEqual(["src/lib/captured-chat.ts"]);
   });
 
   it("in the helper, every statement that deletes a connect request's chat deletes its description too", () => {
@@ -257,7 +258,7 @@ describe("nothing outside captured-chat.ts writes the captured chat or the descr
   });
 
   it("the scan can see the files that matter (so the guard is not vacuous)", () => {
-    const files = [...walk(path.join(ROOT, "src")), ...walk(path.join(ROOT, "scripts"))].map((f) => path.relative(ROOT, f));
+    const files = [...walk(path.join(ROOT, "src")), ...walk(path.join(ROOT, "scripts"))].map((f) => relPosix(ROOT, f));
     for (const f of [
       "src/lib/captured-chat.ts",
       "src/lib/group-add.ts",

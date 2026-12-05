@@ -16,6 +16,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const SRC = path.join(ROOT, "src");
@@ -74,7 +75,7 @@ function reachable(entry: string, stop: string[]): Set<string> {
   const stack = [entry];
   while (stack.length) {
     const f = stack.pop()!;
-    const rel = path.relative(ROOT, f);
+    const rel = relPosix(ROOT, f);
     if (seen.has(rel)) continue;
     seen.add(rel);
     if (stop.includes(rel)) continue;
@@ -84,14 +85,27 @@ function reachable(entry: string, stop: string[]): Set<string> {
 }
 
 describe("monthly lists are read by the model, never by code", () => {
+  it("the scan sees the production files and can match an import of the fixture (so it is not vacuous)", () => {
+    const seen = prodFiles.map((f) => relPosix(ROOT, f));
+    expect(seen.length).toBeGreaterThan(100);
+    for (const f of [READER, DIGEST_READER, DOOR]) expect(seen, f).toContain(f);
+    expect(seen).not.toContain(FIXTURE);
+    // The tests do import the fixture: the same comparison finds them, so a
+    // production importer could not slip past it.
+    const testImporters = walk(SRC)
+      .filter(isTest)
+      .filter((f) => importsOf(f).some((i) => relPosix(ROOT, i) === FIXTURE));
+    expect(testImporters.length).toBeGreaterThan(0);
+  });
+
   it("no production file imports the legacy reader fixture", () => {
-    const offenders = prodFiles.filter((f) => importsOf(f).some((i) => path.relative(ROOT, i) === FIXTURE));
-    expect(offenders.map((f) => path.relative(ROOT, f))).toEqual([]);
+    const offenders = prodFiles.filter((f) => importsOf(f).some((i) => relPosix(ROOT, i) === FIXTURE));
+    expect(offenders.map((f) => relPosix(ROOT, f))).toEqual([]);
   });
 
   it("no production file defines the old readers", () => {
     const offenders = prodFiles.filter((f) => OLD_READER.test(readFileSync(f, "utf8")));
-    expect(offenders.map((f) => path.relative(ROOT, f))).toEqual([]);
+    expect(offenders.map((f) => relPosix(ROOT, f))).toEqual([]);
   });
 
   it("the admin-group route reaches the monthly reader only through its model door", () => {

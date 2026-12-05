@@ -58,6 +58,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 const REPO = path.resolve(__dirname, "../../..");
 const ROOTS = ["src", "scripts", "e2e"].map((d) => path.join(REPO, d));
@@ -95,7 +96,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const FILES = ROOTS.flatMap((r) => walk(r));
-const rel = (f: string) => path.relative(REPO, f);
+const rel = (f: string) => relPosix(REPO, f);
 
 /** A price or threshold table entry: `"claude-sonnet-4-5": { … }` or
  *  `"claude-sonnet-4-5": 1_024,`. Keyed BY the model, not pinned TO it. */

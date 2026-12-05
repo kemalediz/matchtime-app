@@ -15,7 +15,7 @@
  *
  * Made-up people and simulated numbers; no model is called.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { makeDb, row, type Row } from "./fake-message-db";
 
 const NAMES = ["analyzedMessage", "groupMessage", "adminGroupMessage", "messageMentions", "deletedMessage", "sentNotification", "botJob", "user", "membership", "userAlias", "organisation", "adminSquadProposal", "adminFeeProposal", "formNote", "ratingAdjustment", "windowVerdict", "partnerAsk", "onboardingSession", "clubConnect"];
@@ -64,6 +64,12 @@ async function askAbout(bare: string, body: string, ref: string, at: Date): Prom
 }
 
 beforeEach(() => {
+  // The stored rows are dated around NOW, and a change only reaches copies
+  // from the 14 days before the moment it is applied (WINDOW_MS in
+  // message-change.ts). Pin the clock to NOW so the window holds whatever
+  // day the suite runs; on the real clock every change found nothing from
+  // 29 Nov 2026 on. Only Date is faked: timers and promises run as normal.
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   for (const k of NAMES) T[k] = [];
   T.user.push({ id: "u-sam", name: "Sam Sample" }, { id: "u-ali", name: "Ali Example" });
   T.organisation.push({ id: ORG, whatsappGroupId: G, adminGroupId: HQ });
@@ -82,6 +88,10 @@ beforeEach(() => {
     row({ waMessageId: gid("ALIHQ0000001", ALI, HQ), orgId: ORG, fromMatchTime: false, senderUserId: "u-ali", text: KEEP, askRef: null, createdAt: ago(14) }),
     row({ waMessageId: `group:${gid("SAMMSG000001", SAM)}`, orgId: ORG, fromMatchTime: false, senderUserId: "u-sam", text: SECRET, askRef: null, createdAt: ago(30) }),
   );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function everythingShown(): Promise<string> {
