@@ -26,6 +26,7 @@ import { spawnSync } from "node:child_process";
 import { statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { IS_WINDOWS, POSIX_SH, shPath } from "./support/posix-shell";
 
 const SCRIPT = path.resolve(__dirname, "../../../scripts/deploy-pi.sh");
 
@@ -58,7 +59,7 @@ function fixture(name: string, rows: Row[]): string {
 }
 
 function run(env: Record<string, string>) {
-  const r = spawnSync("sh", [SCRIPT], {
+  const r = spawnSync(POSIX_SH, [shPath(SCRIPT)], {
     encoding: "utf8",
     env: { ...process.env, MT_DEPLOY_DRY_RUN: "1", ...env },
   });
@@ -69,7 +70,7 @@ function run(env: Record<string, string>) {
 function runProcs(rows: Row[], env: Record<string, string> = {}) {
   const name = Math.random().toString(36).slice(2);
   return run({
-    MT_DEPLOY_FAKE_PROCS: fixture(name, rows),
+    MT_DEPLOY_FAKE_PROCS: shPath(fixture(name, rows)),
     MT_BOT_DIR: MT_DIR,
     ...env,
   });
@@ -91,6 +92,16 @@ describe("scripts/deploy-pi.sh — exit-code contract", () => {
   const runDryRun = (fakeCount: string) => run({ MT_DEPLOY_FAKE_COUNT: fakeCount });
 
   it("is executable", () => {
+    if (IS_WINDOWS) {
+      // NTFS has no execute bit, so statSync never reports one here. The
+      // Pi's checkout gets the mode git records, so check that instead.
+      const r = spawnSync("git", ["ls-files", "-s", "--", path.basename(SCRIPT)], {
+        encoding: "utf8",
+        cwd: path.dirname(SCRIPT),
+      });
+      expect(r.stdout, r.stderr).toMatch(/^100755 /);
+      return;
+    }
     // eslint-disable-next-line no-bitwise
     expect(statSync(SCRIPT).mode & 0o111).toBeGreaterThan(0);
   });
@@ -119,9 +130,13 @@ describe("scripts/deploy-pi.sh — exit-code contract", () => {
     // `pgrep -f "sh -c node --env-file"` also matches the invoking
     // shell's own command line — that false positive cost us during
     // diagnosis. The script must exclude itself and its children.
-    const r = spawnSync("grep", ["-c", "pgrep_exclude_self\\|-a $$\\|\\$\\$", SCRIPT], {
-      encoding: "utf8",
-    });
+    // grep runs through the POSIX shell so Windows finds Git's grep; the
+    // pattern and the file go in as arguments, untouched.
+    const r = spawnSync(
+      POSIX_SH,
+      ["-c", 'grep -c "$1" "$2"', "sh", "pgrep_exclude_self\\|-a $$\\|\\$\\$", shPath(SCRIPT)],
+      { encoding: "utf8" },
+    );
     expect(Number(r.stdout.trim())).toBeGreaterThan(0);
   });
 });
@@ -262,12 +277,12 @@ describe("scripts/deploy-pi.sh — fails closed when ownership is undeterminable
   });
 
   it("refuses to let a fixture process table drive a REAL run", () => {
-    const r = spawnSync("sh", [SCRIPT], {
+    const r = spawnSync(POSIX_SH, [shPath(SCRIPT)], {
       encoding: "utf8",
       env: {
         ...process.env,
         MT_DEPLOY_DRY_RUN: "0",
-        MT_DEPLOY_FAKE_PROCS: fixture("real-mode", [[42225, MT_DIR, WRAPPER]]),
+        MT_DEPLOY_FAKE_PROCS: shPath(fixture("real-mode", [[42225, MT_DIR, WRAPPER]])),
       },
     });
     expect(r.status).toBe(3);
