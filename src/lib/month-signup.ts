@@ -35,6 +35,7 @@ import { appUrl } from "./app-url";
 import { isClubOperational } from "./club-approval-state";
 import { SETUP_STAGE_SELECT, isClubSettingUp } from "./club-setup-rules";
 import { formatLondon, londonDateTimeToUtc } from "./london-time";
+import { dateKeyOf, isPausedKickoff, monthFullyPaused } from "./cancel-until-rules";
 import { hasMatchForSlot, isSameRecurringFixture, type RecurringFixtureKey } from "./match-slot";
 import type { MonthlyReading } from "./monthly-reader-prompt";
 import { weekListHash } from "./monthly-week-rules";
@@ -400,18 +401,29 @@ export async function openDueMonthLists(orgId: string, now: Date = new Date()): 
   const next = nextMonthStart(current);
   // The months a new month may carry its regulars from: the one before,
   // stepping back over the club's break months (A3).
+  const activities = await db.activity.findMany({
+    where: { orgId, isActive: true },
+    select: { id: true, venue: true, dayOfWeek: true, time: true, deadlineHours: true, pausedUntil: true, sport: { select: { playersPerTeam: true } } },
+    orderBy: { createdAt: "asc" },
+  });
   const carryFrom = (monthStart: string) => carryFromMonthStart(monthStart, org.seasonBreakMonths);
-  const [activities, months] = await Promise.all([
-    db.activity.findMany({
-      where: { orgId, isActive: true },
-      select: { id: true, venue: true, dayOfWeek: true, time: true, deadlineHours: true, sport: { select: { playersPerTeam: true } } },
-      orderBy: { createdAt: "asc" },
-    }),
-    db.squadMonth.findMany({
-      where: { orgId, monthStart: { in: [...new Set([carryFrom(current), carryFrom(next), current, next])].map(monthStartToDate) } },
-      select: { id: true, monthStart: true, activityId: true, activity: { select: { venue: true, dayOfWeek: true } } },
-    }),
-  ]);
+  // NO GAMES UNTIL A DATE (2026-12-05, cancel-until.ts): the months a new
+  // month may carry from, the one before first, then on back while the
+  // club's pause covers the month whole (no month was made for it). The
+  // first of them the fixture has a month for is the one carried.
+  const carryChain = (monthStart: string): string[] => {
+    const out = [carryFrom(monthStart)];
+    for (let n = 0; n < 12; n++) {
+      const last = out[out.length - 1];
+      if (!activities.some((a) => monthFullyPaused(last, a.dayOfWeek, a.time, dateKeyOf(a.pausedUntil)))) break;
+      out.push(carryFrom(last));
+    }
+    return out;
+  };
+  const months = await db.squadMonth.findMany({
+    where: { orgId, monthStart: { in: [...new Set([...carryChain(current), ...carryChain(next), current, next])].map(monthStartToDate) } },
+    select: { id: true, monthStart: true, activityId: true, activity: { select: { venue: true, dayOfWeek: true } } },
+  });
   const fixtureKey = (a: { venue: string; dayOfWeek: number }) => `${a.dayOfWeek}|${a.venue}`;
   const monthsOf = (monthStart: string) => months.filter((m) => m.monthStart.toISOString().slice(0, 10) === monthStart);
 
@@ -420,16 +432,19 @@ export async function openDueMonthLists(orgId: string, now: Date = new Date()): 
   // opens as usual, carrying the regulars of the last month played.
   for (const monthStart of [current, next].filter((m) => !isBreakMonth(org.seasonBreakMonths, m))) {
     const have = new Set(monthsOf(monthStart).map((m) => fixtureKey(m.activity)));
-    const before = monthsOf(carryFrom(monthStart));
+    const chain = carryChain(monthStart);
     const done = new Set<string>();
     for (const a of activities) {
       const key = fixtureKey(a);
       if (have.has(key) || done.has(key)) continue;
       done.add(key);
       // The Activity the month before used, when it is still active.
-      const prior = before.find((m) => fixtureKey(m.activity) === key);
+      const prior = chain.map((c) => monthsOf(c).find((m) => fixtureKey(m.activity) === key)).find(Boolean);
       const activity = (prior && activities.find((x) => x.id === prior.activityId)) || a;
-      const first = firstKickoffOf(monthStart, activity.dayOfWeek, activity.time);
+      // The month's first game after any pause (cancel-until.ts): a month
+      // the pause covers has none, so no list, no month and no notice.
+      const pause = dateKeyOf(activity.pausedUntil);
+      const first = pause === null ? firstKickoffOf(monthStart, activity.dayOfWeek, activity.time) : (monthKickoffs(monthStart, activity.dayOfWeek, activity.time).find((k) => !isPausedKickoff(k, pause)) ?? null);
       if (!first) continue;
       if (!listOpenDue({ now, opensAt: listOpensAt(first, org.monthListOpensDaysBefore), firstKickoff: first, quiet })) continue;
       // THE FIRST MONTH IS THE ORGANISER'S (A1, 2026-10-29). With no month
@@ -532,6 +547,10 @@ export async function openMonthList(args: {
 }): Promise<string | null> {
   const { orgId, activity, monthStart, now } = args;
   const fixture = { orgId, venue: activity.venue, dayOfWeek: activity.dayOfWeek };
+  // No games until a date (2026-12-05, cancel-until.ts): read here, so every
+  // caller (the poll, an organiser starting the month) honours it.
+  const pause = dateKeyOf((await db.activity.findUnique({ where: { id: activity.id }, select: { pausedUntil: true } }))?.pausedUntil);
+  const { cancelledAtKey } = pause === null ? { cancelledAtKey: null } : await import("./month-close");
   // The format's places, for each game's row; never changed by the open
   // squad (open-squad.ts), which only lifts the cap on the regulars.
   const maxRegulars = activity.sport.playersPerTeam * 2;
@@ -587,6 +606,26 @@ export async function openMonthList(args: {
       const taken = [...have.map((m) => ({ ...fixture, instant: m.date })), ...cancelled.map((m) => ({ ...m.activity, instant: m.date }))];
       let games = have.length;
       for (const kickoff of monthKickoffs(monthStart, activity.dayOfWeek, activity.time)) {
+        // A kickoff in the pause, gone by or not: a CANCELLED row, so every
+        // month reader (which counts a kickoff with no row as a game) leaves
+        // it out, recorded as called off before anybody joined the month,
+        // so no regular is credited for it. Not one of the month's games.
+        if (isPausedKickoff(kickoff, pause) && cancelledAtKey) {
+          if (hasMatchForSlot({ ...fixture, instant: kickoff }, taken)) continue;
+          const off = await tx.match.create({
+            data: {
+              activityId: activity.id,
+              date: kickoff,
+              maxPlayers: maxRegulars,
+              attendanceDeadline: new Date(kickoff.getTime() - activity.deadlineHours * HOUR_MS),
+              status: "CANCELLED",
+            },
+            select: { id: true },
+          });
+          await tx.sentNotification.create({ data: { key: cancelledAtKey(orgId, off.id), kind: "month-cancelled-at", createdAt: now } });
+          taken.push({ ...fixture, instant: kickoff });
+          continue;
+        }
         if (kickoff.getTime() <= now.getTime()) continue;
         if (hasMatchForSlot({ ...fixture, instant: kickoff }, taken)) continue;
         await tx.match.create({
@@ -1697,3 +1736,4 @@ export async function signupListPosts(
   }
   return { posts: out, months };
 }
+

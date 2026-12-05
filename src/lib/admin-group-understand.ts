@@ -1214,6 +1214,9 @@ async function understandInTrace(input: UnderstandInput, seen: { reading: HqRead
           pastGame: facts.pastGame === true,
           addressed: true,
           now,
+          // Every game up to a date, or the break over (2026-12-05,
+          // cancel-until.ts): the same gate, the same door.
+          ...(facts.everyGame ? { range: { everyGame: true, untilDate: facts.untilDate ?? null, backFrom: facts.backFrom ?? null } } : {}),
         });
         return r ? said(r.outcome, r.replyText) : null;
       }

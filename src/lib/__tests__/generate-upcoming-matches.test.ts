@@ -144,3 +144,35 @@ describe("a season break (2026-10-29)", () => {
     expect((await generateUpcomingMatches({ now: NOW })).created).toBe(1);
   });
 });
+
+// "No games until a declared date" (2026-12-05, cancel-until.ts): every
+// club, weekly or monthly. The next game is Fri 16 Oct 2026.
+describe("a pause until a declared date (2026-12-05)", () => {
+  it("a weekly club: no game on or before the declared London day", async () => {
+    dbMock.activity.findMany.mockResolvedValue([activity({ pausedUntil: new Date("2026-10-16T00:00:00.000Z") })]);
+    expect((await generateUpcomingMatches({ now: NOW })).created).toBe(0);
+    expect(dbMock.match.create).not.toHaveBeenCalled();
+  });
+
+  it("a monthly club: the same", async () => {
+    dbMock.activity.findMany.mockResolvedValue([activity({ pausedUntil: new Date("2026-11-30T00:00:00.000Z"), org: org({ squadMode: "monthly", seasonBreakMonths: [] }) })]);
+    expect((await generateUpcomingMatches({ now: NOW })).created).toBe(0);
+  });
+
+  it("generation resumes after it: a pause that ended the day before changes nothing", async () => {
+    dbMock.activity.findMany.mockResolvedValue([activity({ pausedUntil: new Date("2026-10-15T00:00:00.000Z") })]);
+    const r = await generateUpcomingMatches({ now: NOW });
+    expect(r.created).toBe(1);
+    expect(dbMock.match.create.mock.calls[0][0].data.date).toEqual(FRI_KICKOFF);
+  });
+
+  it("the other activities of the club are still made", async () => {
+    dbMock.activity.findMany.mockResolvedValue([
+      activity({ id: "act-paused", pausedUntil: new Date("2027-01-11T00:00:00.000Z") }),
+      activity({ id: "act-tue", name: "Tuesday 5s", dayOfWeek: 2, venue: "Goals", pausedUntil: null }),
+    ]);
+    const r = await generateUpcomingMatches({ now: NOW });
+    expect(r.created).toBe(1);
+    expect(dbMock.match.create.mock.calls[0][0].data.activityId).toBe("act-tue");
+  });
+});

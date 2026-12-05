@@ -366,6 +366,43 @@ export default async function AdminGuidePage() {
         silently) and <strong>Restore cancelled</strong>.
       </p>
 
+      <h3>No games until a date</h3>
+      <p>
+        For a winter break or a long holiday: every game of a weekly game up to
+        and including the day you pick is cancelled, and MatchTime makes no new
+        ones before it. Games start again on the first game day after it.
+      </p>
+      <ol>
+        <li>
+          In your admin group, tag MatchTime: &quot;@Match Time cancel all games
+          until 11 January&quot; or &quot;@Match Time no football until
+          February&quot;. A DM to MatchTime works too, and so does the
+          players&apos; group if your club has no admin group.
+        </li>
+        <li>
+          Or open <strong>Activities</strong>, pick the day under{" "}
+          <strong>No games until</strong> on the game&apos;s row and press{" "}
+          <strong>Cancel games</strong>.
+        </li>
+      </ol>
+      <p>
+        If the date isn&apos;t clear, or your club has more than one weekly game
+        and you didn&apos;t say which, MatchTime asks. Only an owner or admin
+        can do it.
+      </p>
+      <p>
+        <em>What the group is told:</em>{" "}One message listing the dates that
+        are off and the day games are back. Regulars of a monthly squad are
+        credited for the games called off, the same as when you cancel one
+        game.
+      </p>
+      <p>
+        To end the break early, say &quot;@Match Time we&apos;re back from 4
+        January&quot;, or press <strong>Back on now</strong> on the
+        Activities page. The games the break called off from that day on come
+        back; a game you cancelled on its own stays off.
+      </p>
+
       <h3>Cancel one match</h3>
       <ol>
         <li>Open <strong>Matches</strong> in the menu and pick the match.</li>

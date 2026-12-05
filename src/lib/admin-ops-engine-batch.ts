@@ -390,6 +390,8 @@ export interface AdminOpsBatchDeps extends AdminOpsApplyDeps {
     pastGame?: boolean;
     organiser: boolean;
     now: Date;
+    /** Every game up to a date, or the break over (2026-12-05). */
+    range?: { everyGame: boolean; untilDate: string | null; backFrom: string | null } | null;
   }) => Promise<{ outcome: string; replyText: string | null; react: string | null }>;
   /** "Only Kemal or Hamzah can ask for players." for a player who tagged
    *  MatchTime asking for players (2026-10-28), or for anything else only
@@ -931,7 +933,10 @@ async function runAdminOpsPass(args: AdminOpsBatchArgs): Promise<AdminOpsPassRes
   /** Tagged `other`: answered in one line, outside the engine. */
   const unhandled = new Set<string>();
   /** Tagged cancel / back on: done outside the engine, after this loop. */
-  const cancelAsks = new Map<string, { mode: "cancel" | "restore"; dayPhrase: string | null; pastGame: boolean }>();
+  const cancelAsks = new Map<
+    string,
+    { mode: "cancel" | "restore"; dayPhrase: string | null; pastGame: boolean; range: { everyGame: boolean; untilDate: string | null; backFrom: string | null } | null }
+  >();
   // A player who is not an owner or admin tagging MatchTime for players
   // (2026-10-28): the one line naming who can, as HQ says it. Nothing asked.
   const recruitNotOrganiser = new Map<string, string>();
@@ -984,6 +989,8 @@ async function runAdminOpsPass(args: AdminOpsBatchArgs): Promise<AdminOpsPassRes
           mode: facts.action === "cancel_match" ? "cancel" : "restore",
           dayPhrase: facts.matchDay?.trim() || null,
           pastGame: facts.pastGame === true,
+          // Every game up to a date (2026-12-05, cancel-until.ts).
+          range: facts.everyGame ? { everyGame: true, untilDate: facts.untilDate ?? null, backFrom: facts.backFrom ?? null } : null,
         });
       } else {
         hand(`${facts.action} without an explicit MatchTime tag`);
@@ -1208,7 +1215,7 @@ async function runAdminOpsPass(args: AdminOpsBatchArgs): Promise<AdminOpsPassRes
     };
     const action = ask.mode === "cancel" ? "cancel_match" : "restore_match";
     try {
-      const r = await doCancel({ orgId, lang: state.features.language, mode: ask.mode, dayPhrase: ask.dayPhrase, pastGame: ask.pastGame, organiser, now });
+      const r = await doCancel({ orgId, lang: state.features.language, mode: ask.mode, dayPhrase: ask.dayPhrase, pastGame: ask.pastGame, organiser, now, ...(ask.range ? { range: ask.range } : {}) });
       const done = r.react !== null && r.replyText === null;
       cancelOutcomes.push({
         ...base,

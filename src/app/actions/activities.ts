@@ -204,6 +204,39 @@ export async function setActivityPlayerRange(
   return { ok: true, minPlayers: r.minPlayers, maxPlayers: r.maxPlayers };
 }
 
+/**
+ * No games until a date (2026-12-05), from the activity page: `untilDate`
+ * (YYYY-MM-DD, the last day off) cancels every game of this weekly game up
+ * to and including it and makes none until after it; null lifts the break
+ * now. The same core WhatsApp uses (`cancel-until.ts`), so the players'
+ * group is told the same way. Returns the line to show.
+ */
+export async function setActivityPause(activityId: string, untilDate: string | null): Promise<{ ok: true; message: string } | Refusal> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Not authenticated");
+  const activity = await db.activity.findUnique({ where: { id: activityId }, select: { orgId: true, org: { select: { language: true } } } });
+  if (!activity) throw new Error("Activity not found");
+  await requireOrgAdmin(session.user.id, activity.orgId);
+  const { applyCancelUntilWords } = await import("@/lib/cancel-until");
+  const r = await applyCancelUntilWords({
+    orgId: activity.orgId,
+    mode: untilDate ? "cancel" : "restore",
+    untilDate,
+    backFrom: null,
+    dayPhrase: null,
+    activityId,
+    lang: activity.org?.language ?? null,
+    now: new Date(),
+  });
+  const done = r.outcome === "cancel-until-done" || r.outcome === "cancel-until-unchanged" || r.outcome === "cancel-until-lifted" || r.outcome === "cancel-until-lift-unchanged" || r.outcome === "cancel-until-no-pause";
+  if (!done) return refusal(r.replyText.replace(/\*/g, ""));
+  revalidatePath("/admin/activities");
+  revalidatePath("/matches");
+  revalidatePath("/");
+  // WhatsApp bold (*...*) is not markup on the page.
+  return { ok: true, message: r.replyText.replace(/\*/g, "") };
+}
+
 export async function deleteActivity(activityId: string) {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Not authenticated");

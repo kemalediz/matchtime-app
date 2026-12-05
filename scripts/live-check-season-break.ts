@@ -36,8 +36,11 @@ const CASES: Case[] = [
   { text: "@Match Time no football in December", where: "HQ", want: "break:2026-12|play:" },
   { text: "@Match Time aralık ve ocakta maç yok, şubatta dönüyoruz", where: "HQ", want: "break:2026-12,2027-01|play:2027-02" },
   { text: "no football in December", where: "DM", want: "break:2026-12|play:" },
-  { text: "we're back mid January", where: "DM", want: "break:|play:2027-01" },
-  { text: "ocak ortasında dönüyoruz", where: "DM", want: "break:|play:2027-01" },
+  // Since 2026-12-05 (no games until a date, cancel-until.ts) the break over
+  // on its own is restore_match with every game, from the day back; the code
+  // still lifts a monthly club's break months from that month on.
+  { text: "we're back mid January", where: "DM", want: "back:2027-01-15" },
+  { text: "ocak ortasında dönüyoruz", where: "DM", want: "back:2027-01-15" },
   { text: "@Match Time storm, no game Friday", where: "PG", want: "cancel_match" },
   { text: "are we playing in December?", where: "DM", want: "not-break" },
   { text: "paid for November", where: "DM", want: "not-break" },
@@ -59,7 +62,12 @@ async function main() {
     }
     const ex = await extractForRoute(model, "admin_ops", { id, body: c.text, authorName: "Davide", tagged: true, history: [], lastBotPost: null, now: NOW });
     const f = ex.facts.kind === "admin" ? ex.facts : null;
-    const got = f?.action === "season_break" ? `break:${(f.breakMonths ?? []).join(",")}|play:${(f.playMonths ?? []).join(",")}` : (f?.action ?? "none");
+    const got =
+      f?.action === "season_break"
+        ? `break:${(f.breakMonths ?? []).join(",")}|play:${(f.playMonths ?? []).join(",")}`
+        : f?.action === "restore_match" && f.everyGame
+          ? `back:${f.backFrom ?? ""}`
+          : (f?.action ?? "none");
     const ok = c.want === "not-break" ? !got.startsWith("break:") : got === c.want && (c.want === "cancel_match" || route === "admin_ops");
     if (ok) pass++;
     console.log(`${ok ? "PASS" : "FAIL"} ${c.where} ${JSON.stringify(c.text)} routed ${route} extractor ${got} (want ${c.want})`);

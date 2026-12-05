@@ -734,14 +734,14 @@ ONE GAME, OR THE CLUB FROM NOW ON. Some actions change one game; others change h
 THE ACTIONS, in the order asked. Most messages ask for one thing, and the list then holds one action. A message that asks for several ("do this, then that", "this and that", "bunu yap, sonra şunu") lists each one, in the order the message asks for them: code does them in that order, so a later action counts what an earlier one changed ("the places left" after a switch are the new size's), and a later action is never dropped because an earlier one is there. Each request is one action, however many places or people it names: finding players from several places is ONE recruit with every place in playersFrom, and what several players on a monthly list cover is ONE month_coverage with all of them in coveredRefs. Who plays (somebody in, out or on the bench), the teams and a score are read elsewhere and are never in this list. A message that asks for nothing at all is one "other": a question, an opinion or a discussion about whether to do something ("should we cancel?", "should Bilal play free?", "shall we try the pool?"); so is a part of a longer message that asks MatchTime for something none of these actions does, in its place in the list.
 Finding players:
   "recruit" find players who are not in the squad yet, or invite particular people to play; playersFrom says who or from where. Showing, listing or counting the squad is "other", and so is talking about another club or the player pool.
-One game:
-  "cancel_match" call off one of the club's games: cancel it, it is not happening, no game. Of a game whose time has gone: it never took place ("it didn't happen", "olmadı").
-  "restore_match" put a called-off game back on: it is back on, uncancel it, it goes ahead after all. Of a game whose time has gone: it did take place after all.
+One game, or every game up to a date:
+  "cancel_match" call games off. ONE game: cancel it, it is not happening, no game; of a game whose time has gone, it never took place ("it didn't happen", "olmadı"). EVERY game from now up to a date, a break ("cancel all games until 11 January", "no football until February", "11 Ocak'a kadar maç yok"): everyGame true.
+  "restore_match" put games back on. ONE game: it is back on, uncancel it, it goes ahead after all; of a game whose time has gone, it did take place after all. A break over, the games back from a day or now ("we're back from 4 January", "we're back mid January", "the break is over", "4 Ocak'tan itibaren dönüyoruz"): everyGame true.
   "switch_format" play ONE game with a different number a side, bigger or smaller ("make it 8 aside", "6 a side on Monday"), or a yes to MatchTime's own offer to switch a game ("Shall we go 8-a-side?"). Asking whether to switch, or talking about it, is "other".
   "move_game" change when a game kicks off: ONE game to another time, or to another day of its own week ("move Monday's game to 8:15", "tonight we start at 8"), or the club's weekly game from now on ("from now on we kick off at 8:15", "we play Tuesdays from now on"). A different number a side is "switch_format". Asking what time a game is, or talking about a time, is "other".
   "fee_waiver" give named players a free place, so they owe nothing for a game, or take one back, said as a request or simply stated, often with the reason (he washed the bibs, she booked the pitch). "Free" as in able to play ("I'm free Tuesday", "Tom's free Friday if you need one") is not this.
 The club, from now on:
-  "season_break" no football for a whole MONTH or more ("no football in December", "aralıkta maç yok"), or the football is back in a month ("we're back in January", "ocakta başlıyoruz"). One game off ("no game Friday", "bu hafta maç yok") is "cancel_match".
+  "season_break" whole calendar MONTHS named as having no football ("no football in December", "aralıkta maç yok"). Every game from now up to a date ("until February", "şubata kadar") is "cancel_match" with everyGame; the games back ("we're back in January") is "restore_match" with everyGame; one game off ("no game Friday", "bu hafta maç yok") is "cancel_match".
   "set_venue" tell MatchTime where the club plays: name its pitch or venue, or pick one of the places MatchTime listed. Asking where the game is, or talking about a pitch, is "other".
   "quiet_hours" switch the club's quiet hours (the night hours MatchTime holds its own messages in) off or on, or set when they start or end. Asking about them, or talking about them, is "other".
   "player_numbers" set how many players the club's game is played with every week: the fewest (MatchTime warns about low numbers only below it), the most (a game may then be made bigger, up to it), or both ("we can play with 12", "we play 12 to 16", "up to 8 a side", "max 14 again", "set the minimum to 10"), or the fewest back to two full sides ("back to full teams"). Saying how many are coming, or asking how many are needed, is "other".
@@ -766,9 +766,12 @@ Finding players:
     "everywhere" or "wherever you can" ("her yerden", "nereden olursa") is the three places. An answer to MatchTime's own question about where to look (MATCHTIME'S LAST POST, or the message replied to) is recruit from the places it picks, however short: "both" is the two places the question offers (of three, the partner clubs and the pool), "all" is every place it offers, and a yes to a question offering one place is that place.
   lookbackMatches (recruit from the club): how many recent matches to draw the club's own players from ("the last 5 matches" is 5, "the last couple of games" is 2); 0 when no number is named.
   clubRef (recruit from partners): the other club's name as written, without a Turkish case ending ("Sutton'a" is "Sutton"); "" when no club is named.
-One game:
-  matchDay (cancel_match, restore_match, fee_waiver, player_numbers, switch_format): the day named for the game, as written ("tonight", "next Friday", "cuma", "last Tuesday"); "" when none or only "this week".
-  pastGame (cancel_match, restore_match): true when the game meant has already been, or should have been, played: it says the game didn't happen or did happen after all, or names a game gone by ("last Tuesday's", "the last match", "yesterday", "dün", "geçen hafta").
+One game, or every game up to a date:
+  matchDay (cancel_match, restore_match, fee_waiver, player_numbers, switch_format): the day named for the game, as written ("tonight", "next Friday", "cuma", "last Tuesday"); with everyGame, the weekday of the weekly game meant ("the Friday games" is "Friday"); "" when none or only "this week".
+  pastGame (cancel_match, restore_match): true when the game meant has already been, or should have been, played: it says the game didn't happen or did happen after all, or names a game gone by ("last Tuesday's", "the last match", "yesterday", "dün", "geçen hafta"). Always false with everyGame.
+  everyGame (cancel_match, restore_match): true when it is about every game up to a date (a break) or the break being over, not one game.
+  untilDate (cancel_match with everyGame): the LAST day with no games, as "YYYY-MM-DD", worked out from NOW: "until 11 January" in December 2026 is "2027-01-11"; "until February" is the last day of January, "2027-01-31"; "till the new year" is "2026-12-31". "" when no one day can be told ("January or February", "for a while", "until it's warmer"): MatchTime then asks.
+  backFrom (restore_match with everyGame): the FIRST day the games are back, as "YYYY-MM-DD", worked out from NOW: "we're back from 4 January" is "2027-01-04", "back in January" is "2027-01-01", "back mid January" is "2027-01-15". "" for back now ("the break is over", "we're back").
   size (switch_format): the number of players said for that game, as written ("8 aside" is 8, "16 players" is 16); for a yes to MatchTime's offer, the number a side the offer names; 0 when none is said.
   aSide (switch_format, player_numbers): true when the numbers count the players on ONE side, however it is written ("8 aside", "5aside", "5-a-side", "6 to 8 a side", "8'e 8", "6 kişilik oynayalım", MatchTime's "8-a-side"); false when they count everyone ("12 players", "16 kişiyle").
   game (move_game): the number of the game meant in GAMES TO COME: the one the message names by its day or date ("Monday's", "the 23rd", "pazartesi"), the first that fits for "tonight", "this week" or "next week", and the first when it names none and every game listed is the same weekly game. For the weekly game from now on, any game of that weekly game. 0 when none is listed, or the games listed are different weekly games and the message names none (MatchTime then asks which). An answer to MatchTime's question which game to move is move_game, with the game the answer picks and the day and time that question names.
@@ -778,8 +781,8 @@ One game:
   coveredRefs (fee_waiver, bulk_payment, month_coverage): the people the action is about, one entry each, as written: those given or losing the free place, those paid for, or the player whose month it is. "he" or "him" is the person named, else the author of the quoted message. [] for an answer to MatchTime's question that names nobody.
   undo (fee_waiver): true when it takes a free place back.
 The club, from now on:
-  breakMonths (season_break): each month with no football, as "YYYY-MM", the next such month from NOW ("December" in October 2026 is "2026-12"; "December and January" is both).
-  playMonths (season_break): each month the football is on or back in, as "YYYY-MM" the same way.
+  breakMonths (season_break): each month named with no football, as "YYYY-MM", the next such month from NOW ("December" in October 2026 is "2026-12"; "December and January" is both).
+  playMonths (season_break): the month the same message says the football is back in, after the months off, as "YYYY-MM" the same way; [] when it says none.
   venueName (set_venue): the pitch or venue as named, without a Turkish case ending ("Powerleague Shoreditch'te" is "Powerleague Shoreditch"). For a pick from MatchTime's numbered list of places, the name that list was for.
   venueChoice (set_venue): the number of the place picked from MatchTime's list ("2", "the second one", "ikincisi" is 2); 0 when the message names the place itself.
   quietOff (quiet_hours): true when it switches quiet hours off, so MatchTime posts at any hour; false when it switches them on or sets their times.
@@ -845,7 +848,7 @@ Talk about a club or the pool, not a request:
   "Sutton were great last week" / "Sutton geçen hafta çok iyi oynadı" -> other, toMatchTime false
   "did Sutton ever get back to us?" -> other, toMatchTime false
   "the pool lad last week was good" / "geçen haftaki havuz oyuncusu iyiydi" -> other, toMatchTime false
-One game off, or back on (pastGame false unless shown):
+One game off, or back on (pastGame and everyGame false unless shown):
   "Cancel the session" / "maçı iptal et" -> cancel_match, matchDay ""
   "storm, no game Friday" / "bu hafta maç yok" -> cancel_match, matchDay "Friday" / ""
   "it's back on, uncancel Friday" / "maç yapılıyor, iptali geri al" -> restore_match, matchDay "Friday" / ""
@@ -853,6 +856,15 @@ One game off, or back on (pastGame false unless shown):
   "cancel the last match, we didn't play" / "geçen haftaki maçı iptal et, oynamadık" -> cancel_match, matchDay "" / "geçen hafta", pastGame true
   "Tuesday's game did go ahead after all" / "salı maçı aslında oynandı" -> restore_match, matchDay "Tuesday" / "salı", pastGame true
   "should we cancel Friday?" / "the session should be cancelled anyway" -> other, toMatchTime false
+Every game up to a date, a break, or the break over (NOW is Saturday 5 December 2026 here):
+  "@Match Time cancel all games until 11 January" / "@Match Time 11 Ocak'a kadar tüm maçları iptal et" -> cancel_match, everyGame true, untilDate "2027-01-11"
+  "@Match Time no football until February" / "@Match Time şubata kadar maç yok" -> cancel_match, everyGame true, untilDate "2027-01-31"
+  "@Match Time cancel the Friday games until the new year" / "@Match Time yılbaşına kadar cuma maçlarını iptal et" -> cancel_match, everyGame true, untilDate "2026-12-31", matchDay "Friday" / "cuma"
+  "@Match Time no games till January or February" / "@Match Time ocak ya da şubata kadar maç yok" -> cancel_match, everyGame true, untilDate ""
+  "@Match Time we're back from 4 January" / "@Match Time 4 Ocak'tan itibaren dönüyoruz" -> restore_match, everyGame true, backFrom "2027-01-04"
+  "@Match Time we're back mid January" / "@Match Time ocak ortasında dönüyoruz" -> restore_match, everyGame true, backFrom "2027-01-15"
+  "@Match Time the break is over, games are back on" / "@Match Time ara bitti, maçlar başlıyor" -> restore_match, everyGame true, backFrom ""
+  "See you lot in January or February" / "ocakta ya da şubatta görüşürüz" -> other, toMatchTime false
 One game a different size:
   "@Match Time make it 8 aside" / "@Match Time 8'e 8 yapalım" -> switch_format, size 8, aSide true
   "@Match Time 6 kişilik oynayalım" / "@Match Time let's play 6 a side" -> switch_format, size 6, aSide true
@@ -886,10 +898,9 @@ How much of the month a player on a monthly list covers:
   "whole month" / "ayın tamamı", answering MatchTime's "Tom on the November list: whole month, or just the games left?" -> month_coverage, coveredRefs [], coverage "whole"
   "just the games left" / "sadece kalanlar" answering the same -> month_coverage, coveredRefs [], coverage "left"
   "@Match Time how many games does Dan cover?" / "@Match Time Dan kaç maç ödedi?" -> other
-A month or more off, or back (NOW is October 2026 here):
+Whole months named off (NOW is October 2026 here):
   "@Match Time no football in December" / "@Match Time aralıkta maç yok" -> season_break, breakMonths ["2026-12"]
   "no games December or January, back in February" / "aralık ve ocakta maç yok, şubatta dönüyoruz" -> season_break, breakMonths ["2026-12","2027-01"], playMonths ["2027-02"]
-  "@Match Time we're back mid January" / "@Match Time ocak ortasında dönüyoruz" -> season_break, playMonths ["2027-01"]
   "are we playing in December?" / "aralıkta maç var mı?" -> other
 The club's pitch:
   "@Match Time our pitch is Goals Sutton" / "@Match Time sahamız Goals Sutton" -> set_venue, venueName "Goals Sutton"
@@ -1154,6 +1165,12 @@ const ADMIN_ACTION_SCHEMA = {
     matchDay: { type: "string" },
     // cancel_match / restore_match (2026-10-28): a game whose time has gone.
     pastGame: { type: "boolean" },
+    // cancel_match / restore_match (2026-12-05, cancel-until.ts): every game
+    // up to a date, or the break over; the last day off and the first day
+    // back, "YYYY-MM-DD" ("" when none can be told).
+    everyGame: { type: "boolean" },
+    untilDate: { type: "string" },
+    backFrom: { type: "string" },
     phrase: { type: "string" },
     remindAt: { type: "string" },
     note: { type: "string" },
@@ -1201,7 +1218,7 @@ const ADMIN_ACTION_SCHEMA = {
     // last, 5 of 5, as the old flat schema's action-first order was).
     words: { type: "string" },
   },
-  required: ["action", "payerRef", "count", "coveredRefs", "undo", "matchDay", "pastGame", "phrase", "remindAt", "note", "lookbackMatches", "playersFrom", "clubRef", "venueName", "venueChoice", "breakMonths", "playMonths", "quietOff", "quietFrom", "quietTo", "minPlayers", "maxPlayers", "fullTeams", "openSquadOff", "size", "aSide", "game", "newDay", "newTime", "everyWeek", "coverage", "words"],
+  required: ["action", "payerRef", "count", "coveredRefs", "undo", "matchDay", "pastGame", "everyGame", "untilDate", "backFrom", "phrase", "remindAt", "note", "lookbackMatches", "playersFrom", "clubRef", "venueName", "venueChoice", "breakMonths", "playMonths", "quietOff", "quietFrom", "quietTo", "minPlayers", "maxPlayers", "fullTeams", "openSquadOff", "size", "aSide", "game", "newDay", "newTime", "everyWeek", "coverage", "words"],
   additionalProperties: false,
 } as const;
 
@@ -1553,6 +1570,9 @@ function adminStepFacts(raw: Record<string, unknown>, toMatchTime: boolean, bad:
   // can be asked or DM'd. The narrower reading wins.
   const clubRef = named ? "" : typeof raw.clubRef === "string" ? raw.clubRef.trim() : "";
   const from = named ? new Set<"club" | "partners" | "pool">() : playersFromOf(raw.playersFrom);
+  const untilDate = action === "cancel_match" ? dayKeyOf(raw.untilDate) : null;
+  const backFrom = action === "restore_match" ? dayKeyOf(raw.backFrom) : null;
+  const everyGame = ["cancel_match", "restore_match"].includes(action) && (raw.everyGame === true || untilDate !== null || backFrom !== null);
   const facts: AdminFacts = {
     kind: "admin",
     action: action as AdminFacts["action"],
@@ -1565,7 +1585,13 @@ function adminStepFacts(raw: Record<string, unknown>, toMatchTime: boolean, bad:
     ...(["fee_waiver", "cancel_match", "restore_match", "player_numbers", "switch_format"].includes(action) && typeof raw.matchDay === "string" && raw.matchDay.trim()
       ? { matchDay: raw.matchDay.trim() }
       : {}),
-    ...(["cancel_match", "restore_match"].includes(action) && raw.pastGame === true ? { pastGame: true } : {}),
+    ...(["cancel_match", "restore_match"].includes(action) && raw.pastGame === true && !everyGame ? { pastGame: true } : {}),
+    // Every game up to a date, or the break over (2026-12-05,
+    // cancel-until.ts). A well-formed day alone says so too. Only
+    // "YYYY-MM-DD"; anything else is no day, and MatchTime asks.
+    ...(everyGame ? { everyGame: true as const } : {}),
+    ...(everyGame && action === "cancel_match" && untilDate ? { untilDate } : {}),
+    ...(everyGame && action === "restore_match" && backFrom ? { backFrom } : {}),
     ...(typeof raw.phrase === "string" && raw.phrase ? { phrase: raw.phrase } : {}),
     ...(typeof raw.remindAt === "string" && raw.remindAt.trim() ? { remindAt: raw.remindAt.trim() } : {}),
     ...(typeof raw.note === "string" && raw.note ? { note: raw.note } : {}),
@@ -1640,6 +1666,11 @@ function adminStepFacts(raw: Record<string, unknown>, toMatchTime: boolean, bad:
     ...(toMatchTime ? { toMatchTime: true } : {}),
   };
   return facts;
+}
+
+/** A "YYYY-MM-DD" day from the model, trimmed; anything else is null. */
+function dayKeyOf(v: unknown): string | null {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : null;
 }
 
 /** "YYYY-MM" months from the model, deduplicated; anything else dropped. */

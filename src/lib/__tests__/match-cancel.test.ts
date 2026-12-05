@@ -27,6 +27,8 @@ const monthClose = vi.hoisted(() => ({ afterMatchesCancelled: vi.fn() }));
 vi.mock("@/lib/month-close", () => monthClose);
 const guests = vi.hoisted(() => ({ tellGuestsGameOff: vi.fn(), tellGuestsGameBackOn: vi.fn() }));
 vi.mock("@/lib/match-cancel-guests", () => guests);
+const range = vi.hoisted(() => ({ applyCancelUntilWords: vi.fn() }));
+vi.mock("@/lib/cancel-until", () => range);
 
 import { cancelMatchById, hqCancelOrRestore, notPlayedGameLabel, notPlayedReply, playersGroupCancelOrRestore, ratingsClosedLine, restoreMatchById } from "../match-cancel";
 
@@ -108,9 +110,29 @@ describe("cancelMatchById", () => {
     expect((await cancelMatchById("m1", { now: NOW })).kind).toBe("already");
     expect(dbMock.botJob.create).not.toHaveBeenCalled();
   });
+
+  // No games until a declared date (2026-12-05, cancel-until.ts): each game
+  // goes through this same core, and the range posts ONE announcement.
+  it("announce false (a range): the same status, credits and guest DMs, but no post of its own; the credits counted for the caller", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("UPCOMING", "en", "monthly"));
+    monthClose.afterMatchesCancelled.mockResolvedValue({ creditedGames: 1 });
+    expect(await cancelMatchById("m1", { now: NOW, announce: false })).toEqual({ kind: "cancelled", activityName: "Friday Night Football", date: FRI, creditedGames: 1 });
+    expect(dbMock.match.updateMany).toHaveBeenCalledWith({ where: { id: "m1", status: "UPCOMING" }, data: { status: "CANCELLED" } });
+    expect(monthClose.afterMatchesCancelled).toHaveBeenCalledWith("org1", ["m1"]);
+    expect(guests.tellGuestsGameOff).toHaveBeenCalledWith("m1", NOW);
+    expect(dbMock.botJob.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("restoreMatchById", () => {
+  it("announce false (a pause lifted): back on, guests told, no post of its own", async () => {
+    dbMock.match.findUnique.mockResolvedValue(row("CANCELLED"));
+    expect((await restoreMatchById("m1", NOW, { announce: false })).kind).toBe("restored");
+    expect(dbMock.match.updateMany).toHaveBeenCalledWith({ where: { id: "m1", status: "CANCELLED" }, data: { status: "UPCOMING" } });
+    expect(guests.tellGuestsGameBackOn).toHaveBeenCalledWith("m1", NOW);
+    expect(dbMock.botJob.create).not.toHaveBeenCalled();
+  });
+
   it("a monthly club's game back on: its cancelled-week credits are taken back at once (the sweep's one reconcile)", async () => {
     dbMock.match.findUnique.mockResolvedValue(row("CANCELLED", "en", "monthly"));
     expect((await restoreMatchById("m1", NOW)).kind).toBe("restored");
@@ -187,6 +209,58 @@ describe("hqCancelOrRestore", () => {
     expect((await hqCancelOrRestore({ orgId: "org1", lang: "en", mode: "restore", dayPhrase: null, addressed: true, now: NOW }))?.replyText).toBe(
       "There's no cancelled match still to come to put back on.",
     );
+  });
+});
+
+// No games until a declared date (2026-12-05): the same doors, the same
+// organiser gates; a range goes to `cancel-until.ts`.
+describe("a range through the doors (2026-12-05)", () => {
+  const RANGE = { everyGame: true, untilDate: "2027-01-11", backFrom: null };
+  beforeEach(() => {
+    range.applyCancelUntilWords.mockResolvedValue({ outcome: "cancel-until-done", replyText: "✅ Done: no games.", posted: true, changed: true });
+  });
+
+  it("HQ: done and answered, with a tick; no single game picked", async () => {
+    const r = await hqCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: "Monday", addressed: true, now: NOW, range: RANGE });
+    expect(r).toEqual({ outcome: "hq-cancel-until-done", replyText: "✅ Done: no games." });
+    expect(range.applyCancelUntilWords).toHaveBeenCalledWith({ orgId: "org1", mode: "cancel", untilDate: "2027-01-11", backFrom: null, dayPhrase: "Monday", lang: "en", now: NOW });
+    expect(dbMock.match.findMany).not.toHaveBeenCalled();
+  });
+
+  it("HQ: a question back (which date) changes nothing, so no tick", async () => {
+    range.applyCancelUntilWords.mockResolvedValue({ outcome: "cancel-until-ask-date", replyText: "Until which date?", posted: false, changed: false });
+    expect(await hqCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, addressed: true, now: NOW, range: { ...RANGE, untilDate: null } })).toEqual({
+      outcome: "hq-cancel-none",
+      replyText: "Until which date?",
+    });
+  });
+
+  it("HQ: lifting the break early", async () => {
+    range.applyCancelUntilWords.mockResolvedValue({ outcome: "cancel-until-lifted", replyText: "✅ Back.", posted: true, changed: true });
+    const r = await hqCancelOrRestore({ orgId: "org1", lang: "en", mode: "restore", dayPhrase: null, addressed: true, now: NOW, range: { everyGame: true, untilDate: null, backFrom: "2027-01-04" } });
+    expect(r).toEqual({ outcome: "hq-cancel-until-lifted", replyText: "✅ Back." });
+    expect(range.applyCancelUntilWords.mock.calls[0][0]).toMatchObject({ mode: "restore", backFrom: "2027-01-04" });
+  });
+
+  it("the players' group, no HQ, an organiser: the range's post is the announcement, so only a tick", async () => {
+    dbMock.organisation.findUnique.mockResolvedValue({ adminGroupId: null, squadMode: "weekly" });
+    const r = await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, organiser: true, now: NOW, range: RANGE });
+    expect(r).toEqual({ outcome: "match_cancel_until_done", replyText: null, react: "✅" });
+  });
+
+  it("the players' group: a question back is said", async () => {
+    dbMock.organisation.findUnique.mockResolvedValue({ adminGroupId: null, squadMode: "monthly" });
+    range.applyCancelUntilWords.mockResolvedValue({ outcome: "cancel-until-which", replyText: "Which game?", posted: false, changed: false });
+    const r = await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, organiser: true, now: NOW, range: RANGE });
+    expect(r).toEqual({ outcome: "match_cancel_until_which", replyText: "Which game?", react: null });
+  });
+
+  it("the players' group: not an organiser, or a club with HQ, exactly as a single cancel", async () => {
+    dbMock.membership.findMany.mockResolvedValue([{ user: { name: "Kemal" } }]);
+    expect((await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, organiser: false, now: NOW, range: RANGE })).outcome).toBe("match_cancel_organisers_only");
+    dbMock.organisation.findUnique.mockResolvedValue({ adminGroupId: "hq@g.us", squadMode: "weekly" });
+    expect((await playersGroupCancelOrRestore({ orgId: "org1", lang: "en", mode: "cancel", dayPhrase: null, organiser: true, now: NOW, range: RANGE })).outcome).toBe("match_cancel_use_admin_group");
+    expect(range.applyCancelUntilWords).not.toHaveBeenCalled();
   });
 });
 

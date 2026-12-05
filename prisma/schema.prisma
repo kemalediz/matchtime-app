@@ -1053,6 +1053,18 @@ model Activity {
   /// src/lib/flex-format-rules.ts.
   maxPlayers    Int?
 
+  /// No games up to and including this London day (2026-12-05, Monday
+  /// night vets: "@Match Time cancel all games until 11 January"). Set by
+  /// the one range cancel (src/lib/cancel-until.ts) from WhatsApp or the
+  /// activities page; every game of this fixture still to come on or
+  /// before it is cancelled through the single cancel's own core, and no
+  /// match is made for a kickoff on or before it: not by the nightly
+  /// generator (generate-upcoming-matches.ts) and not by a monthly club's
+  /// list opening (month-signup.ts). Games resume with the first kickoff
+  /// after it. Null: no pause. A date already gone changes nothing. Rules
+  /// in src/lib/cancel-until-rules.ts.
+  pausedUntil   DateTime? @db.Date
+
   matches         Match[]
   playerPositions PlayerActivityPosition[]
   blockBookings   BlockBooking[]
