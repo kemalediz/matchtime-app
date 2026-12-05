@@ -37,6 +37,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const DOOR = "src/lib/admin-group-understand.ts";
@@ -67,13 +68,13 @@ function importGraph(entry: string, stop: string[] = []) {
     for (const m of src.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+"([^"]+)"/gm)) {
       const next = resolveImport(f, m[1]);
       if (next) {
-        const rel = path.relative(ROOT, next);
-        importers.set(rel, (importers.get(rel) ?? new Set()).add(path.relative(ROOT, f)));
+        const rel = relPosix(ROOT, next);
+        importers.set(rel, (importers.get(rel) ?? new Set()).add(relPosix(ROOT, f)));
         if (!stop.includes(rel)) stack.push(next);
       } else if (!m[1].startsWith(".") && !m[1].startsWith("@/")) packages.add(m[1]);
     }
   }
-  return { files: [...seen].map((f) => path.relative(ROOT, f)), packages: [...packages], importers };
+  return { files: [...seen].map((f) => relPosix(ROOT, f)), packages: [...packages], importers };
 }
 
 const FORBIDDEN_FILES = /message-analyzer|\/pipeline\/|dm-intent|dm-qa|onboarding-analyzer|window-analyzer|payment-claim-classifier|roster-survey-classifier|match-availability-classifier|attendance-engine-batch/;

@@ -17,6 +17,7 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 import { describe, expect, it, vi } from "vitest";
 import { carriedSeedHook } from "@/lib/carried-seed";
 
@@ -123,7 +124,7 @@ const CREATES = /\.membership\.(create|upsert|createMany|createManyAndReturn)\(|
 describe("every join path writes through the hooked client", () => {
   const found = files(SRC)
     .filter((f) => CREATES.test(readFileSync(f, "utf8")))
-    .map((f) => path.relative(SRC, f))
+    .map((f) => relPosix(SRC, f))
     .sort();
 
   it("the files that create memberships are exactly the known join paths", () => {
@@ -141,6 +142,6 @@ describe("every join path writes through the hooked client", () => {
 
   it("no client other than db.ts's exists in src", () => {
     const owners = files(SRC).filter((f) => /new PrismaClient\(/.test(readFileSync(f, "utf8")));
-    expect(owners.map((f) => path.relative(SRC, f))).toEqual(["lib/db.ts"]);
+    expect(owners.map((f) => relPosix(SRC, f))).toEqual(["lib/db.ts"]);
   });
 });

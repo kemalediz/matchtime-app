@@ -57,6 +57,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { relPosix } from "./support/repo-paths";
 
 /** Derived from the SDK formula above — the hard limit it enforces. */
 const SDK_NONSTREAMING_LIMIT = Math.floor((600 * 128_000) / 3_600); // 21_333
@@ -235,7 +236,7 @@ describe("truncation coverage (companion guard)", () => {
   });
 
   it("has no stale exemptions", () => {
-    const live = new Set(callSites.map((f) => path.relative(SRC, f)));
+    const live = new Set(callSites.map((f) => relPosix(SRC, f)));
     const stale = Object.keys(TRUNCATION_FAILS_CLOSED).filter((f) => !live.has(f));
     expect(
       stale,
@@ -247,7 +248,7 @@ describe("truncation coverage (companion guard)", () => {
 
   it("every messages.create file checks stop_reason or is a documented fail-closed site", () => {
     const unguarded = callSites
-      .map((f) => path.relative(SRC, f))
+      .map((f) => relPosix(SRC, f))
       .filter((rel) => !(rel in TRUNCATION_FAILS_CLOSED))
       .filter(
         (rel) => !/stop_reason/.test(fs.readFileSync(path.join(SRC, rel), "utf8")),
@@ -326,7 +327,7 @@ describe("max_tokens ceiling (recurrence guard)", () => {
     const bad: string[] = [];
 
     for (const site of files.flatMap(maxTokensSites)) {
-      const rel = path.relative(SRC, site.file);
+      const rel = relPosix(SRC, site.file);
       const bound = upperBound(site.expr, consts);
 
       if (bound === null) {
