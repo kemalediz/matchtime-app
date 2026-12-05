@@ -93,3 +93,10 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - PA requests that arrive overnight are handled straight away.
 - Quiet hours only mean: don't act on Slack or Gmail events overnight; log them for the morning.
 - Scheduled night jobs Kemal set up still run, and so does work already running.
+
+## RULE: respond fast (Kemal, 5 Dec 2026, T484, via CressoftPA)
+
+1. If a request (from Kemal, a member, a recruiter or PA) will take more than about a minute, send a one-line "on it: doing X" reply first, then the full answer.
+2. Don't wait on handshakes you can skip: if you know which browser, account or tab to use, go straight to it; ask only when a choice is genuinely needed.
+3. Batch steps: combine actions in one call and run independent calls in parallel, not one round trip per small step.
+4. Keep the task's status text on the step you're doing right now.
