@@ -45,11 +45,24 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const FILES = walk(SRC);
 const READER = path.join(SRC, "lib", "club-connect.ts");
+/** A path relative to src, always with "/" (Windows gives "\\"): the form every list below uses. */
+const srcPath = (f: string) => path.relative(SRC, f).split(path.sep).join("/");
+/** A file's text with LF line ends, whatever the checkout wrote. */
+const readText = (f: string) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
+
+describe("the scan below is alive", () => {
+  it("sees the reader and the known callers, by the paths the lists name", () => {
+    const scanned = FILES.map(srcPath);
+    for (const known of ["lib/club-connect.ts", "app/api/play/signup/route.ts", "lib/code-dm.ts"]) expect(scanned).toContain(known);
+    // The prefixes the pool checks filter on match real files.
+    for (const prefix of ["app/api/", "app/play/", "components/pool/"]) expect(scanned.some((r) => r.startsWith(prefix)), prefix).toBe(true);
+  });
+});
 
 describe("MATCHTIME_WA_NUMBER stays on the server", () => {
   it("exactly one source file reads it: src/lib/club-connect.ts", () => {
     const readers = FILES.filter((f) => readFileSync(f, "utf8").includes("MATCHTIME_WA_NUMBER"));
-    expect(readers.map((f) => path.relative(SRC, f))).toEqual([path.relative(SRC, READER)]);
+    expect(readers.map(srcPath)).toEqual([srcPath(READER)]);
   });
 
   it("no NEXT_PUBLIC_ variant exists anywhere in src or the Next config", () => {
@@ -64,7 +77,7 @@ describe("MATCHTIME_WA_NUMBER stays on the server", () => {
       const src = readFileSync(f, "utf8");
       return /^\s*["']use client["']/.test(src) && /from\s+["'](?:@\/lib\/|\.{1,2}\/(?:[^"']*\/)?)club-connect["']/.test(src);
     });
-    expect(offenders.map((f) => path.relative(SRC, f))).toEqual([]);
+    expect(offenders.map(srcPath)).toEqual([]);
   });
 
   it("next.config does not forward it to the browser", () => {
@@ -73,7 +86,7 @@ describe("MATCHTIME_WA_NUMBER stays on the server", () => {
 });
 
 describe("the /play sign-up is the one public API answer that carries the number (slice L2)", () => {
-  const callers = FILES.filter((f) => f !== READER && /\bmatchtimeWaNumber\s*\(/.test(readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f));
+  const callers = FILES.filter((f) => f !== READER && /\bmatchtimeWaNumber\s*\(/.test(readFileSync(f, "utf8"))).map(srcPath);
   it("no other API route calls matchtimeWaNumber", () => {
     expect(callers.filter((r) => r.startsWith("app/api/"))).toEqual(["app/api/play/signup/route.ts"]);
   });
@@ -87,7 +100,7 @@ describe("the official number (WA_CLOUD_NUMBER) follows the same rule (Cloud API
   // same server only file, never through NEXT_PUBLIC_, never forwarded.
   it("exactly one source file reads it: src/lib/club-connect.ts", () => {
     const readers = FILES.filter((f) => readFileSync(f, "utf8").includes("WA_CLOUD_NUMBER"));
-    expect(readers.map((f) => path.relative(SRC, f))).toEqual([path.relative(SRC, READER)]);
+    expect(readers.map(srcPath)).toEqual([srcPath(READER)]);
   });
 
   it("no NEXT_PUBLIC_ variant exists anywhere in src or the Next config", () => {
@@ -105,15 +118,15 @@ describe("the official number (WA_CLOUD_NUMBER) follows the same rule (Cloud API
     // and only when the code goes from it: the person is about to get a
     // message from that number anyway. The club number never: the reader
     // answers null for it (code-dm.test.ts).
-    const callers = FILES.filter((f) => f !== READER && /\bcodeSenderNumber\s*\(/.test(readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f));
+    const callers = FILES.filter((f) => f !== READER && /\bcodeSenderNumber\s*\(/.test(readFileSync(f, "utf8"))).map(srcPath);
     expect(callers).toEqual(["lib/code-dm.ts"]);
-    const reader = readFileSync(READER, "utf8");
+    const reader = readText(READER);
     const body = reader.slice(reader.indexOf("export function codeSenderNumber("));
     expect(body.slice(0, body.indexOf("\n}\n"))).toMatch(/if \(channel !== "cloud"\) return null;/);
   });
 
   it("no pool page or component asks for a number by channel (the page renders no number)", () => {
-    const callers = FILES.filter((f) => f !== READER && /\bwaNumberFor\s*\(/.test(readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f));
+    const callers = FILES.filter((f) => f !== READER && /\bwaNumberFor\s*\(/.test(readFileSync(f, "utf8"))).map(srcPath);
     expect(callers.filter((r) => r.startsWith("app/play/") || r.startsWith("components/pool/"))).toEqual([]);
   });
 });

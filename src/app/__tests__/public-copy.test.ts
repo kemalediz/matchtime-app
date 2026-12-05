@@ -14,11 +14,11 @@ import {
  * House rules for the public website copy (Kemal): no em dashes or en
  * dashes anywhere a visitor can read them, the real domain is
  * matchtime.ai (never matchtime.app), the bot is tagged as "@Match Time",
- * no fee talk, no "free" claims (MatchTime costs up to £4.99 a month per
- * group since 2026-10-28, £9.99 before, charged only for the weeks played,
- * with a free period of one month since 2026-10-01, two since 2026-10-12
- * and three since 2026-10-28),
- * hello@matchtime.ai as the contact email, no published
+ * no fee talk, the price and the free period's length read from their
+ * constants (MatchTime costs up to £4.99 a month per group since
+ * 2026-10-28, £9.99 before, charged only for the weeks played, with a free
+ * period of one month since 2026-10-01, two since 2026-10-12 and three
+ * since 2026-10-28), hello@matchtime.ai as the contact email, no published
  * MatchTime number, and no real club or player names on public pages.
  *
  * Checks the source of every public page with comments stripped, so the
@@ -51,6 +51,10 @@ const PUBLIC_FILES = [
   "src/lib/site-operator.ts",
 ];
 
+/** A public file's source with LF line ends, whatever the checkout wrote
+ *  (the import lines below are stripped by a pattern ending in "\n"). */
+const readSource = (f: string) => readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+
 function stripComments(src: string): string {
   return src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -81,15 +85,9 @@ function renderFreePeriod(src: string): string {
   // follows an expression, so the pages write {" "} after each price.)
   return out.replaceAll('{" "}', " ");
 }
-/** The only "free" a visitor may read: the two sentences above, and "free
- *  period" where the organiser guide refers back to them. */
-function withoutFreePeriod(text: string): string {
-  return text.replaceAll(FIRST_FREE, "").replaceAll(FIRST_FREE_BADGE, "").replace(/\bfree period\b/gi, "");
-}
-
 const sources = PUBLIC_FILES.map((f) => ({
   file: f,
-  text: renderFreePeriod(stripComments(readFileSync(path.join(ROOT, f), "utf8"))),
+  text: renderFreePeriod(stripComments(readSource(f))),
 }));
 
 describe("public website copy", () => {
@@ -112,24 +110,15 @@ describe("public website copy", () => {
     expect(text).not.toMatch(/(^|[^\d])1\s?%|MatchTime fee|card fee|payment fee|processing fee|platform fee/i);
   });
 
-  // Kemal (2026-10-01): MatchTime is no longer free. It costs up to £4.99
-  // a month per group (2026-10-28), only for the weeks played (2026-10-02),
-  // with the first three months free (2026-10-28), so the only "free" a visitor may
-  // read is that sentence, its badge and "free period". Catches "free to
-  // use", "it's free", "for free", "Free WhatsApp organiser" and the like.
-  // The length is never typed into a page: it comes from the constant.
+  // The word "free" is fine in all copy and is never flagged (Kemal,
+  // 2026-10-28: "first game free" and free-period wording are allowed).
+  // What stays checked is only that the free period's LENGTH is never
+  // typed into a page: it comes from the constant, so a change to it
+  // cannot leave a stale "two months" behind.
   it.each(sources)("$file does not hardcode the free period's length", ({ file }) => {
-    const raw = stripComments(readFileSync(path.join(ROOT, file), "utf8")).replace(/\s+/g, " ");
+    const raw = stripComments(readSource(file)).replace(/\s+/g, " ");
     expect(raw).not.toMatch(/first (\w+ )?months? (is |are )?free/i);
     expect(raw).not.toMatch(/\bfree (for )?(\w+ )?months?\b/i);
-  });
-
-  it.each(sources)("$file does not claim MatchTime is free", ({ text }) => {
-    // Collapse whitespace first so a sentence wrapped across source lines
-    // ("Your first two months\n are free") reads as the sentence a visitor sees.
-    const flat = withoutFreePeriod(text.replace(/\s+/g, " "));
-    const hits = [...flat.matchAll(/.{0,40}\bfree\b.{0,40}/gi)].map((m) => m[0]);
-    expect(hits).toEqual([]);
   });
 
   // Kemal: the public contact address is hello@matchtime.ai, and the
@@ -164,7 +153,7 @@ describe("public website copy", () => {
 
     it("no page types the price: it is read from STANDARD_PRICE_PENCE", () => {
       for (const f of PUBLIC_FILES) {
-        const raw = stripComments(readFileSync(path.join(ROOT, f), "utf8"));
+        const raw = stripComments(readSource(f));
         for (const typed of [STANDARD_PRICE_LABEL, STANDARD_PER_GAME_MAX_LABEL, standardWeeksPlayedLabel(3, 4), "£9.99", "£7.49", "£2.50"]) {
           expect(raw, `${f} types ${typed}`).not.toContain(typed);
         }
@@ -228,9 +217,9 @@ describe("public website copy", () => {
 
     // Kemal, 2026-10-01: no price in Google results or link previews.
     // The price lives on the page (pricing section) only.
-    it("search and link-preview text carry no price and no free claim", () => {
+    // ("free" is not flagged there either: Kemal, 2026-10-28.)
+    it("search and link-preview text carry no price", () => {
       expect(layout).not.toMatch(/£\d/);
-      expect(layout).not.toMatch(/\bfree\b/i);
       expect(landing).not.toMatch(/offers:\s*\{/);
       expect(landing).not.toMatch(/priceCurrency/);
     });

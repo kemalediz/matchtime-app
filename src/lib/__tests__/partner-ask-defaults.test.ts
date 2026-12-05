@@ -5,13 +5,15 @@
  * automatic ask's 08:00 default went with the automatic ask, 2026-11-08.)
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PARTNER_ASK_CUTOFF_DEFAULT_HOURS } from "../club-partnership-rules";
 import { askWindows } from "../partner-ask-rules";
 
 const ROOT = join(__dirname, "..", "..", "..");
 const H = 3600_000;
+/** A path relative to the repo, always with "/" (Windows gives "\\"). */
+const repoPath = (p: string) => relative(ROOT, p).split(sep).join("/");
 
 describe("the partner ask's defaults", () => {
   it("the cut-off is 2 hours", () => {
@@ -47,8 +49,11 @@ describe("source guard: nobody copies the defaults", () => {
   const PENDING = new Set(["src/lib/pool/round.ts"]);
 
   it("no cut-off falls back to a written number instead of PARTNER_ASK_CUTOFF_DEFAULT_HOURS", () => {
-    const offenders = sources(join(ROOT, "src"))
-      .map((p) => relative(ROOT, p))
+    const scanned = sources(join(ROOT, "src")).map(repoPath);
+    // The scan is alive and its paths are in the form PENDING uses.
+    expect(scanned).toContain("src/lib/club-partnership-rules.ts");
+    for (const p of PENDING) expect(scanned).toContain(p);
+    const offenders = scanned
       .filter((p) => !PENDING.has(p))
       .filter((p) => /cutoffHours\s*\?\?\s*\d/.test(readFileSync(join(ROOT, p), "utf8")));
     expect(offenders).toEqual([]);

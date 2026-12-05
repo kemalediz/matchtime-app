@@ -16,6 +16,8 @@ import path from "node:path";
 import { NOT_CANCELLED } from "../played-match";
 
 const SRC = path.resolve(__dirname, "../..");
+/** A path relative to src, always with "/" (Windows gives "\\"), the form NOT_ABOUT_PLAY uses. */
+const srcPath = (f: string) => path.relative(SRC, f).split(path.sep).join("/");
 
 /** Reads that are about a person's rows, not about play: merges, the wipe. */
 const NOT_ABOUT_PLAY = new Set([
@@ -66,10 +68,13 @@ describe("played-match: a cancelled match is never counted", () => {
   });
 
   it("every club-wide Rating and MoMVote read excludes a cancelled match", () => {
+    // Each exemption is a file the scan really produces, in the same form.
+    const scanned = files(SRC).map(srcPath);
+    for (const exempt of NOT_ABOUT_PLAY) expect(scanned).toContain(exempt);
     const leaks: string[] = [];
     let seen = 0;
     for (const file of files(SRC)) {
-      const rel = path.relative(SRC, file);
+      const rel = srcPath(file);
       if (NOT_ABOUT_PLAY.has(rel)) continue;
       const src = readFileSync(file, "utf8");
       const re = /\b(?:db|tx)\.(?:rating|moMVote)\.(?:findMany|findFirst|aggregate|count|groupBy)\(/g;
@@ -94,7 +99,7 @@ describe("played-match: a cancelled match is never counted", () => {
     const leaks: string[] = [];
     let seen = 0;
     for (const file of files(SRC)) {
-      const rel = path.relative(SRC, file);
+      const rel = srcPath(file);
       if (NOT_ABOUT_PLAY.has(rel)) continue;
       const src = readFileSync(file, "utf8");
       // A person's own relations: each needs its own where.

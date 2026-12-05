@@ -25,7 +25,8 @@ import { POOL_FUNNEL_STEPS } from "../visit-rules";
 import * as L from "../visit-log-rules";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
-const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+/** A file's text with LF line ends, whatever the checkout wrote: the checks below match across lines. */
+const read = (p: string) => readFileSync(join(ROOT, p), "utf8").replace(/\r\n/g, "\n");
 const code = (s: string) =>
   s
     .split("\n")

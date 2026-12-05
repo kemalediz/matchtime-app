@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 
 const SRC = path.resolve(__dirname, "..", "..");
 const REPO = path.resolve(SRC, "..");
-const rel = (f: string) => path.relative(REPO, f);
+/** A path relative to the repo, always with "/" (Windows gives "\\"), the form the allowlists use. */
+const rel = (f: string) => path.relative(REPO, f).split(path.sep).join("/");
 
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -38,6 +39,7 @@ describe("partner clubs: one writer", () => {
   const files = [...walk(SRC), ...walk(path.join(REPO, "scripts"))];
 
   it("nothing but club-partnership.ts writes a ClubPartnership row", () => {
+    expect(files.map(rel)).toContain(WRITER); // the scan is alive, in the form WRITER uses
     const offenders = files.filter((f) => rel(f) !== WRITER && MODEL_WRITE.test(readFileSync(f, "utf8")));
     expect(offenders.map(rel)).toEqual([]);
     expect(MODEL_WRITE.test(readFileSync(path.join(REPO, WRITER), "utf8"))).toBe(true);
@@ -47,6 +49,7 @@ describe("partner clubs: one writer", () => {
     // Reads go through `loadPartnerAskSettings`; the only `select` naming
     // it is in the writer too.
     const COPY = "src/lib/settings-info.ts";
+    expect(files.map(rel)).toEqual(expect.arrayContaining([WRITER, COPY]));
     const offenders = files.filter((f) => rel(f) !== WRITER && rel(f) !== COPY && SETTING_WRITE.test(readFileSync(f, "utf8")));
     expect(offenders.map(rel)).toEqual([]);
   });
