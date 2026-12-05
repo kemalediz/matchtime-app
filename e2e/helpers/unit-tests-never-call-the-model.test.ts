@@ -52,7 +52,9 @@ import {
 } from "./unit-model-guard";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
-const rel = (f: string) => path.relative(REPO_ROOT, f);
+/** Repo-relative, with `/` on every OS, so a prefix check such as
+ *  `startsWith("whatsapp-bot/")` means the same on Windows. */
+const rel = (f: string) => path.relative(REPO_ROOT, f).split(path.sep).join("/");
 const optedIn = liveModelTestsEnabled();
 
 const tmpDirs: string[] = [];

@@ -24,6 +24,7 @@ import EmbeddedPostgres from "embedded-postgres";
 // so the same probe runs against the pre-fix code and demonstrates the
 // collision it was written to catch.
 import { E2E, E2E_DB_URL, REPO_ROOT } from "./env";
+import { clusterSnapshot, startOwnPostmaster, stopCluster } from "./pg-stop";
 
 function arg(name: string): string {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -54,7 +55,11 @@ async function main(): Promise<void> {
     mkdirSync(path.dirname(E2E.DATA_DIR), { recursive: true });
     await pg.initialise();
   }
-  await pg.start();
+  // The handle comes out of embedded-postgres at once and the cluster is
+  // stopped by helpers/pg-stop.ts, never pg.stop() (`taskkill /f /t` on
+  // Windows, which orphaned io_workers and made these tests flaky).
+  const child = await startOwnPostmaster(pg);
+  const procs = await clusterSnapshot(child);
 
   try {
     const admin = pg.getPgClient("postgres");
@@ -95,10 +100,15 @@ async function main(): Promise<void> {
         dataDir: E2E.DATA_DIR,
         dbUrl: E2E_DB_URL,
         seen: seen.rows.map((r) => r.name),
+        // The cluster's processes while it ran, so the test can check that
+        // none of them outlived this probe.
+        procs,
       })}__PROBE__\n`,
     );
   } finally {
-    await pg.stop().catch(() => {});
+    await stopCluster({ dataDir: E2E.DATA_DIR, port: E2E.DB_PORT, child }).catch((err) =>
+      console.error(`isolation-probe(${marker}): could not stop Postgres cleanly: ${String(err)}`),
+    );
   }
 }
 

@@ -126,10 +126,13 @@ export async function inspectDbPort(opts: {
   }
 
   const expected = realpathOrSelf(opts.dataDir);
-  if (realpathOrSelf(running) !== expected) {
+  // Postgres on Windows reports `C:/Users/...`; both sides are shown the
+  // way this OS spells a path, so they read (and grep) alike.
+  const runningDir = realpathOrSelf(running);
+  if (runningDir !== expected) {
     throw new E2EPreflightError(
       `e2e: REFUSING to run — port ${opts.port} is serving ANOTHER checkout's test database.\n` +
-        `  running cluster: ${running}\n` +
+        `  running cluster: ${runningDir}\n` +
         `  this checkout:   ${expected}\n` +
         `  Running against it would truncate that checkout's fixture world mid-run and ` +
         `silently corrupt both sets of results (this is the defect PR #32 documented).\n` +

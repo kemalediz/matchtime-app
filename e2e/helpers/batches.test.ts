@@ -7,6 +7,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BATCH_SIZE,
+  DEFAULT_DEV_BATCH_SIZE,
+  DEV_BATCH_SIZE_ENV,
+  devBatchSize,
   listSpecFiles,
   MIN_FREE_GB_ENV,
   batchPlaywrightArgs,
@@ -48,6 +51,20 @@ describe("planBatches", () => {
     ]);
   });
 
+  it("cuts the isolated (dev-server) files into their own, smaller batch size", () => {
+    const files = ["web/a.spec.ts", "web/b.spec.ts", "web/c.spec.ts", "web/dev1.spec.ts", "web/dev2.spec.ts", "web/dev3.spec.ts"];
+    const isolate = (f: string) => f.includes("dev");
+    expect(planBatches(files, 3, isolate, 2)).toEqual([
+      ["web/a.spec.ts", "web/b.spec.ts", "web/c.spec.ts"],
+      ["web/dev1.spec.ts", "web/dev2.spec.ts"],
+      ["web/dev3.spec.ts"],
+    ]);
+  });
+
+  it("refuses an isolated batch size that is not a positive whole number", () => {
+    expect(() => planBatches(["web/a.spec.ts"], 2, () => true, 0)).toThrow(/dev/);
+  });
+
   it("refuses a batch size that is not a positive whole number", () => {
     expect(() => planBatches(["web/a.spec.ts"], 0)).toThrow();
     expect(() => planBatches(["web/a.spec.ts"], 1.5)).toThrow();
@@ -64,9 +81,10 @@ describe("listSpecFiles", () => {
 
 describe("parseBatchArgs", () => {
   it("reads paths, size and a resume point; Playwright flags go after -- and reach every batch", () => {
-    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--", "--grep", "pay"])).toEqual({
+    expect(parseBatchArgs(["web", "--size", "4", "--start", "3", "--end", "5", "--", "--grep", "pay"], {})).toEqual({
       dirs: ["web"],
       size: 4,
+      devSize: DEFAULT_DEV_BATCH_SIZE,
       start: 3,
       end: 5,
       passthrough: ["--grep", "pay"],
@@ -74,7 +92,22 @@ describe("parseBatchArgs", () => {
   });
 
   it("defaults to the default size, from the first batch to the last", () => {
-    expect(parseBatchArgs(["web/"])).toEqual({ dirs: ["web"], size: DEFAULT_BATCH_SIZE, start: 1, end: null, passthrough: [] });
+    expect(parseBatchArgs(["web/"], {})).toEqual({
+      dirs: ["web"],
+      size: DEFAULT_BATCH_SIZE,
+      devSize: DEFAULT_DEV_BATCH_SIZE,
+      start: 1,
+      end: null,
+      passthrough: [],
+    });
+  });
+
+  it("takes the dev-server batch size from --dev-size, else the env, else the default of 3", () => {
+    expect(DEFAULT_DEV_BATCH_SIZE).toBe(3);
+    expect(DEFAULT_DEV_BATCH_SIZE).toBeLessThan(DEFAULT_BATCH_SIZE);
+    expect(parseBatchArgs(["web"], { [DEV_BATCH_SIZE_ENV]: "2" }).devSize).toBe(2);
+    expect(parseBatchArgs(["web", "--dev-size", "1"], { [DEV_BATCH_SIZE_ENV]: "2" }).devSize).toBe(1);
+    expect(() => parseBatchArgs(["web", "--dev-size", "0"], {})).toThrow(/--dev-size/);
   });
 
   it("refuses an end before the start", () => {
@@ -135,6 +168,19 @@ describe("the memory floor", () => {
   });
 });
 
+describe("devBatchSize: the dev-server batch size", () => {
+  it("is 3 unless MT_E2E_DEV_BATCH_SIZE says otherwise", () => {
+    expect(DEV_BATCH_SIZE_ENV).toBe("MT_E2E_DEV_BATCH_SIZE");
+    expect(devBatchSize({})).toBe(3);
+    expect(devBatchSize({ [DEV_BATCH_SIZE_ENV]: "" })).toBe(3);
+    expect(devBatchSize({ [DEV_BATCH_SIZE_ENV]: "5" })).toBe(5);
+  });
+
+  it("refuses a value that is not a positive whole number, naming the variable", () => {
+    for (const bad of ["0", "-1", "2.5", "lots"]) expect(() => devBatchSize({ [DEV_BATCH_SIZE_ENV]: bad })).toThrow(DEV_BATCH_SIZE_ENV);
+  });
+});
+
 describe("formatRunSummary", () => {
   it("lists every part, the stopped and not-run ones too, with the counts and the resume hint", () => {
     const text = formatRunSummary(
@@ -169,6 +215,15 @@ describe("formatRunSummary", () => {
 
 describe("batchRunCommand: a resume hint is a whole command", () => {
   const args = { dirs: ["web/play", "api"], size: 4, start: 1, end: null, passthrough: ["--grep", "pay me"] };
+  it("carries a dev-server batch size that is not the default, so the batch numbers match", () => {
+    expect(batchRunCommand({ ...args, devSize: 2, passthrough: [] }, 5)).toBe(
+      "npx tsx e2e/run.ts --batch web/play api --size 4 --dev-size 2 --start 5",
+    );
+    expect(batchRunCommand({ ...args, devSize: DEFAULT_DEV_BATCH_SIZE, passthrough: [] }, 5)).toBe(
+      "npx tsx e2e/run.ts --batch web/play api --size 4 --start 5",
+    );
+  });
+
   it("names the folders, the size, the range and the forwarded flags", () => {
     expect(batchRunCommand(args, 3, 3)).toBe('npx tsx e2e/run.ts --batch web/play api --size 4 --start 3 --end 3 -- --grep "pay me"');
     expect(batchRunCommand({ ...args, passthrough: [] }, 5)).toBe("npx tsx e2e/run.ts --batch web/play api --size 4 --start 5");
