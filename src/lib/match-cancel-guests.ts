@@ -32,6 +32,7 @@ import { isGuestMembership } from "./guest-membership";
 import { queuePlatformDm } from "./platform-jobs";
 import { gameOffRecipients, holdsAPlace, type GameOffRoute } from "./match-cancel-guests-rules";
 import { GAME_OFF_KIND, gameOffKey } from "./match-cancel-keys";
+import { poolLanguagesOf } from "./pool/languages";
 
 const claimData = (matchId: string, userId: string) => ({ key: gameOffKey(matchId, userId), kind: GAME_OFF_KIND, matchId, targetUser: userId });
 
@@ -207,15 +208,15 @@ type People = { phoneOf: Map<string, string | null>; homeLang: Map<string, strin
 /** Phones, home clubs' languages and pool languages, one query each. */
 async function loadPeople(userIds: string[], homeOrgIds: Array<string | null>): Promise<People> {
   const homeIds = [...new Set(homeOrgIds.filter((id): id is string => !!id))];
-  const [users, homes, profiles] = await Promise.all([
+  const [users, homes, poolLang] = await Promise.all([
     db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, phoneNumber: true } }),
     homeIds.length ? db.organisation.findMany({ where: { id: { in: homeIds } }, select: { id: true, language: true } }) : Promise.resolve([]),
-    db.poolProfile.findMany({ where: { userId: { in: userIds } }, select: { userId: true, language: true } }),
+    poolLanguagesOf(userIds),
   ]);
   return {
     phoneOf: new Map(users.map((u) => [u.id, u.phoneNumber])),
     homeLang: new Map(homes.map((o) => [o.id, o.language])),
-    poolLang: new Map(profiles.map((p) => [p.userId as string, p.language])),
+    poolLang,
   };
 }
 
