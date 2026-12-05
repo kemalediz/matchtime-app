@@ -52,17 +52,21 @@ export const FORCE_BUILD_ENV = "MT_E2E_FORCE_BUILD";
  * for the harness, so these specs run on `next dev`, in their own batch,
  * with the same memory floor and per-batch cleanup as every other batch.
  *
- * Which: every web spec that reaches `/api/whatsapp/analyze` or
- * `/api/whatsapp/dm-reply` (directly, through `postAnalyze`, through the
- * sim worlds, or by feeding the monthly reader's legacy stub). Both routes
- * can reach `personPickerFor` (analyze through the engines and HQ readers;
- * dm-reply through inbound-dm and month-newcomers). The list is deliberately
+ * Which: every web spec that reaches `/api/whatsapp/analyze`,
+ * `/api/whatsapp/dm-reply` or `/api/whatsapp/admin-group` (directly,
+ * through `postAnalyze`, through the sim worlds, or by feeding the monthly
+ * reader's legacy stub). Each route can reach `personPickerFor` (analyze
+ * through the engines and HQ readers; dm-reply through inbound-dm and
+ * month-newcomers; admin-group through admin-group-understand and
+ * month-coverage-words). The list is deliberately
  * the conservative one: a spec can leave it once it is shown to pass on
  * the production server. server-mode.test.ts fails if a web spec reaching
- * either route is missing from it.
+ * any of them is missing from it.
  */
 export const NEEDS_DEV_SERVER: readonly string[] = [
   "web/admin-players-remove-bench.spec.ts",
+  "web/month-coverage-doors.spec.ts",
+  "web/month-coverage-seed-return.spec.ts",
   "web/month-payment.spec.ts",
   "web/month-setup.spec.ts",
   "web/monthly-squad.spec.ts",

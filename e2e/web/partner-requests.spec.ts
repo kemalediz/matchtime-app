@@ -16,7 +16,7 @@
  *
  * Stubbed suite: no model call ($0).
  */
-import { test, expect, resetDb, U, mintToken } from "../fixtures";
+import { test, expect, resetDb, U, signInAs } from "../fixtures";
 import { ORG_ID } from "../helpers/constants";
 import type { Page } from "@playwright/test";
 import type { TestDb } from "../helpers/test-db";
@@ -30,8 +30,7 @@ const OWNER_B2 = U.third;
 
 /** Sign in AS a user, pinned to one club (a user in two clubs). */
 async function signInFor(page: Page, userId: string, orgId: string, nextPath = "/admin/settings#partner-clubs") {
-  await page.goto(`/r/${mintToken(userId, { nextPath, orgId })}`);
-  await page.waitForURL((url) => !url.pathname.startsWith("/r/"), { timeout: 30_000 });
+  await signInAs(page, userId, nextPath, { orgId });
 }
 
 const pairing = (db: TestDb, asker: string, partner: string) =>

@@ -19,122 +19,58 @@
  * slider-based UI; we'll replace it with a tighter tap-through design in the
  * next session).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
 import Link from "next/link";
 import { t } from "@/lib/i18n/t";
 import { useBrowserLang } from "@/lib/i18n/browser-lang";
-
-interface PayloadPreview {
-  purpose: "rate-match" | "sign-in";
-  matchId?: string;
-  nextPath?: string;
-}
+import { magicLinkLanding } from "@/lib/magic-link-landing";
 
 export default function MagicLinkLandingPage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
+  // Kept in a ref: `update` changes whenever the session does, and the
+  // landing below must run once per token, not again on that change.
+  const { update } = useSession();
+  const updateRef = useRef(update);
+  useEffect(() => {
+    updateRef.current = update;
+  }, [update]);
   const [state, setState] = useState<"verifying" | "ok" | "error">("verifying");
   // The visitor is not signed in, so the card is in their browser's language.
   const s = t(useBrowserLang());
 
   useEffect(() => {
     let cancelled = false;
-
-    /** Ask the server whether this is an expired link of ours (it answers
-     *  410 and says nothing more); if it is, go to sign in, carrying the
-     *  link itself. The server reads it after sign-in. False when not. */
-    async function leaveIfExpired(known?: Response): Promise<boolean> {
-      try {
-        const res = known ?? (await fetch(`/api/r/${encodeURIComponent(token)}`));
-        if (res.status !== 410) return false;
-        if (!cancelled) router.replace(`/login?expired=1&link=${encodeURIComponent(token)}`);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
     (async () => {
-      if (!token) {
+      // Every exit is decided in src/lib/magic-link-landing.ts.
+      const outcome = await magicLinkLanding(token ?? "", {
+        resolve: async (codeOrToken) => {
+          const res = await fetch(`/api/r/${encodeURIComponent(codeOrToken)}`);
+          const data = res.ok ? await res.json().catch(() => null) : null;
+          return { status: res.status, token: typeof data?.token === "string" ? data.token : undefined };
+        },
+        signIn: (realToken) => signIn("magic-link", { token: realToken, redirect: false }),
+        cancelled: () => cancelled,
+      });
+      if (!outcome || cancelled) return;
+      // This page starts the client session as "none" and asks for none
+      // (src/lib/session-provider-start.ts). Only a successful sign-in
+      // loads the new one, so the other exits must not leave the app
+      // believing nobody is signed in:
+      if (outcome.kind === "expired") {
+        // A full page load, which starts the session afresh.
+        window.location.replace(outcome.to);
+      } else if (outcome.kind === "error") {
         setState("error");
-        return;
-      }
-
-      // Short-link support (2026-06-05): a legacy magic-link token always
-      // contains a "." (payload.signature); a short code never does. If
-      // there's no ".", resolve the code → its real token first. Old long
-      // links contain a "." and skip this entirely, so they keep working.
-      let realToken = token;
-      if (!token.includes(".")) {
-        try {
-          const res = await fetch(`/api/r/${encodeURIComponent(token)}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.token) realToken = data.token;
-          } else if (await leaveIfExpired(res)) {
-            return;
-          }
-        } catch {
-          // fall through to the "couldn't resolve" check below
-        }
-        if (cancelled) return;
-        if (realToken === token) {
-          setState("error");
-          return;
-        }
-      }
-
-      // Peek at the payload without verifying — just so we know where to
-      // redirect after sign-in. Actual verification is server-side.
-      let preview: PayloadPreview | null = null;
-      try {
-        const body = realToken.split(".")[0];
-        if (body) {
-          const padded =
-            body.replace(/-/g, "+").replace(/_/g, "/") +
-            "=".repeat((4 - (body.length % 4)) % 4);
-          const json = JSON.parse(atob(padded));
-          preview = { purpose: json.purpose, matchId: json.matchId, nextPath: json.nextPath };
-        }
-      } catch {
-        // No preview — continue, server will reject if invalid.
-      }
-
-      // Sign in via the magic-link credentials provider (server verifies).
-      const result = await signIn("magic-link", { token: realToken, redirect: false });
-
-      if (cancelled) return;
-
-      if (result?.error || !result?.ok) {
-        // An expired link: sign in and carry on, not a dead end.
-        if (await leaveIfExpired()) return;
-        if (cancelled) return;
-        setState("error");
-        return;
-      }
-
-      setState("ok");
-
-      // Redirect based on intent.
-      if (preview?.purpose === "rate-match" && preview.matchId) {
-        router.replace(`/matches/${preview.matchId}/rate`);
-      } else if (
-        // Deep-link support for admin-specific DMs ("review provisional
-        // members", "switch format", etc.). Only accept same-origin paths
-        // that start with "/" — don't trust arbitrary URLs from token payloads.
-        preview?.nextPath &&
-        typeof preview.nextPath === "string" &&
-        preview.nextPath.startsWith("/") &&
-        !preview.nextPath.startsWith("//")
-      ) {
-        router.replace(preview.nextPath);
+        // Load whoever is really signed in (still the old session, if any).
+        void updateRef.current();
       } else {
-        router.replace("/");
+        setState("ok");
+        router.replace(outcome.to);
       }
     })();
-
     return () => {
       cancelled = true;
     };

@@ -202,7 +202,7 @@ test("Weekly routine: the drop-out deadline and list time persist, refuse bad in
 
   // The ⓘ for each.
   await section.getByRole("button", { name: "What is Drop-out deadline?" }).click();
-  await expect(page.getByRole("dialog")).toContainText("About 3 hours before the deadline (not before 09:00), MatchTime reminds the group");
+  await expect(page.getByRole("dialog")).toContainText("MatchTime sends no reminder before the deadline and no summary after it.");
   await page.getByRole("button", { name: "Close" }).click();
   await section.getByRole("button", { name: "What is List published?" }).click();
   await expect(page.getByRole("dialog")).toContainText("MatchTime stops its daily 17:00 post, except on match day");
@@ -244,7 +244,7 @@ test("Weekly routine: the drop-out deadline and list time persist, refuse bad in
   const tr = page.getByTestId("weekly-routine");
   await expect(tr.getByRole("heading", { name: "Haftalık düzen" })).toBeVisible({ timeout: 30_000 });
   await tr.getByRole("button", { name: "Son çıkış saati nedir?" }).click();
-  await expect(page.getByRole("dialog")).toContainText("MatchTime kadroyla birlikte gruba hatırlatır");
+  await expect(page.getByRole("dialog")).toContainText("MatchTime son çıkış saatinden önce hatırlatma, sonra da özet göndermez.");
   await page.getByRole("button", { name: "Kapat" }).click();
   // 08:30 was allowed until 2026-10-13 (08:00 to 21:30); the allowed times are 09:00 to 22:30 now.
   await tr.getByTestId("wd-dropout-time").fill("08:30");
