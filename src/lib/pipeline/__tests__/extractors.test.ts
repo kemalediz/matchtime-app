@@ -1184,6 +1184,64 @@ describe("admin · season_break (2026-10-29, the prompt rewritten whole)", () =>
   });
 });
 
+describe("admin · every game up to a date (2026-12-05, Monday night vets)", () => {
+  const BASE = { payerRef: "", count: 0, coveredRefs: [], undo: false, matchDay: "", pastGame: false, everyGame: false, untilDate: "", backFrom: "", phrase: "", remindAt: "", note: "", lookbackMatches: 0, playersFrom: [], clubRef: "", venueName: "", venueChoice: 0, breakMonths: [], playMonths: [], toMatchTime: true };
+  const of = (fields: Record<string, unknown>) => parseFacts("admin", JSON.stringify({ ...BASE, ...fields }), "wa-1").facts;
+
+  it("a cancel of every game carries everyGame and the last day off; a restore the first day back", () => {
+    expect(of({ action: "cancel_match", everyGame: true, untilDate: " 2027-01-11 " })).toMatchObject({ action: "cancel_match", everyGame: true, untilDate: "2027-01-11" });
+    expect(of({ action: "restore_match", everyGame: true, backFrom: "2027-01-04" })).toMatchObject({ action: "restore_match", everyGame: true, backFrom: "2027-01-04" });
+  });
+
+  it("no day that can be told: everyGame alone (MatchTime asks); a malformed day is no day", () => {
+    const f = of({ action: "cancel_match", everyGame: true, untilDate: "January or February" });
+    expect(f).toMatchObject({ everyGame: true });
+    expect("untilDate" in f).toBe(false);
+  });
+
+  // Review of the range (2026-12-05, item 2): only everyGame says every
+  // game. A day the model wrote for ONE game ("cancel the game on the 14th",
+  // "uncancel Friday the 11th", "Tuesday's game didn't happen") never turns
+  // it into a range, and its pastGame stays.
+  it("a day without everyGame is one game: no range, and pastGame kept", () => {
+    const one = of({ action: "cancel_match", matchDay: "the 14th", untilDate: "2026-12-14" });
+    for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in one, k).toBe(false);
+    expect(one).toMatchObject({ action: "cancel_match", matchDay: "the 14th" });
+    const gone = of({ action: "cancel_match", matchDay: "Tuesday", pastGame: true, untilDate: "2026-12-01" });
+    expect(gone).toMatchObject({ pastGame: true });
+    expect("everyGame" in gone).toBe(false);
+    const back = of({ action: "restore_match", matchDay: "Friday the 11th", backFrom: "2026-12-11" });
+    for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in back, k).toBe(false);
+  });
+
+  it("with everyGame, pastGame never rides with it", () => {
+    expect("pastGame" in of({ action: "cancel_match", everyGame: true, untilDate: "2027-01-11", pastGame: true })).toBe(false);
+  });
+
+  it("one game stays one game; the fields are dropped on every other action and on the wrong one", () => {
+    const one = of({ action: "cancel_match", matchDay: "Friday" });
+    for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in one, k).toBe(false);
+    for (const action of ["season_break", "other", "fee_waiver"]) {
+      const f = of({ action, everyGame: true, untilDate: "2027-01-11", backFrom: "2027-01-04" });
+      for (const k of ["everyGame", "untilDate", "backFrom"]) expect(k in f, `${action} ${k}`).toBe(false);
+    }
+    expect("backFrom" in of({ action: "cancel_match", everyGame: true, backFrom: "2027-01-04" })).toBe(false);
+    expect("untilDate" in of({ action: "restore_match", everyGame: true, untilDate: "2027-01-11" })).toBe(false);
+  });
+
+  it("the schema requires the three fields; the prompt defines each once, with EN and TR examples side by side", () => {
+    const schema = adminActionSchema() as { required: string[]; properties: Record<string, unknown> };
+    expect(schema.required).toEqual(expect.arrayContaining(["everyGame", "untilDate", "backFrom"]));
+    expect(schema.properties.everyGame).toEqual({ type: "boolean" });
+    const p = EXTRACTOR_PROMPTS.admin;
+    for (const field of ["everyGame", "untilDate", "backFrom"]) expect(p.split(`\n  ${field} `).length, field).toBe(2);
+    expect(p).toMatch(/"@Match Time cancel all games until 11 January" \/ "@Match Time 11 Ocak'a kadar tüm maçları iptal et" -> cancel_match, everyGame true, untilDate "2027-01-11"/);
+    expect(p).toMatch(/"@Match Time no games till January or February"[^\n]*-> cancel_match, everyGame true, untilDate ""/);
+    expect(p).toMatch(/"@Match Time we're back from 4 January"[^\n]*-> restore_match, everyGame true, backFrom "2027-01-04"/);
+    expect(p).not.toMatch(/[–—]/);
+  });
+});
+
 describe("admin · quiet_hours (2026-10-31, MT Test: \"@Match Time turn off quiet hours now\" was read other)", () => {
   const BASE = { payerRef: "", count: 0, coveredRefs: [], undo: false, matchDay: "", pastGame: false, phrase: "", remindAt: "", note: "", lookbackMatches: 0, playersFrom: [], clubRef: "", venueName: "", venueChoice: 0, breakMonths: [], playMonths: [], quietOff: false, quietFrom: "", quietTo: "", toMatchTime: true };
   const of = (fields: Record<string, unknown>) => parseFacts("admin", JSON.stringify({ ...BASE, ...fields }), "wa-1").facts;

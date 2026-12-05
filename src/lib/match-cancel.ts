@@ -45,7 +45,9 @@ import { isMonthlyRow } from "./monthly-week";
 import { cancelQueuedPlatformDms } from "./platform-jobs";
 
 export type CancelResult =
-  | { kind: "cancelled"; activityName: string; date: Date }
+  /** `creditedGames` only with `announce: false`: the caller announces,
+   *  so it is the caller's to say (a monthly club's games of credit). */
+  | { kind: "cancelled"; activityName: string; date: Date; creditedGames?: number }
   | {
       kind: "not-played";
       activityName: string;
@@ -79,7 +81,19 @@ import { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
  */
 export async function cancelMatchById(
   matchId: string,
-  opts: { now?: Date; ratingsLineInReply?: boolean } = {},
+  opts: {
+    now?: Date;
+    ratingsLineInReply?: boolean;
+    /** False: no players' group post of its own (2026-12-05, a range
+     *  cancel, `cancel-until.ts`, posts ONE for all its games). Everything
+     *  else is the same: the status, a monthly club's credits, the guests'
+     *  DMs. Only for a game still to come. */
+    announce?: boolean;
+    /** A record written in the SAME transaction as the status, only when
+     *  this call is the one that cancels (2026-12-05: a range marks each
+     *  game it calls off, so lifting it can put back exactly those). */
+    mark?: { key: string; kind: string };
+  } = {},
 ): Promise<CancelResult> {
   const now = opts.now ?? new Date();
   const match = await db.match.findUnique({
@@ -123,7 +137,19 @@ export async function cancelMatchById(
         }
         return r;
       })
-    : await db.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
+    : opts.mark
+      ? await db.$transaction(async (tx) => {
+          const r = await tx.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
+          if (r.count === 1) {
+            await tx.sentNotification.upsert({
+              where: { key: opts.mark!.key },
+              create: { key: opts.mark!.key, kind: opts.mark!.kind, matchId },
+              update: {},
+            });
+          }
+          return r;
+        })
+      : await db.match.updateMany({ where: { id: matchId, status: match.status }, data: { status: "CANCELLED" } });
   if (res.count === 0) {
     if (past) {
       const now2 = await db.match.findUnique({ where: { id: matchId }, select: { redScore: true, yellowScore: true } });
@@ -153,6 +179,17 @@ export async function cancelMatchById(
     return { kind: "not-played", activityName: match.activity.name, date: match.date, creditedGames, ...stopped };
   }
 
+  // Its guests holding a place are not in the group (incident of 30 Nov
+  // 2026): each is told by DM, by the route that told him he was in.
+  // Imported here so a test of this core can stand it in. Never throws.
+  const tellGuests = async () => {
+    const { tellGuestsGameOff } = await import("./match-cancel-guests");
+    await tellGuestsGameOff(matchId, now);
+  };
+  if (opts.announce === false) {
+    await tellGuests();
+    return { kind: "cancelled", activityName: match.activity.name, date: match.date, creditedGames };
+  }
   let creditLine = "";
   if (creditedGames > 0) {
     const { buildCancelCreditLine } = await import("./month-close-copy");
@@ -165,11 +202,7 @@ export async function cancelMatchById(
       text: buildMatchCancelledAnnouncement({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date), lang }) + creditLine,
     },
   });
-  // Its guests holding a place are not in the group (incident of 30 Nov
-  // 2026): each is told by DM, by the route that told him he was in.
-  // Imported here so a test of this core can stand it in. Never throws.
-  const { tellGuestsGameOff } = await import("./match-cancel-guests");
-  await tellGuestsGameOff(matchId, now);
+  await tellGuests();
   return { kind: "cancelled", activityName: match.activity.name, date: match.date };
 }
 
@@ -274,7 +307,13 @@ export type RestoreResult =
  * played before that flip and then put back gets no email. Not sent here: a
  * second door sending them would be the only email path that can repeat.
  */
-export async function restoreMatchById(matchId: string, now: Date): Promise<RestoreResult> {
+export async function restoreMatchById(
+  matchId: string,
+  now: Date,
+  /** `announce: false`: no "back on" post of its own (2026-12-05, a pause
+   *  lifted early posts ONE line for all its games, `cancel-until.ts`). */
+  opts: { announce?: boolean } = {},
+): Promise<RestoreResult> {
   const match = await db.match.findUnique({
     where: { id: matchId },
     include: { activity: { select: { orgId: true, name: true, org: { select: { language: true, squadMode: true } } } } },
@@ -290,6 +329,13 @@ export async function restoreMatchById(matchId: string, now: Date): Promise<Rest
   const res = await db.match.updateMany({ where: { id: matchId, status: "CANCELLED" }, data: { status: past ? "COMPLETED" : "UPCOMING" } });
   if (res.count === 0) return { kind: "not-cancelled" };
   if (past) await db.sentNotification.deleteMany({ where: { key: notPlayedKey(matchId) } });
+  // Back on by any door (2026-12-05, review of the range, item 6): a range's
+  // hold on the game ends, so a later cancel by hand is never undone by
+  // lifting the break; a monthly list's paused game is counted in its month.
+  {
+    const { afterPauseGameRestored } = await import("./cancel-until");
+    await afterPauseGameRestored(matchId, now);
+  }
   // Its guests' results (player pool, slice L7; review of #404, 2): a game
   // back on is played and marked as any other, so nothing stays settled.
   await db.guestPlace.updateMany({ where: { matchId, settledAt: { not: null } }, data: { settledAt: null } });
@@ -304,13 +350,15 @@ export async function restoreMatchById(matchId: string, now: Date): Promise<Rest
   }
   if (past) return { kind: "restored", activityName: match.activity.name, date: match.date, past: true };
   const lang = normaliseLang(match.activity.org?.language);
-  await db.botJob.create({
-    data: {
-      orgId: match.activity.orgId,
-      kind: "group",
-      text: t(lang).match_back_on({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date) }),
-    },
-  });
+  if (opts.announce !== false) {
+    await db.botJob.create({
+      data: {
+        orgId: match.activity.orgId,
+        kind: "group",
+        text: t(lang).match_back_on({ activityName: match.activity.name, whenLabel: dayTimeLabel(lang, match.date) }),
+      },
+    });
+  }
   // The guests told it was off (incident of 30 Nov 2026) hear it is back
   // on, by the same route, and their claims are cleared so a later cancel
   // tells them again. Never throws.
@@ -321,6 +369,32 @@ export async function restoreMatchById(matchId: string, now: Date): Promise<Rest
 
 /** HQ outcomes that changed nothing: answered, but no ✅ (admin-group.ts). */
 export const HQ_CANCEL_NOTHING_DONE = "hq-cancel-none";
+
+/**
+ * EVERY GAME UP TO A DATE (2026-12-05, `cancel-until.ts`): the admin
+ * extractor's `everyGame` reading of a cancel ("cancel all games until 11
+ * January", `untilDate`) or a restore ("we're back from 4 January",
+ * `backFrom`). Through these same doors, behind the same organiser gates;
+ * absent or `everyGame` false is the one game, as before.
+ */
+export interface RangeWords {
+  everyGame: boolean;
+  untilDate: string | null;
+  backFrom: string | null;
+}
+
+async function applyRange(input: { orgId: string; lang: string | null; mode: HqMatchMode; dayPhrase: string | null; now: Date; range: RangeWords }) {
+  const { applyCancelUntilWords } = await import("./cancel-until");
+  return applyCancelUntilWords({
+    orgId: input.orgId,
+    mode: input.mode,
+    untilDate: input.range.untilDate,
+    backFrom: input.range.backFrom,
+    dayPhrase: input.dayPhrase,
+    lang: input.lang,
+    now: input.now,
+  });
+}
 
 /**
  * An organiser's cancel or "it's back on" in HQ. The caller has checked the
@@ -338,8 +412,13 @@ export async function hqCancelOrRestore(input: {
   pastGame?: boolean;
   addressed: boolean;
   now: Date;
+  range?: RangeWords | null;
 }): Promise<{ outcome: string; replyText: string } | null> {
   const s = t(input.lang);
+  if (input.range?.everyGame) {
+    const r = await applyRange({ ...input, range: input.range });
+    return { outcome: r.changed ? `hq-${r.outcome}` : HQ_CANCEL_NOTHING_DONE, replyText: r.replyText };
+  }
   const r = await pickAndApply({ ...input, where: "HQ" });
   if (r.kind === "nothing-done") {
     if (r.replyText === null && !input.addressed) return null;
@@ -494,6 +573,7 @@ export async function playersGroupCancelOrRestore(input: {
   pastGame?: boolean;
   organiser: boolean;
   now: Date;
+  range?: RangeWords | null;
 }): Promise<{ outcome: string; replyText: string | null; react: string | null }> {
   const s = t(input.lang);
   const O = PLAYERS_CANCEL_OUTCOMES;
@@ -504,6 +584,13 @@ export async function playersGroupCancelOrRestore(input: {
   }
   const org = await db.organisation.findUnique({ where: { id: input.orgId }, select: { adminGroupId: true } });
   if (org?.adminGroupId) return { outcome: O.useAdminGroup, replyText: s.match_cancel_use_admin_group, react: null };
+  // Every game up to a date (2026-12-05): its one post is the announcement
+  // in this group, so a done range is a tick, as a single cancel is.
+  if (input.range?.everyGame) {
+    const r = await applyRange({ ...input, range: input.range });
+    const outcome = `match_${r.outcome.replace(/-/g, "_")}`;
+    return r.posted ? { outcome, replyText: r.note ?? null, react: "✅" } : { outcome, replyText: r.replyText, react: r.changed ? "✅" : null };
+  }
   const r = await pickAndApply({ ...input, where: "the players' group", ratingsLineInReply: true });
   if (r.kind === "nothing-done") return { outcome: O.nothingDone, replyText: r.replyText ?? s.hq_restore_no_match, react: null };
   if (r.kind === "not-played") return { outcome: O.notPlayed, replyText: r.replyText, react: "✅" };

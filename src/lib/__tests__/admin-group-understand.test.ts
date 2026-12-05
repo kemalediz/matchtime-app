@@ -1946,6 +1946,14 @@ describe("cancelling a match from HQ, and putting it back on (2026-10-22)", () =
     expect(matchCancel.hqCancelOrRestore).toHaveBeenCalledWith({ orgId: "org-fnf", lang: "en", mode: "cancel", dayPhrase: null, pastGame: false, addressed: true, now: NOW });
   });
 
+  // No games until a declared date (2026-12-05): the same door, the range carried.
+  it("every game up to a date: the range reaches the same door", async () => {
+    await ask("@Match Time cancel all games until 11 January", "admin_ops", { deps: deps({ action: "cancel_match", matchDay: "", everyGame: true, untilDate: "2027-01-11" }) });
+    expect(matchCancel.hqCancelOrRestore).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "cancel", range: { everyGame: true, untilDate: "2027-01-11", backFrom: null } }),
+    );
+  });
+
   it("untagged (Kemal: it only acts when an admin tags it): nothing written, nothing said", async () => {
     for (const [text, action] of [["Cancel the session", "cancel_match"], ["storm, no game Friday", "cancel_match"], ["it's back on", "restore_match"]]) {
       expect(await ask(text, "admin_ops", { deps: deps({ action }), botMentioned: false })).toBeNull();

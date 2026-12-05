@@ -212,7 +212,10 @@ describe("(b) every line of the old full HQ help is in exactly one topic", () =>
   const addedSince = (l: string) =>
     l.startsWith("👤 ") || // bringing a guest by contact card (2026-11-17)
     l.startsWith("🔗 ") || // several things in one message, done in order (2026-11-23)
-    l.startsWith("📝 "); // the organisers' own teams, posted untagged (2026-11-27)
+    l.startsWith("📝 ") || // the organisers' own teams, posted untagged (2026-11-27)
+    // no games until a date, and the break over (2026-12-05, cancel-until.ts)
+    l.startsWith('🗓️ *"@Match Time cancel all games until') ||
+    l.startsWith("🗓️ *\"@Match Time 11 Ocak'a kadar");
 
   it("for every club shape, EN and TR", () => {
     let checked = 0;

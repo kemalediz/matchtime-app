@@ -722,7 +722,7 @@ export async function liveSpentReleases<T extends { monthId: string }>(orgId: st
 }
 
 /** Where the moment a game was called off is kept: one row per match. */
-const cancelledAtKey = (orgId: string, matchId: string): string => `${closeKeyPrefix(orgId)}cancelled-at:${matchId}`;
+export const cancelledAtKey = (orgId: string, matchId: string): string => `${closeKeyPrefix(orgId)}cancelled-at:${matchId}`;
 
 /**
  * A "cancelled-week" credit that was used against a month, for a game

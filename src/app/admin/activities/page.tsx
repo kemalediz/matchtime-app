@@ -8,7 +8,10 @@ import {
   updateActivity,
   setActivityPlayerRange,
   generateMatchesForActivity,
+  setActivityPause,
 } from "@/app/actions/activities";
+import { cancelUntilCopy } from "@/lib/i18n/cancel-until";
+import { dayLabel } from "@/lib/i18n/dates";
 import { DAYS_OF_WEEK } from "@/lib/constants";
 import { SectionInfo } from "@/components/info/section-info";
 import { useOrgLang } from "@/components/info/org-lang";
@@ -58,8 +61,13 @@ interface Activity {
   minPlayers: number | null;
   /** The most players the game is played with; null: its own places. */
   maxPlayers: number | null;
+  /** No games up to and including this London day (cancel-until.ts); null: none. */
+  pausedUntil: string | null;
   createdAt: string;
 }
+
+/** Today's London day, "YYYY-MM-DD". */
+const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 
 /** How many times the page looks again while a venue is being looked up. */
 const PENDING_RELOADS = 12;
@@ -68,6 +76,8 @@ export default function ActivitiesPage() {
   const lang = useOrgLang();
   const s = t(lang);
   const ff = flexFormatCopy(lang);
+  const cu = cancelUntilCopy(lang).web;
+  const [pauseDraft, setPauseDraft] = useState<Record<string, string>>({});
   const [activities, setActivities] = useState<Activity[]>([]);
   const [sports, setSports] = useState<Sport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -218,6 +228,15 @@ export default function ActivitiesPage() {
     setVenue("");
     setVenuePick(null);
     reloadAfterSave();
+  }
+
+  /** No games until a date, or the break over now (null): the same core as WhatsApp. */
+  async function handlePause(id: string, untilDate: string | null) {
+    const r = await callAction(() => setActivityPause(id, untilDate), "Failed to save");
+    if (!r.ok) return toast.error(r.message);
+    toast.success(r.value.message);
+    setPauseDraft((d) => ({ ...d, [id]: "" }));
+    void loadActivities();
   }
 
   async function handleGenerateMatch(id: string) {
@@ -378,6 +397,44 @@ export default function ActivitiesPage() {
                   {a.sport.name} · {a.matchDurationMins}min · Sign-ups close {a.deadlineHours}h before
                   <SectionInfo k="act_deadline" lang={lang} />
                 </p>
+                {a.isActive && (
+                  <div data-testid="activity-pause" className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {a.pausedUntil && a.pausedUntil.slice(0, 10) >= londonToday() ? (
+                      <>
+                        <span data-testid="activity-paused-until" className="font-medium text-amber-700">
+                          {cu.pausedUntil({ until: dayLabel(lang, new Date(`${a.pausedUntil.slice(0, 10)}T12:00:00.000Z`)) })}
+                        </span>
+                        <button
+                          onClick={() => handlePause(a.id, null)}
+                          className="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium"
+                        >
+                          {cu.clear}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <label className="text-slate-500" htmlFor={`pause-${a.id}`} title={cu.hint}>
+                          {cu.title}
+                        </label>
+                        <input
+                          id={`pause-${a.id}`}
+                          type="date"
+                          min={londonToday()}
+                          value={pauseDraft[a.id] ?? ""}
+                          onChange={(e) => setPauseDraft((d) => ({ ...d, [a.id]: e.target.value }))}
+                          className="px-2 py-1 rounded-md border border-slate-200 text-slate-700"
+                        />
+                        <button
+                          disabled={!pauseDraft[a.id]}
+                          onClick={() => handlePause(a.id, pauseDraft[a.id] || null)}
+                          className="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium disabled:opacity-50"
+                        >
+                          {cu.save}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <button

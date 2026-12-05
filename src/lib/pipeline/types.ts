@@ -730,6 +730,17 @@ export interface AdminFacts {
    *  been, or should have been, played ("Tuesday's game didn't happen"). Set
    *  only when true. Read by `match-cancel-rules.ts` `pointsAtPast`. */
   pastGame?: boolean;
+  /** cancel_match, restore_match (2026-12-05, `cancel-until.ts`): every
+   *  game up to a date ("cancel all games until 11 January"), or the break
+   *  over ("we're back from 4 January"), not one game. Set only when true;
+   *  never with `pastGame`. */
+  everyGame?: boolean;
+  /** cancel_match with `everyGame`: the last London day with no games,
+   *  "YYYY-MM-DD". Absent when none can be told: MatchTime asks. */
+  untilDate?: string;
+  /** restore_match with `everyGame`: the first London day the games are
+   *  back, "YYYY-MM-DD". Absent: back now. */
+  backFrom?: string;
   /** reminder — the PHRASE as written ("on Monday", "tomorrow at 6").
    *  §3.2 S22: calendar arithmetic is `date-fns-tz`'s job, not the
    *  model's. The extractor hands back the words. */

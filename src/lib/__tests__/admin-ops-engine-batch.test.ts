@@ -1182,6 +1182,27 @@ describe("cancelling a match from the players' group (2026-10-23)", () => {
     expect(out.reply).toContain("marked as not played");
   });
 
+  // No games until a declared date (2026-12-05): the same door, the range
+  // carried to it; one game stays exactly as it was (no range key at all).
+  it("every game up to a date: the range reaches the one door, with the same organiser gate", async () => {
+    const UNTIL = "@Match Time cancel all games until 11 January";
+    const { model } = stubModel({ [UNTIL]: { ...CANCEL_FACTS, everyGame: true, untilDate: "2027-01-11" } });
+    const c = cancelRecorder({ outcome: "match_cancel_until_done", replyText: null, react: "✅" });
+    const r = recorder(model, paidWorld(), { cancelOrRestore: c.dep });
+    const res = await run({ messages: [msg({ body: UNTIL, senderUserId: "u-kemal" })], deps: r.deps });
+    expect(c.calls[0]).toMatchObject({ mode: "cancel", organiser: true, range: { everyGame: true, untilDate: "2027-01-11", backFrom: null } });
+    expect([...res.outcomes.values()][0].react).toBe("✅");
+  });
+
+  it("the break over: a restore range with the day back", async () => {
+    const BACK = "@Match Time we're back from 4 January";
+    const { model } = stubModel({ [BACK]: { ...CANCEL_FACTS, action: "restore_match", everyGame: true, backFrom: "2027-01-04" } });
+    const c = cancelRecorder({ outcome: "match_cancel_until_lifted", replyText: null, react: "✅" });
+    const r = recorder(model, paidWorld(), { cancelOrRestore: c.dep });
+    await run({ messages: [msg({ body: BACK, senderUserId: "u-kemal" })], deps: r.deps });
+    expect(c.calls[0]).toMatchObject({ mode: "restore", range: { everyGame: true, untilDate: null, backFrom: "2027-01-04" } });
+  });
+
   it("an owner's undo is a restore, with the day as the extractor wrote it", async () => {
     const BACK = "@Match Time Friday is back on";
     const { model } = stubModel({ [BACK]: { ...CANCEL_FACTS, action: "restore_match", matchDay: "Friday" } });

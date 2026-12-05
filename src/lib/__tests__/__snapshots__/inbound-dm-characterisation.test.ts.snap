@@ -224,6 +224,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -673,6 +683,16 @@ invite players for the next game",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+invite players for the next game",
       },
     ],
     "response": {
@@ -1712,8 +1732,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -1839,6 +1869,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+2",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -1918,6 +1958,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have rated so far?",
       },
     ],
     "response": {
@@ -2157,6 +2207,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have we got?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -2983,6 +3043,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -3411,6 +3481,16 @@ invite players for the next game",
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
       },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+invite players for the next game",
+      },
     ],
     "response": {
       "handled": "recruit-dm",
@@ -3690,8 +3770,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -3816,6 +3906,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+2",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -3895,6 +3995,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how many have rated so far?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -4135,6 +4245,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how many have we got?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -4838,6 +4958,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -5096,6 +5226,16 @@ invite players for the next game",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+invite players for the next game",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -5288,8 +5428,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -5389,6 +5539,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+2",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -5442,6 +5602,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how many have rated so far?",
       },
       {
         "label": "extractor:question",
@@ -5614,6 +5784,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Saturday 7 November 2026, 10:00 (club time, London)
+
+THE MESSAGE (from Rafi, who tagged the bot):
+how many have we got?",
       },
       {
         "label": "extractor:question",
@@ -5997,6 +6177,16 @@ cheers mate",
     "fetches": [],
     "model": [
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+GO",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -6017,6 +6207,16 @@ GO",
   "2026-11-04T12:00:00.000Z help": {
     "fetches": [],
     "model": [
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how does the bench work?",
+      },
       {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
@@ -6180,6 +6380,16 @@ IN",
     "fetches": [],
     "model": [
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+invite players for the next game",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -6274,6 +6484,16 @@ paid",
     "fetches": [],
     "model": [
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -6316,6 +6536,16 @@ I'll give you cash on the night",
     "fetches": [],
     "model": [
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+2",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -6346,6 +6576,16 @@ THE MESSAGE (from Owen, who tagged the bot):
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
     "model": [
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how many have rated so far?",
+      },
       {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
@@ -6388,6 +6628,16 @@ what time is kick off?",
   "2026-11-04T12:00:00.000Z question-squad": {
     "fetches": [],
     "model": [
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how many have we got?",
+      },
       {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
@@ -6650,6 +6900,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -6907,6 +7167,16 @@ invite players for the next game",
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
       },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+invite players for the next game",
+      },
     ],
     "response": {
       "handled": "recruit-dm",
@@ -7104,8 +7374,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -7205,6 +7485,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+2",
+      },
+      {
         "label": "extractor:question",
         "model": "claude-haiku-5-5",
         "schema": "20c73ac98c5ec56b",
@@ -7258,6 +7548,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how many have rated so far?",
       },
       {
         "label": "extractor:question",
@@ -7429,6 +7729,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Owen, who tagged the bot):
+how many have we got?",
       },
       {
         "label": "extractor:question",
@@ -7947,6 +8257,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -8396,6 +8716,16 @@ invite players for the next game",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+invite players for the next game",
       },
     ],
     "response": {
@@ -9435,8 +9765,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -9562,6 +9902,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+2",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -9641,6 +9991,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have rated so far?",
       },
     ],
     "response": {
@@ -9880,6 +10240,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have we got?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -10651,6 +11021,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -11100,6 +11480,16 @@ invite players for the next game",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+invite players for the next game",
       },
     ],
     "response": {
@@ -12139,8 +12529,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -12266,6 +12666,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+2",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -12345,6 +12755,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have rated so far?",
       },
     ],
     "response": {
@@ -12584,6 +13004,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Tuesday 10 November 2026, 18:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have we got?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -13360,6 +13790,16 @@ how does the bench work?",
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how does the bench work?",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -13809,6 +14249,16 @@ invite players for the next game",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+invite players for the next game",
       },
     ],
     "response": {
@@ -14848,8 +15298,18 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+ask our partner clubs for a player",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -14975,6 +15435,16 @@ THE DM:
         "system": "7bd89b9d64dc5b6c",
       },
       {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+2",
+      },
+      {
         "model": "claude-haiku-5-5",
         "raw": true,
         "rest": {
@@ -15054,6 +15524,16 @@ how many have rated so far?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have rated so far?",
       },
     ],
     "response": {
@@ -15293,6 +15773,16 @@ how many have we got?",
         },
         "schema": "595b6027472d37cb",
         "system": "7bd89b9d64dc5b6c",
+      },
+      {
+        "label": "extractor:admin",
+        "model": "claude-haiku-5-5",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
+        "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
+
+THE MESSAGE (from Kemal, who tagged the bot):
+how many have we got?",
       },
       {
         "model": "claude-haiku-5-5",
@@ -16127,8 +16617,8 @@ how does the bench work?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -16706,8 +17196,8 @@ invite players for the next game",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -17105,8 +17595,8 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -17115,8 +17605,8 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -17300,8 +17790,8 @@ THE MESSAGE:
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -17447,8 +17937,8 @@ how many have rated so far?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -17753,8 +18243,8 @@ how many have we got?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Wednesday 4 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -18626,8 +19116,8 @@ how does the bench work?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -18950,8 +19440,8 @@ invite players for the next game",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -19966,8 +20456,8 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -19976,8 +20466,8 @@ ask our partner clubs for a player",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Someone, who tagged the bot):
@@ -20135,8 +20625,8 @@ THE MESSAGE:
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -20256,8 +20746,8 @@ how many have rated so far?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):
@@ -20518,8 +21008,8 @@ how many have we got?",
       {
         "label": "extractor:admin",
         "model": "claude-haiku-5-5",
-        "schema": "56b87acc6138c248",
-        "system": "201dc95d94fb571c",
+        "schema": "e039cc3c83395665",
+        "system": "65b42644c9b6f3ea",
         "user": "NOW: Friday 13 November 2026, 12:00 (club time, London)
 
 THE MESSAGE (from Davide, who tagged the bot):

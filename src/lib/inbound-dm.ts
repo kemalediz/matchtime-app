@@ -1250,13 +1250,14 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
     }
   }
 
-  // ── An organiser of a monthly club setting a season break by DM ───────
-  //   "no football in December", "we're back mid January" (2026-10-29,
-  //   every admin feature by WhatsApp). Read by the shared admin extractor
-  //   (`season-break-dm.ts`); only a season_break reading acts. Placed after
-  //   every step that knows which question a DM answers, so the extractor
-  //   is asked only for a DM nothing earlier took (review of #465), and only
-  //   for an owner or admin of a monthly club.
+  // ── An organiser setting a break by DM ────────────────────────────────
+  //   A monthly club's season break, "no football in December" (2026-10-29),
+  //   and, for any club, no games until a date, "cancel all games until 11
+  //   January" or "we're back from 4 January" (2026-12-05, cancel-until.ts).
+  //   Read by the shared admin extractor (`season-break-dm.ts`); only those
+  //   readings act. Placed after every step that knows which question a DM
+  //   answers, so the extractor is asked only for a DM nothing earlier took
+  //   (review of #465), and only for an owner or admin of one club.
   {
     const phoneNoPlus = phone ? normalisePhone(phone)?.replace(/^\+/, "") ?? null : null;
     const replyPhone =

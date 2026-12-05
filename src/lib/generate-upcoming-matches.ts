@@ -32,6 +32,7 @@ import { nextLondonKickoff } from "./london-time";
 import { hasMatchForSlot } from "./match-slot";
 import { partitionGeneratable } from "./org-lifecycle";
 import { isBreakMonth, londonMonthStart } from "./squad-month-rules";
+import { dateKeyOf, isPausedKickoff } from "./cancel-until-rules";
 
 export interface GenerateUpcomingMatchesResult {
   created: number;
@@ -91,10 +92,19 @@ export async function generateUpcomingMatches(
     // made in a month the club ticked off on /admin/months. The guards
     // below still run for every game that IS made.
     // A club on monthly only: the setting lives on its Months page.
-    const onBreak = activity.org.squadMode === "monthly" && isBreakMonth(activity.org.seasonBreakMonths, londonMonthStart(matchDate));
-    if (onBreak) {
+    const seasonBreak = activity.org.squadMode === "monthly" && isBreakMonth(activity.org.seasonBreakMonths, londonMonthStart(matchDate));
+    if (seasonBreak) {
       console.log(`${tag} skipping "${activity.name}": ${londonMonthStart(matchDate).slice(0, 7)} is a season break month`);
     }
+    // No games until a declared date (2026-12-05, `cancel-until.ts`): no
+    // game is made for a kickoff on or before the activity's pause, for any
+    // club. The first kickoff after it is made as usual.
+    const pausedUntil = dateKeyOf(activity.pausedUntil);
+    const paused = !seasonBreak && isPausedKickoff(matchDate, pausedUntil);
+    if (paused) {
+      console.log(`${tag} skipping "${activity.name}": no games until ${pausedUntil}`);
+    }
+    const onBreak = seasonBreak || paused;
     if (!onBreak) {
 
     // Dedupe window: ±12h around the intended match time.
