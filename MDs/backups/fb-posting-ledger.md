@@ -1036,3 +1036,14 @@ RUNNING COUNT (today): posts 13, LIVE 11, PENDING 2 (Warlingham, Mitcham Morden 
 - Approvals: Mitcham Morden Wimbledon Merton UK post APPROVED (~19:00). Today now 12 LIVE, 1 PENDING (Warlingham, posted today, no chase).
 - Comments on our posts: none in notifications. Chases: none due (no pending post 3 days old in today's checks).
 - Sign-ups in the last 24h: 0. Pool 13.
+
+## Sat 5 Dec morning catch-up (~10:20 to 10:50, CS2)
+- Prod read only: Sutton Tue 8 Dec 21:30 9/14 (5 places, bench 0, no fee); Vets Mon 7 Dec December squad (14/14 per Fri check, report only); FNF Fri 11 Dec 18/18 (never post). Pool 13 active, 0 new in 24h (web 7, profile 4, nd 1, fb2 1; newest 21 Nov).
+- POSTED, both LIVE (my_posted_content Published), fb1, first game free, 5 places, g=727b3d0d, card "Tuesday 7-a-side in Sutton, first game free" checked in the composer; my_pending_content empty before each:
+  - Old Malden Residents Group (220360915032196, first weekend of the month), ~10:25.
+  - Wallington Surrey UK (wallingtonsurrey, Wed/Sat, last post 25 Nov), ~10:35.
+- Not posted: South Of The Borough (1900337960207574): the 28 Nov post is still PENDING with participant review pending, so no second post.
+- Facebook: Morden News and Views membership APPROVED (Fridays only, post Fri 11 Dec); Tooting Community Group membership APPROVED (adverts Mondays only, post Mon 7 Dec). No comments on our posts in notifications.
+- Nextdoor: no comments or replies; insights ready for the 2 Dec posts (not opened).
+RUNNING COUNT (today): posts 2, LIVE 2. $0.
+Next: Sun 6 Dec Nextdoor Event plus one post; Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views.
