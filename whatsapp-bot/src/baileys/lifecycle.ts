@@ -113,6 +113,18 @@ function statusOf(update: Partial<BaileysEventMap["connection.update"]>): number
   return typeof code === "number" ? code : undefined;
 }
 
+/**
+ * The `<stream:error>` child's tag, when the close was one. Baileys builds
+ * that close as `new Boom("Stream Errored (<reason>)", { data: reasonNode })`
+ * (socket.js, `CB:stream:error`), so the tag is on `error.data.tag`.
+ */
+function streamErrorTagOf(update: Partial<BaileysEventMap["connection.update"]>): string | undefined {
+  const err = update.lastDisconnect?.error as { message?: unknown; data?: { tag?: unknown } } | undefined;
+  if (typeof err?.message !== "string" || !err.message.startsWith("Stream Errored")) return undefined;
+  const tag = err.data?.tag;
+  return typeof tag === "string" ? tag : undefined;
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -250,7 +262,8 @@ export function createBaileysConnection<S extends LifecycleSocket>(
     if (connection === "close") {
       isOpen = false;
       const status = statusOf(update);
-      const decision = decideOnClose(status, failures);
+      const streamErrorTag = streamErrorTagOf(update);
+      const decision = decideOnClose(status, failures, { streamErrorTag });
       // Before the exit below: the pacer saves it synchronously.
       fireWarning(warningFromCloseStatus(status));
       if (decision.action === "exit") {
@@ -263,7 +276,8 @@ export function createBaileysConnection<S extends LifecycleSocket>(
       }
       failures++;
       const reason =
-        `connection closed (status ${status ?? "unknown"}), reconnecting in ` +
+        `connection closed (status ${status ?? "unknown"}` +
+        `${streamErrorTag ? `, stream error ${streamErrorTag}` : ""}), reconnecting in ` +
         `${decision.delayMs}ms (attempt ${failures})`;
       error(`[baileys] ${reason}`);
       fireClose(reason);

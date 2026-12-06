@@ -20,6 +20,27 @@ describe("decideOnClose", () => {
     expect(decideOnClose(status, 0).action).toBe("exit");
   });
 
+  // 2026-12-04 to 06 on the Pi: 30 exits, ~50 min apart. Each was WhatsApp
+  // closing the stream with <stream:error><ack class="status" type="media"
+  // id=.../></stream:error>. Baileys has no code for an `ack` reason, so it
+  // falls back to 500 (badSession). The session was fine: every restart
+  // reconnected on the same auth folder within seconds.
+  it("reconnects on a 500 that is really a stream:error with an ack reason", () => {
+    expect(decideOnClose(500, 0, { streamErrorTag: "ack" })).toEqual({ action: "reconnect", delayMs: 1000 });
+    expect(decideOnClose(500, 2, { streamErrorTag: "ack" })).toEqual({ action: "reconnect", delayMs: 4000 });
+  });
+
+  it("still exits on a 500 with no stream-error reason, or an unknown one", () => {
+    expect(decideOnClose(500, 0, {}).action).toBe("exit");
+    expect(decideOnClose(500, 0, { streamErrorTag: "something-else" }).action).toBe("exit");
+  });
+
+  it("still exits once ack stream errors pile up past the failure limit", () => {
+    const d = decideOnClose(500, MAX_RECONNECT_FAILURES, { streamErrorTag: "ack" });
+    expect(d.action).toBe("exit");
+    expect(d.action === "exit" && d.reason).toMatch(new RegExp(String(MAX_RECONNECT_FAILURES)));
+  });
+
   it("never suggests deleting the session, on any status", () => {
     for (const s of [401, 403, 411, 440, 500, 503, 408, 428, 515, undefined]) {
       const d = decideOnClose(s, 0);
