@@ -6,10 +6,12 @@
  * (no diff, an error, an unknown environment) means build.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import * as ignore from "../vercel-ignore-build.mjs";
+import * as ignore from "../vercel-ignore-build-lib.mjs";
 
 const { decideBuild, isSkippableFile, needsDiff, getChangedFiles, run } = ignore as {
   decideBuild: (i: {
@@ -139,7 +141,7 @@ describe("decideBuild: the required decision table", () => {
   });
 });
 
-describe("isSkippableFile: docs, tests and non-runtime paths", () => {
+describe("isSkippableFile: docs, tests and paths next build never reads", () => {
   const skippable = [
     "MDs/anything/deep.txt",
     "MDs/plan.md",
@@ -148,24 +150,33 @@ describe("isSkippableFile: docs, tests and non-runtime paths", () => {
     "OVERNIGHT-2026-04-19.md",
     "e2e/README.md",
     "src/lib/notes.md",
+    // Test files: next build type-checks them but ignores their errors
+    // (node_modules/next/dist/lib/typescript/runTypeCheck.js ignoreRegex).
     "e2e/sim/corpus.spec.ts",
-    "e2e/helpers/server-mode.ts",
+    "e2e/helpers/ports.test.ts",
     "src/lib/__tests__/anything.ts",
+    "src/lib/__mocks__/db.ts",
     "src/lib/foo.test.ts",
     "src/components/foo.test.tsx",
     "src/components/foo.spec.tsx",
     "src/lib/foo.spec.ts",
-    "playwright.config.ts",
-    "vitest.config.ts",
+    // e2e data files: read by path at test time, not imported by any
+    // type-checked file (guarded by the program-closure test below).
+    "e2e/corpus/incidents.jsonl",
+    "e2e/corpus/baseline.stub.json",
+    "e2e/rehearsal/examples/riverside.scenario.json",
     ".github/workflows/ci.yml",
     "scripts/_tmp-merge-users.ts",
-    // scripts/ is ops tooling: nothing under src/ imports it (verified).
+    // scripts/ is excluded from tsconfig and imported by nothing type-checked
+    // except the set-match-result chain (see ALWAYS_BUILD).
     "scripts/deploy-pi.sh",
     "scripts/dbquery.ts",
     "scripts/__tests__/set-match-result-rules.test.ts",
-    // The WhatsApp bot runs on the Pi; Vercel never builds it.
+    // The WhatsApp bot runs on the Pi and is excluded from tsconfig.
     "whatsapp-bot/src/index.ts",
+    // Dot-directories are outside tsc's **/*.ts wildcard.
     ".claude/launch.json",
+    ".claude/some-hook.ts",
   ];
   const buildRelevant = [
     "src/app/page.tsx",
@@ -182,8 +193,21 @@ describe("isSkippableFile: docs, tests and non-runtime paths", () => {
     "src/lib/testing-helpers.ts",
     "src/app/test/page.tsx",
     "scripts/vercel-ignore-build.mjs",
-    // Listed in tsconfig.json "files": `next build` type-checks it.
+    "scripts/vercel-ignore-build-lib.mjs",
+    // next build type-checks every non-test .ts in tsconfig's include, so
+    // non-test e2e code and the two runner configs can break a deploy.
+    "e2e/helpers/server-mode.ts",
+    "e2e/helpers/env.ts",
+    "e2e/corpus/load.ts",
+    "e2e/rehearsal/clock-shim.cjs",
+    "playwright.config.ts",
+    "vitest.config.ts",
+    // The set-match-result chain: tsconfig "files" pulls it in.
     "scripts/set-match-result.ts",
+    "scripts/set-match-result-rules.ts",
+    // Imported by src/lib/__tests__/instance-lock.test.ts, so it is in the
+    // program and its errors are not ignored.
+    "whatsapp-bot/src/instance-lock.ts",
   ];
   it.each(skippable)("skips %s", (f) => expect(isSkippableFile(f)).toBe(true));
   it.each(buildRelevant)("builds for %s", (f) => expect(isSkippableFile(f)).toBe(false));
@@ -192,15 +216,93 @@ describe("isSkippableFile: docs, tests and non-runtime paths", () => {
     expect(isSkippableFile("MDs\\a.md")).toBe(true);
     expect(isSkippableFile("src\\app\\page.tsx")).toBe(false);
   });
+});
 
-  it("every non-test scripts/ file in tsconfig.json `files` is build-relevant (next build type-checks it)", () => {
-    const raw = readFileSync(path.join(process.cwd(), "tsconfig.json"), "utf8");
-    const files: string[] = JSON.parse(raw).files ?? [];
-    const scriptFiles = files.filter(
-      (f) => f.startsWith("scripts/") && !/__tests__|\.test\.|\.spec\./.test(f),
+/**
+ * The guard for rule 3. `next build` type-checks tsc's whole program: every
+ * .ts/.tsx/.mts that tsconfig's include matches (minus exclude and
+ * dot-directories), the `files` list, and everything those import,
+ * transitively, wherever it lives. It ignores errors only in test files.
+ * So no non-test file in that closure may be skippable. Rebuilt here from
+ * imports; on 2026-12-06 this closure matched `tsc --listFilesOnly` exactly
+ * (2,880 files, none missing, none extra).
+ */
+describe("program closure: nothing next build type-checks is skippable", () => {
+  const root = process.cwd();
+  const tsconfig = JSON.parse(readFileSync(path.join(root, "tsconfig.json"), "utf8"));
+  const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" })
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const trackedSet = new Set(tracked);
+  const outOfInclude = (f: string) =>
+    /^(node_modules|whatsapp-bot|scripts)\//.test(f) || f.split("/").some((s) => s.startsWith("."));
+  const roots = tracked
+    .filter((f) => /\.(tsx?|mts)$/.test(f) && !outOfInclude(f))
+    .concat((tsconfig.files ?? []) as string[]);
+  const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+  const EXTS = ["", ".ts", ".tsx", ".mts", ".d.ts", ".js", ".mjs", ".cjs", ".json", "/index.ts", "/index.tsx"];
+  const resolveSpec = (from: string, spec: string): string | null => {
+    let base: string;
+    if (spec.startsWith("@/")) base = path.posix.join("src", spec.slice(2));
+    else if (spec.startsWith(".")) base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+    else return null;
+    const cands = EXTS.map((e) => base + e);
+    if (/\.m?js$/.test(base)) cands.push(base.replace(/\.js$/, ".ts").replace(/\.mjs$/, ".mts"));
+    return cands.find((c) => trackedSet.has(c)) ?? null;
+  };
+  const closure = new Set<string>();
+  const importers = new Map<string, Set<string>>();
+  const queue = [...roots];
+  while (queue.length) {
+    const f = queue.pop()!;
+    if (closure.has(f)) continue;
+    closure.add(f);
+    if (!/\.(c|m)?tsx?$/.test(f)) continue;
+    let src = "";
+    try {
+      src = readFileSync(path.join(root, f), "utf8");
+    } catch {
+      continue;
+    }
+    for (const m of src.matchAll(SPEC)) {
+      const r = resolveSpec(f, m[1]);
+      if (!r) continue;
+      if (!importers.has(r)) importers.set(r, new Set());
+      importers.get(r)!.add(f);
+      if (!closure.has(r)) queue.push(r);
+    }
+  }
+  // Next's own ignoreRegex (runTypeCheck.js).
+  const isTestFile = (f: string) =>
+    /(^|\/)__(tests|mocks)__\//.test(f) || /(?<=[/.])(spec|test)\.[^/]+$/.test(f);
+  const isCode = (f: string) => /\.(c|m)?[jt]sx?$/.test(f);
+
+  it("finds the out-of-src members it must (sanity)", () => {
+    for (const f of [
+      "scripts/set-match-result.ts",
+      "scripts/set-match-result-rules.ts",
+      "e2e/helpers/env.ts",
+      "e2e/helpers/ports.ts",
+      "e2e/helpers/dev-api-key.ts",
+      "whatsapp-bot/src/instance-lock.ts",
+    ]) {
+      expect(closure.has(f), f).toBe(true);
+    }
+  });
+
+  it("no non-test code file in the closure is skippable", () => {
+    const leaks = [...closure].filter((f) => isCode(f) && !isTestFile(f) && isSkippableFile(f));
+    expect(leaks).toEqual([]);
+  });
+
+  it("no data file (json and the like) imported by non-test code is skippable", () => {
+    const leaks = [...closure].filter(
+      (f) =>
+        !isCode(f) &&
+        [...(importers.get(f) ?? [])].some((imp) => !isTestFile(imp)) &&
+        isSkippableFile(f),
     );
-    expect(scriptFiles.length).toBeGreaterThan(0);
-    for (const f of scriptFiles) expect(isSkippableFile(f), f).toBe(false);
+    expect(leaks).toEqual([]);
   });
 });
 
@@ -241,7 +343,36 @@ describe("getChangedFiles: git, fail safe", () => {
     const files = getChangedFiles({ VERCEL_GIT_PREVIOUS_SHA: PREV, VERCEL_GIT_COMMIT_SHA: CUR }, exec);
     expect(files).toEqual(["MDs/a.md", "src/b.ts"]);
     const diff = calls.find((c) => c[0] === "diff")!;
-    expect(diff).toEqual(["diff", "--name-only", PREV, CUR]);
+    // --no-renames: a rename lists BOTH paths, so moving a file out of src/
+    // still shows the src/ path (and builds).
+    expect(diff).toEqual(["diff", "--name-only", "--no-renames", PREV, CUR]);
+  });
+
+  it("a real rename out of src/ reports the old src/ path and builds", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "vib-rename-"));
+    try {
+      const git = (args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: dir,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      git(["init", "-q"]);
+      mkdirSync(path.join(dir, "src"));
+      writeFileSync(path.join(dir, "src", "route.ts"), "export const GET = () => new Response('a long enough body');\n");
+      git(["add", "."]);
+      git(["commit", "-q", "-m", "one"]);
+      const prev = git(["rev-parse", "HEAD"]).trim();
+      mkdirSync(path.join(dir, "scripts"));
+      git(["mv", "src/route.ts", "scripts/route.ts"]);
+      git(["commit", "-q", "-m", "two"]);
+      const cur = git(["rev-parse", "HEAD"]).trim();
+      const files = getChangedFiles({ VERCEL_GIT_PREVIOUS_SHA: prev, VERCEL_GIT_COMMIT_SHA: cur }, git);
+      expect(files).toContain("src/route.ts");
+      expect(decideBuild({ vercelEnv: "production", changedFiles: files }).build).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("deepens a shallow clone when the previous commit is missing, then diffs", () => {
@@ -342,6 +473,49 @@ describe("the real CLI", () => {
       encoding: "utf8",
     });
     expect(r.status).toBe(0);
+  });
+
+  // Falling through must mean BUILD. A Node entry check (argv[1] vs
+  // import.meta.url) is false for a symlinked path or an import; the old
+  // CLI then ran nothing and exited 0, which Vercel reads as SKIP.
+  it("loaded through import() (no entry match), it still decides: production with no diff exits 1", () => {
+    const r = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`],
+      { env: cleanEnv({ VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" }), encoding: "utf8" },
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(1);
+  });
+
+  it("loaded through import(), a preview without a PR still exits 0 (it really runs)", () => {
+    const r = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`],
+      {
+        env: cleanEnv({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "wip/x", VERCEL_GIT_PULL_REQUEST_ID: "" }),
+        encoding: "utf8",
+      },
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+  });
+
+  it("run through a symlinked path, production with no diff exits 1", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "vib-link-"));
+    try {
+      const link = path.join(dir, "ignore.mjs");
+      try {
+        symlinkSync(SCRIPT, link, "file");
+      } catch {
+        return; // symlinks need extra rights on some Windows setups; the import() case covers it
+      }
+      const r = spawnSync(process.execPath, [link], {
+        env: cleanEnv({ VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" }),
+        encoding: "utf8",
+      });
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("exits 1 for production with no previous SHA (no diff: build)", () => {
