@@ -42,7 +42,7 @@
  * every line here runs in a test against `fake-socket.ts`.
  */
 import type { BaileysEventMap } from "baileys";
-import { decideOnClose } from "./connection.js";
+import { decideOnClose, streamErrorTagOf } from "./connection.js";
 import { pairingCodeBanner } from "./config.js";
 import type { SessionLedger } from "./session-ledger.js";
 import {
@@ -75,6 +75,12 @@ export interface LifecycleDeps<S extends LifecycleSocket> {
   exit?(code: number): void;
   log?(line: string): void;
   error?(line: string): void;
+  /**
+   * Told about every close, before the decision. Counts them per day so a
+   * close that keeps coming back (and reconnects quietly) still reaches
+   * the log; see `close-tally.ts`.
+   */
+  closeTally?: { record(close: { status: number | undefined; streamErrorTag?: string }): void };
 }
 
 export type SocketEventHandler<S, K extends keyof BaileysEventMap> = (
@@ -111,18 +117,6 @@ function statusOf(update: Partial<BaileysEventMap["connection.update"]>): number
   const err = update.lastDisconnect?.error as { output?: { statusCode?: unknown } } | undefined;
   const code = err?.output?.statusCode;
   return typeof code === "number" ? code : undefined;
-}
-
-/**
- * The `<stream:error>` child's tag, when the close was one. Baileys builds
- * that close as `new Boom("Stream Errored (<reason>)", { data: reasonNode })`
- * (socket.js, `CB:stream:error`), so the tag is on `error.data.tag`.
- */
-function streamErrorTagOf(update: Partial<BaileysEventMap["connection.update"]>): string | undefined {
-  const err = update.lastDisconnect?.error as { message?: unknown; data?: { tag?: unknown } } | undefined;
-  if (typeof err?.message !== "string" || !err.message.startsWith("Stream Errored")) return undefined;
-  const tag = err.data?.tag;
-  return typeof tag === "string" ? tag : undefined;
 }
 
 function errorText(err: unknown): string {
@@ -262,7 +256,12 @@ export function createBaileysConnection<S extends LifecycleSocket>(
     if (connection === "close") {
       isOpen = false;
       const status = statusOf(update);
-      const streamErrorTag = streamErrorTagOf(update);
+      const streamErrorTag = streamErrorTagOf(update.lastDisconnect?.error);
+      try {
+        deps.closeTally?.record({ status, streamErrorTag });
+      } catch (err) {
+        error(`[baileys] the close tally failed: ${errorText(err)}`);
+      }
       const decision = decideOnClose(status, failures, { streamErrorTag });
       // Before the exit below: the pacer saves it synchronously.
       fireWarning(warningFromCloseStatus(status));

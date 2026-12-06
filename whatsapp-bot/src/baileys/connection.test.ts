@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decideOnClose, MAX_RECONNECT_FAILURES, MAX_RECONNECT_DELAY_MS } from "./connection.js";
+import { decideOnClose, streamErrorTagOf, MAX_RECONNECT_FAILURES, MAX_RECONNECT_DELAY_MS } from "./connection.js";
 
 describe("decideOnClose", () => {
   it("exits on loggedOut (401) and names what the operator must do", () => {
@@ -79,5 +79,26 @@ describe("decideOnClose", () => {
   it("lets a fatal status win over the failure count, for the clearer message", () => {
     const d = decideOnClose(401, MAX_RECONNECT_FAILURES + 5);
     expect(d.action === "exit" && d.reason).toMatch(/re-pair/i);
+  });
+});
+
+describe("streamErrorTagOf", () => {
+  it("reads the <stream:error> child's tag off the error Baileys closes with", () => {
+    // socket.js (CB:stream:error): new Boom(`Stream Errored (${reason})`, { data: reasonNode })
+    const err = Object.assign(new Error("Stream Errored (ack)"), {
+      output: { statusCode: 500 },
+      data: { tag: "ack", attrs: { class: "status", type: "media", id: "3A2C80244A8B47098DF83DCA4CF2197C" } },
+    });
+    expect(streamErrorTagOf(err)).toBe("ack");
+  });
+
+  it("is undefined for any other close", () => {
+    expect(streamErrorTagOf(undefined)).toBeUndefined();
+    expect(streamErrorTagOf(null)).toBeUndefined();
+    expect(streamErrorTagOf("Stream Errored (ack)")).toBeUndefined();
+    expect(streamErrorTagOf(new Error("Connection Closed"))).toBeUndefined();
+    expect(streamErrorTagOf(Object.assign(new Error("Connection Closed"), { data: { tag: "ack" } }))).toBeUndefined();
+    expect(streamErrorTagOf(new Error("Stream Errored (unknown)"))).toBeUndefined();
+    expect(streamErrorTagOf(Object.assign(new Error("Stream Errored (x)"), { data: { tag: 7 } }))).toBeUndefined();
   });
 });

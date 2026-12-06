@@ -108,6 +108,15 @@ describe("the decisions live in the tested modules, not here", () => {
     expect(code).toMatch(/decideOnClose\s*\(/);
   });
 
+  it("passes the stream-error tag into decideOnClose, as the driver does", () => {
+    expect(code).toMatch(/streamErrorTagOf\(/);
+    expect(code).toMatch(/decideOnClose\(\s*status,\s*failures,\s*\{\s*streamErrorTag\s*\}\s*\)/);
+  });
+
+  it("acks WhatsApp's <status> stanzas, or the server closes the socket after 50 minutes", () => {
+    expect(code).toMatch(/installStatusAck\(\s*s\b/);
+  });
+
   it("delegates pairing to decidePairingAction", () => {
     expect(code).toMatch(/decidePairingAction\s*\(/);
   });

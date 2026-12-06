@@ -112,3 +112,18 @@ export function decideOnClose(
     delayMs: Math.min(1000 * 2 ** consecutiveFailures, MAX_RECONNECT_DELAY_MS),
   };
 }
+
+/**
+ * The `<stream:error>` child's tag, when a close was one; otherwise
+ * undefined. Baileys 7.0.0-rc14 closes a stream error with
+ * `new Boom("Stream Errored (<reason>)", { statusCode, data: reasonNode })`
+ * (socket.js, `CB:stream:error`), so the tag is on `error.data.tag`.
+ * Takes `lastDisconnect.error` as it comes, typed or not.
+ */
+export function streamErrorTagOf(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const { message, data } = error as { message?: unknown; data?: { tag?: unknown } | null };
+  if (typeof message !== "string" || !message.startsWith("Stream Errored")) return undefined;
+  const tag = data?.tag;
+  return typeof tag === "string" ? tag : undefined;
+}
