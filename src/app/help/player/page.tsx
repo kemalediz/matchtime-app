@@ -1,4 +1,5 @@
 import { ownPageUrlMetadata } from "@/lib/page-canonical";
+import { POOL_CONFIRM } from "@/lib/pool/rules";
 
 export const metadata = { title: "Player guide", ...ownPageUrlMetadata("/help/player") };
 
@@ -327,8 +328,15 @@ export default function PlayerGuidePage() {
       </p>
       <p>
         Signing up asks only your name, your postcode area and the days you
-        can play. MatchTime then asks you on WhatsApp which times suit you on
-        those days and which formats you play. Just reply in your own words,
+        can play. The page then gives you a WhatsApp message with a code.
+        Open WhatsApp and press send, from the player&apos;s own phone: the
+        number it comes from is the one we save. MatchTime doesn&apos;t
+        message you first, so you&apos;re not in until you send it. The code
+        works for {POOL_CONFIRM.codeTtlDays} days.
+      </p>
+      <p>
+        Once you&apos;ve sent it, MatchTime asks you on WhatsApp which times
+        suit you on those days and which formats you play. Just reply in your own words,
         for example <code>weekday evenings after 7pm, 5-a-side or 7-a-side</code>, and
         it tells you what it saved. Until you say, any time on your days and
         any format count as fine. Want to change them later? Message

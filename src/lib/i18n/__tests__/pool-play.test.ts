@@ -5,10 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { fieldErrorKeys, POOL_PAGE_FACTS, poolPageCopy } from "../../pool/page-copy";
-import { POOL_CAPS, POOL_MIN_AGE } from "../../pool/rules";
+import { POOL_CAPS, POOL_CONFIRM, POOL_MIN_AGE } from "../../pool/rules";
 import type { PoolPlayCopy } from "../pool-play";
-import { perWeekEn } from "../pool-play.en";
-import { perWeekTr } from "../pool-play.tr";
+import { buildPoolPlayEn, perWeekEn } from "../pool-play.en";
+import { buildPoolPlayTr, perWeekTr } from "../pool-play.tr";
 
 /** Every rendered line, by path (functions called with sample values). */
 function leaves(v: unknown, path = ""): Array<{ path: string; text: string }> {
@@ -159,6 +159,48 @@ describe("the confirm screen says he is not in yet", () => {
     expect(TR.signup.confirmHeading).toBe("Henüz katılmadın: WhatsApp mesajını gönder");
     expect(EN.signup.reminderHeading).toBe("You're nearly done");
     expect(TR.signup.reminderHeading).toBe("Neredeyse bitti");
+  });
+});
+
+/**
+ * A parent signed up his adult son and waited for MatchTime to message them
+ * (2026-12-06). MatchTime only answers a number that writes first
+ * (`pool/confirm.ts`), and the number that sends the code is the one
+ * recorded. So the confirm screen and the reminder say: open WhatsApp and
+ * press send, we don't message first, send it from the player's own
+ * WhatsApp, and the code works for POOL_CONFIRM.codeTtlDays days.
+ */
+describe("the confirm screen: you send first, from the player's own WhatsApp (2026-12-06)", () => {
+  it("the exact English", () => {
+    expect(EN.signup.howItWorks[1]).toBe("Send us one WhatsApp message to confirm. We don't message you first.");
+    expect(EN.signup.confirmLead).toBe("We don't message you first. Nothing happens until you send this message.");
+    expect(EN.signup.openWhatsApp).toBe("Open WhatsApp and send it");
+    expect(EN.signup.confirmHelp).toBe(
+      `WhatsApp opens with the message ready: just press send. Send it from the player's own WhatsApp, because the number it comes from is the one we save. The code works for ${POOL_PAGE_FACTS.codeDays} days.`,
+    );
+    expect(EN.signup.reminderLead).toBe(
+      "Send your code on WhatsApp, from the player's own phone. We don't message you first, so you're not in until you send it.",
+    );
+  });
+  it("the exact Turkish", () => {
+    expect(TR.signup.howItWorks[1]).toBe("Onaylamak için bize tek bir WhatsApp mesajı gönder. Sana önce biz yazmıyoruz.");
+    expect(TR.signup.confirmLead).toBe("Sana önce biz yazmıyoruz. Bu mesajı gönderene kadar hiçbir şey olmaz.");
+    expect(TR.signup.openWhatsApp).toBe("WhatsApp'ı aç ve gönder");
+    expect(TR.signup.confirmHelp).toBe(
+      `WhatsApp mesajın hazır şekilde açılır, sadece gönder tuşuna bas. Oyuncunun kendi WhatsApp'ından gönder, çünkü mesajın geldiği numarayı kaydediyoruz. Kod ${POOL_PAGE_FACTS.codeDays} gün geçerli.`,
+    );
+    expect(TR.signup.reminderLead).toBe(
+      "Kodunu oyuncunun kendi telefonundan, WhatsApp'tan gönder. Sana önce biz yazmıyoruz, gönderene kadar havuza katılmış olmazsın.",
+    );
+  });
+  it("the code's days come from rules.ts, never typed", () => {
+    expect(POOL_PAGE_FACTS.codeDays).toBe(POOL_CONFIRM.codeTtlDays);
+    const facts = { ...POOL_PAGE_FACTS, codeDays: 5 };
+    expect(buildPoolPlayEn(facts).signup.confirmHelp).toContain("works for 5 days");
+    expect(buildPoolPlayTr(facts).signup.confirmHelp).toContain("Kod 5 gün geçerli");
+  });
+  it("the lead stays one short line", () => {
+    for (const c of [EN, TR]) expect(c.signup.confirmLead.length).toBeLessThanOrEqual(90);
   });
 });
 
