@@ -25,6 +25,7 @@ function memoryLedger(initial: LedgerState | null = null) {
 
 function setup(opts: { pairPhone?: string; ledger?: ReturnType<typeof memoryLedger> } = {}) {
   const sockets: FakeSocket[] = [];
+  const closes: Array<{ status: number | undefined; streamErrorTag?: string }> = [];
   const scheduler = manualScheduler();
   const exits: number[] = [];
   const logs: string[] = [];
@@ -45,9 +46,10 @@ function setup(opts: { pairPhone?: string; ledger?: ReturnType<typeof memoryLedg
     },
     log: (l) => logs.push(l),
     error: (l) => errors.push(l),
+    closeTally: { record: (c) => closes.push(c) },
   });
   const latest = () => sockets[sockets.length - 1];
-  return { conn, sockets, latest, scheduler, exits, logs, errors, qrs };
+  return { conn, sockets, latest, scheduler, exits, logs, errors, qrs, closes };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -186,6 +188,53 @@ describe("the reconnect policy (plan §2.8, Phase 1's decideOnClose)", () => {
     }
     expect(t.exits).toEqual([]);
     t.latest().closeWith(428);
+    expect(t.exits).toEqual([1]);
+    expect(t.scheduler.delays()).toEqual([]);
+  });
+
+  it("reconnects in-process on WhatsApp's ack stream:error, which Baileys reports as 500", async () => {
+    // The shape Baileys 7.0.0-rc14 builds in socket.js (CB:stream:error):
+    // new Boom(`Stream Errored (${reason})`, { statusCode, data: reasonNode }).
+    const t = setup();
+    await t.conn.start();
+    t.latest().open();
+    const error = Object.assign(new Error("Stream Errored (ack)"), {
+      output: { statusCode: 500 },
+      data: { tag: "ack", attrs: { class: "status", type: "media", id: "3A2C80244A8B47098DF83DCA4CF2197C" } },
+    });
+    t.latest().emit("connection.update", { connection: "close", lastDisconnect: { error, date: new Date() } });
+    expect(t.exits).toEqual([]);
+    expect(t.scheduler.delays()).toEqual([1000]);
+    expect(t.errors.join(" | ")).not.toMatch(/bad session|re-pair/i);
+    await t.scheduler.runAll();
+    expect(t.sockets).toHaveLength(2);
+  });
+
+  it("reports every close, with its status and stream-error tag, to the close tally", async () => {
+    const t = setup();
+    await t.conn.start();
+    t.latest().open();
+    const error = Object.assign(new Error("Stream Errored (ack)"), {
+      output: { statusCode: 500 },
+      data: { tag: "ack", attrs: { class: "status" } },
+    });
+    t.latest().emit("connection.update", { connection: "close", lastDisconnect: { error, date: new Date() } });
+    await t.scheduler.runAll();
+    t.latest().closeWith(428);
+    await t.scheduler.runAll();
+    t.latest().closeWith(440);
+    expect(t.closes).toEqual([
+      { status: 500, streamErrorTag: "ack" },
+      { status: 428, streamErrorTag: undefined },
+      { status: 440, streamErrorTag: undefined },
+    ]);
+  });
+
+  it("still exits on a 500 that is not an ack stream:error", async () => {
+    const t = setup();
+    await t.conn.start();
+    t.latest().open();
+    t.latest().closeWith(500);
     expect(t.exits).toEqual([1]);
     expect(t.scheduler.delays()).toEqual([]);
   });

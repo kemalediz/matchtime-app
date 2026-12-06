@@ -223,6 +223,8 @@ import { buildInboundView, rawOf, type BaileysInboundView } from "../baileys/inb
 import { mapReaction, type ReactionEvent } from "../baileys/reaction.js";
 import { createContactDirectory, type ContactDirectory } from "../baileys/contacts.js";
 import { createBaileysConnection, type BaileysConnection, type LifecycleSocket } from "../baileys/lifecycle.js";
+import { installStatusAck } from "../baileys/status-ack.js";
+import { createCloseTally } from "../baileys/close-tally.js";
 import { createSessionLedger, fileLedgerIO } from "../baileys/session-ledger.js";
 import {
   authorId,
@@ -2410,11 +2412,15 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
         cachedGroupMetadata: (jid) => driver?.cachedGroupMetadata(jid) ?? Promise.resolve(undefined),
       });
       sock.ev.on("creds.update", () => void saveCreds());
+      // rc14 never acks <status> stanzas; WhatsApp then closes the stream
+      // 50 minutes after open (4 to 6 Dec 2026). Ack only, see status-ack.ts.
+      installStatusAck(sock);
       return sock as unknown as BaileysSocketLike;
     },
     pairPhone: config.pairPhone,
     ledger: createSessionLedger(fileLedgerIO(join(config.authDir, LEDGER_FILE))),
     printQr: (qr) => qrcode.generate(qr, { small: true }),
+    closeTally: createCloseTally(),
   });
   connection.on("connection.update", (update) => {
     if (update.connection !== "close") return;

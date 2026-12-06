@@ -59,12 +59,39 @@ const FATAL: Record<number, string> = {
 /** WhatsApp asks for a reconnect immediately after pairing. Not a failure. */
 const RESTART_REQUIRED = 515;
 
+/**
+ * `<stream:error>` reasons that arrive as a 500 but say nothing about the
+ * session, so they reconnect like any transient close.
+ *
+ * Baileys 7.0.0-rc14 (`getErrorCodeFromStreamError`) maps only `conflict`
+ * to a code; any other reason with no `code` attribute falls back to 500,
+ * `badSession`. From 2026-12-04 22:17 to 2026-12-06 03:28 WhatsApp closed
+ * the stream every ~50 minutes with
+ * `<stream:error><ack class="status" type="media" id=.../></stream:error>`,
+ * and each one exited the bot with "bad session: re-pair". It was not a bad
+ * session: all 30 systemd restarts reconnected on the same auth folder in
+ * seconds and ran normally until the next one.
+ */
+const RECONNECTABLE_STREAM_ERRORS = new Set(["ack"]);
+
+/** What else is known about a close, beyond its status code. */
+export interface CloseCause {
+  /** The tag of the `<stream:error>` child, when the close was one. */
+  streamErrorTag?: string;
+}
+
 export function decideOnClose(
   statusCode: number | undefined,
   consecutiveFailures: number,
+  cause: CloseCause = {},
 ): CloseDecision {
+  const benignStreamError =
+    statusCode === 500 &&
+    cause.streamErrorTag !== undefined &&
+    RECONNECTABLE_STREAM_ERRORS.has(cause.streamErrorTag);
+
   // A named cause beats a failure count: it tells the operator what to do.
-  const fatal = statusCode !== undefined ? FATAL[statusCode] : undefined;
+  const fatal = statusCode !== undefined && !benignStreamError ? FATAL[statusCode] : undefined;
   if (fatal) return { action: "exit", code: 1, reason: `${fatal} (status ${statusCode})` };
 
   if (consecutiveFailures >= MAX_RECONNECT_FAILURES) {
@@ -84,4 +111,19 @@ export function decideOnClose(
     action: "reconnect",
     delayMs: Math.min(1000 * 2 ** consecutiveFailures, MAX_RECONNECT_DELAY_MS),
   };
+}
+
+/**
+ * The `<stream:error>` child's tag, when a close was one; otherwise
+ * undefined. Baileys 7.0.0-rc14 closes a stream error with
+ * `new Boom("Stream Errored (<reason>)", { statusCode, data: reasonNode })`
+ * (socket.js, `CB:stream:error`), so the tag is on `error.data.tag`.
+ * Takes `lastDisconnect.error` as it comes, typed or not.
+ */
+export function streamErrorTagOf(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const { message, data } = error as { message?: unknown; data?: { tag?: unknown } | null };
+  if (typeof message !== "string" || !message.startsWith("Stream Errored")) return undefined;
+  const tag = data?.tag;
+  return typeof tag === "string" ? tag : undefined;
 }

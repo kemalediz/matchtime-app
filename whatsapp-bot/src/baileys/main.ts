@@ -60,7 +60,8 @@ import {
   pairingCodeBanner,
   resolveBaileysConfig,
 } from "./config.js";
-import { decideOnClose } from "./connection.js";
+import { decideOnClose, streamErrorTagOf } from "./connection.js";
+import { installStatusAck } from "./status-ack.js";
 import { createSeenIds } from "./dedupe.js";
 import { mapInboundMessage } from "./inbound.js";
 import { inboundDropReason, resolveInboundSender } from "./jid.js";
@@ -131,6 +132,8 @@ async function main(): Promise<void> {
       syncFullHistory: false,
     });
     sock = s;
+    // rc14 never acks <status>; unacked, WhatsApp closes the stream after 50 minutes.
+    installStatusAck(s);
 
     s.ev.on("creds.update", () => void saveCreds());
 
@@ -169,7 +172,8 @@ async function main(): Promise<void> {
         const status = (
           lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
         )?.output?.statusCode;
-        const decision = decideOnClose(status, failures);
+        const streamErrorTag = streamErrorTagOf(lastDisconnect?.error);
+        const decision = decideOnClose(status, failures, { streamErrorTag });
         if (decision.action === "exit") {
           console.error(`[baileys] disconnected: ${decision.reason}`);
           process.exit(decision.code);

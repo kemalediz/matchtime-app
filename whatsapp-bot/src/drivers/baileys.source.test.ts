@@ -354,3 +354,13 @@ describe("the phone gate script is read-only", () => {
     expect(gateScript).toMatch(/\.close\(\)/);
   });
 });
+
+describe("WhatsApp's <status> stanzas are acked (5 to 6 Dec 2026: a forced close every 50 minutes)", () => {
+  it("installs the status ack shim on every socket it builds", () => {
+    expect(driver).toMatch(/installStatusAck\(\s*sock\b/);
+  });
+
+  it("hands the lifecycle a close tally, so repeated closes reach the log once a day", () => {
+    expect(driver).toMatch(/closeTally:\s*createCloseTally\(/);
+  });
+});
