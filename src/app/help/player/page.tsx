@@ -328,14 +328,17 @@ export default function PlayerGuidePage() {
       </p>
       <p>
         Signing up asks only your name, your postcode area and the days you
-        can play. The page then gives you a WhatsApp message with a code.
-        Open WhatsApp and press send, from the player&apos;s own phone: the
-        number it comes from is the one we save. MatchTime doesn&apos;t
-        message you first, so you&apos;re not in until you send it. The code
-        works for {POOL_CONFIRM.codeTtlDays} days.
+        can play. If you sign up at matchtime.ai/play, or your profile has no
+        phone number yet, the page then gives you a WhatsApp message with a
+        code. Open WhatsApp and press send, from the phone of the person
+        who&apos;ll play: it confirms that number. MatchTime can&apos;t
+        message you until you&apos;ve sent it, so you&apos;re not in before
+        then. The code works for up to {POOL_CONFIRM.codeTtlDays} days. From
+        a profile that already has your phone number, you&apos;re in straight
+        away, with no code.
       </p>
       <p>
-        Once you&apos;ve sent it, MatchTime asks you on WhatsApp which times
+        Once you&apos;re in, MatchTime asks you on WhatsApp which times
         suit you on those days and which formats you play. Just reply in your own words,
         for example <code>weekday evenings after 7pm, 5-a-side or 7-a-side</code>, and
         it tells you what it saved. Until you say, any time on your days and

@@ -164,40 +164,68 @@ describe("the confirm screen says he is not in yet", () => {
 
 /**
  * A parent signed up his adult son and waited for MatchTime to message them
- * (2026-12-06). MatchTime only answers a number that writes first
- * (`pool/confirm.ts`), and the number that sends the code is the one
- * recorded. So the confirm screen and the reminder say: open WhatsApp and
- * press send, we don't message first, send it from the player's own
- * WhatsApp, and the code works for POOL_CONFIRM.codeTtlDays days.
+ * (2026-12-06). MatchTime cannot write to a sign-up until its code arrives
+ * (`pool/confirm.ts`). So the confirm step and the reminder say: open
+ * WhatsApp and press send, we can't message you until you've sent it, send
+ * it from the WhatsApp of the person who'll play (it confirms that number).
+ *
+ * Scoped to sign-up: after confirming MatchTime DOES write first (game
+ * offers), as the consent tick and daysHint on the same form say. The step
+ * is shared by /play, a friend link (`/play/f`, whose code dies at kick-off
+ * if sooner, `friendCodeExpiry`) and a member's "Play elsewhere too" card,
+ * so its days are "up to" the pool's days, and nothing claims which number
+ * is saved (a member's number waits on his claim, `member-claim.ts`).
  */
-describe("the confirm screen: you send first, from the player's own WhatsApp (2026-12-06)", () => {
+const NO_MESSAGE_YET = { en: /can't message you/i, tr: /sana yazamayız/i } as const;
+
+describe("the confirm step: you send it, from the player's WhatsApp (2026-12-06)", () => {
   it("the exact English", () => {
-    expect(EN.signup.howItWorks[1]).toBe("Send us one WhatsApp message to confirm. We don't message you first.");
-    expect(EN.signup.confirmLead).toBe("We don't message you first. Nothing happens until you send this message.");
+    expect(EN.signup.howItWorks[1]).toBe("Send us one WhatsApp message to confirm.");
+    expect(EN.signup.confirmLead).toBe("We can't message you until you've sent this message.");
     expect(EN.signup.openWhatsApp).toBe("Open WhatsApp and send it");
     expect(EN.signup.confirmHelp).toBe(
-      `WhatsApp opens with the message ready: just press send. Send it from the player's own WhatsApp, because the number it comes from is the one we save. The code works for ${POOL_PAGE_FACTS.codeDays} days.`,
+      `WhatsApp opens with the message ready. Just press send. Send it from the WhatsApp of the person who'll play: it confirms that number. The code works for up to ${POOL_PAGE_FACTS.codeDays} days.`,
     );
     expect(EN.signup.reminderLead).toBe(
-      "Send your code on WhatsApp, from the player's own phone. We don't message you first, so you're not in until you send it.",
+      "Send your code on WhatsApp, from the phone of the person who'll play. You're not in, and we can't message you, until you've sent it.",
     );
   });
   it("the exact Turkish", () => {
-    expect(TR.signup.howItWorks[1]).toBe("Onaylamak için bize tek bir WhatsApp mesajı gönder. Sana önce biz yazmıyoruz.");
-    expect(TR.signup.confirmLead).toBe("Sana önce biz yazmıyoruz. Bu mesajı gönderene kadar hiçbir şey olmaz.");
+    expect(TR.signup.howItWorks[1]).toBe("Onaylamak için bize tek bir WhatsApp mesajı gönder.");
+    expect(TR.signup.confirmLead).toBe("Bu mesajı gönderene kadar sana yazamayız.");
     expect(TR.signup.openWhatsApp).toBe("WhatsApp'ı aç ve gönder");
     expect(TR.signup.confirmHelp).toBe(
-      `WhatsApp mesajın hazır şekilde açılır, sadece gönder tuşuna bas. Oyuncunun kendi WhatsApp'ından gönder, çünkü mesajın geldiği numarayı kaydediyoruz. Kod ${POOL_PAGE_FACTS.codeDays} gün geçerli.`,
+      `WhatsApp, mesajın hazır olarak açılır. Sadece gönder tuşuna bas. Mesajı oynayacak kişinin WhatsApp'ından gönder: o numarayı onaylar. Kod en fazla ${POOL_PAGE_FACTS.codeDays} gün geçerli.`,
     );
     expect(TR.signup.reminderLead).toBe(
-      "Kodunu oyuncunun kendi telefonundan, WhatsApp'tan gönder. Sana önce biz yazmıyoruz, gönderene kadar havuza katılmış olmazsın.",
+      "Kodunu oynayacak kişinin telefonundan, WhatsApp'tan gönder. Gönderene kadar havuza katılmış olmazsın ve sana yazamayız.",
     );
   });
-  it("the code's days come from rules.ts, never typed", () => {
+  it("never a blanket \"we don't message first\" (game offers do), anywhere in the pool copy", () => {
+    expect(ALL.filter((l) => /don't message you first|önce biz yazmıyoruz|ilk mesajı biz atmıyoruz/i.test(l.text))).toEqual([]);
+  });
+  for (const [lang, c] of [["en", EN], ["tr", TR]] as Array<["en" | "tr", PoolPlayCopy]>) {
+    it(`${lang}: said once per screen: the confirm lead (confirm screen) and the reminder (form screen), not the form's steps`, () => {
+      expect(c.signup.confirmLead).toMatch(NO_MESSAGE_YET[lang]);
+      expect(c.signup.reminderLead).toMatch(NO_MESSAGE_YET[lang]);
+      expect(c.signup.howItWorks[1]).not.toMatch(NO_MESSAGE_YET[lang]);
+      // The form screen renders the reminder above the form's steps and notes.
+      const formScreen = [c.signup.reminderLead, ...c.signup.howItWorks, c.signup.earlyNote, c.signup.openNote, c.signup.earlyShort, c.signup.daysHint, c.signup.consentLabel];
+      expect(formScreen.filter((t) => NO_MESSAGE_YET[lang].test(t))).toHaveLength(1);
+      // The confirm screen renders the heading, the lead, the help and the early note.
+      const confirmScreen = [c.signup.confirmHeading, c.signup.confirmLead, c.signup.confirmHelp, c.signup.confirmEarly];
+      expect(confirmScreen.filter((t) => NO_MESSAGE_YET[lang].test(t))).toHaveLength(1);
+    });
+    it(`${lang}: the shared step never says which number is saved (member claims, other accounts)`, () => {
+      expect(c.signup.confirmHelp).not.toMatch(/we save|kaydediyoruz|kaydedilir/i);
+      expect(c.signup.confirmHelp).not.toMatch(/player's own/i);
+    });
+  }
+  it("the code's days come from rules.ts, as up to (a friend link's code dies at kick-off if sooner)", () => {
     expect(POOL_PAGE_FACTS.codeDays).toBe(POOL_CONFIRM.codeTtlDays);
     const facts = { ...POOL_PAGE_FACTS, codeDays: 5 };
-    expect(buildPoolPlayEn(facts).signup.confirmHelp).toContain("works for 5 days");
-    expect(buildPoolPlayTr(facts).signup.confirmHelp).toContain("Kod 5 gün geçerli");
+    expect(buildPoolPlayEn(facts).signup.confirmHelp).toContain("works for up to 5 days");
+    expect(buildPoolPlayTr(facts).signup.confirmHelp).toContain("Kod en fazla 5 gün geçerli");
   });
   it("the lead stays one short line", () => {
     for (const c of [EN, TR]) expect(c.signup.confirmLead.length).toBeLessThanOrEqual(90);
