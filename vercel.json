@@ -1,4 +1,8 @@
 {
+  "ignoreCommand": "node scripts/vercel-ignore-build.mjs",
+  "github": {
+    "autoJobCancelation": true
+  },
   "crons": [
     {
       "path": "/api/cron/generate-matches",
