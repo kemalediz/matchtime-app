@@ -1094,3 +1094,14 @@ Approvals since last night: Its All About Croydon post APPROVED (LIVE). Business
 Other platforms: Nextdoor tonight in the nightly job (Sunday). No new free noticeboards.
 RUNNING COUNT (today): joined or requested 7 (1 membership pending, 1 participation pending). Posts today 5: LIVE 5 (SOTB & Elmbridge, Walton on Thames Esher & Hersham, Beckenham & Bromley and Orpington, Bromley Connected, West Wickham Community). $0.
 Next: Sun 6 Dec Nextdoor (nightly); Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views; Greenwich and Redhill Business Link once approved.
+
+## Sun 6 Dec nightly missing-players check (~18:15 to 18:45, CS2)
+Matches next 8 days (real clubs): Sutton FC Tue 8 Dec 21:30, 7-a-side, Goals North Cheam: 11/14 (3 places), bench 0, no fee. FNF Thu 11 Dec 20:30, 9-a-side: 18/18 (no posts, rule). Monday night vets Mon 7 Dec: CANCELLED (activity paused until 27 Feb 2027; December SquadMonth running but no game to fill). No Friday MT Community match.
+Posts tonight (text: "⚽ Players needed in Sutton / Tuesday 8 Dec, 9:30pm: friendly 7-a-side at Goals North Cheam (SM3 9BY). 3 places open. / All levels, 18 and over. Your first game is free. / ...matchtime.ai/play?src=<code>&g=727b3d0d"; card "Tuesday 7-a-side in Sutton" checked in each composer; my_pending_content empty before each):
+- Nextdoor (Sunday post, src=nd, prose version), ~18:20, LIVE. No new Event (the 8 Dec Event from Wed already exists).
+- Royal Borough of Greenwich community (117259302259474, fb2; participation approved today), ~18:35, PENDING.
+- Redhill, Reigate, Horley and Surrounding Area's Business Link (2224341804562218, fb1; membership approved today; about: share local business services and events), ~18:40, LIVE (my_posted_content shows it).
+Comments: Nextdoor, Ray Rehman (13:18) signed his son up; replied (18+ only, first game free, confirm on WhatsApp). The son's age gets checked before any booking (PA pre-approved question). No Facebook comments in notifications.
+Chases: none. South Of The Borough's pending 28 Nov post is for the played 1 Dec game, so no chase. Business Advertising in Surrey still pending.
+Sign-ups since the last report: nd 1 (pending-verify, 13:14). $0.
+Next: Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views; Greenwich once approved.
