@@ -1,3 +1,10 @@
+## NO EMAIL, TEAMS OR WHATSAPP WITHOUT HUMAN APPROVAL (Kemal, 7 Dec 2026, after today's incidents; overrides every other rule in this file)
+- No email (any mailbox: cressoft, hiring.team, personal, admin, any other), no Teams message and no WhatsApp message is sent by any session unless a human (Kemal, or the recruiter or person it is sent on behalf of) has approved that specific message. No automatic, scheduled or 'standing' sends of these. Prepare drafts instead: a Gmail draft, or the text in the My PA task, for a human to approve.
+- Slack is the exception: Slack messages to Kemal's team are allowed.
+- Clients are never messaged from Slack: absolutely forbidden. Drafts for clients go in My PA tasks only.
+- Hilal and Kemal decide; when in doubt, draft and ask.
+- For this session: queuing a BotJob DM, posting in a club's WhatsApp group, or running any script that queues WhatsApp messages counts as a send and needs that approval first.
+
 @AGENTS.md
 
 Bus name: CS2/Pro - Matchtime
