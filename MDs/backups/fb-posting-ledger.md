@@ -1134,3 +1134,14 @@ Next: Mon 7 Dec Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views, Surr
 - Ray's son (nd sign-up): age question sent 09:00:26; no reply recorded yet (no inbound or analysed message from his number), no offer, no booking. Book only on a clear 18+.
 RUNNING COUNT (today): joined 8 (2 participation pending). Posts today 11: LIVE 5, PENDING 5, DECLINED 1. $0.
 Next: nightly 19:07 check; Fri 11 Dec Morden News and Views, Surrey News; Surrey & Hampshire community Chat and That Surrey Life once approved.
+
+## Mon 7 Dec nightly missing-players check (~19:20 to 19:45, CS2)
+Matches next 8 days (real clubs, prod read only): Sutton FC Tue 8 Dec 21:30, 7-a-side, Goals North Cheam: 10/14 (4 places), bench 0, no fee. FNF Fri 11 Dec 20:30 Harris Merton: 18/18 (never post). Monday night vets: paused, no game. No Friday MT Community match. Pool: 15 active, 0 new in 24h.
+Posts tonight (same 4-places text, fb1, card "Tuesday 7-a-side in Sutton" checked, my_pending_content empty before):
+- That Surrey Life (502352717394709, participation approved today): ~19:35, PENDING admin review.
+- Surrey & Hampshire community Chat (1335705900634503): participation still pending, not posted.
+- Nextdoor: Monday, no post (Wed and Sun only). No new comments; Ray's already handled.
+Approvals since the morning: Banstead, Kingswood & Nork post APPROVED (LIVE). Riddlesdown, Tooting, Bromley and Croydon, What is on in Sutton Carshalton Wallington still pending (posted today, no chase).
+WhatsApp: nothing sent or queued (7 Dec no-send rule). Ray's son: no reply to the age question yet, no booking.
+RUNNING COUNT (today): joined 8. Posts today 12: LIVE 6 (Leatherhead, Surrey News, SW London community, London What's on, Merton & Sutton, Banstead Kingswood & Nork), PENDING 5 (Riddlesdown, Tooting, Bromley and Croydon, What is on in Sutton, That Surrey Life), DECLINED 1 (New Malden). $0.
+Next: Tue 8 Dec daily expansion; Wed 9 Dec Nextdoor; Fri 11 Dec Morden News and Views, Surrey News; Surrey & Hampshire once approved.
