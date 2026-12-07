@@ -1105,3 +1105,25 @@ Comments: Nextdoor, Ray Rehman (13:18) signed his son up; replied (18+ only, fir
 Chases: none. South Of The Borough's pending 28 Nov post is for the played 1 Dec game, so no chase. Business Advertising in Surrey still pending.
 Sign-ups since the last report: nd 1 (pending-verify, 13:14). $0.
 Next: Mon 7 Dec Riddlesdown Community, I LIVE IN LEATHERHEAD, Tooting Community Group, Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views; Greenwich once approved.
+
+## Mon 7 Dec daily expansion (~10:15 to 11:45, CS2)
+Sutton Tue 8 Dec 21:30, 11/14 (3 places), bench 0, no fee (prod read-only). Text: "⚽ Players needed in Sutton (fb1) | near Sutton, South London (fb2) / Tuesday 8 Dec, 9:30pm: friendly 7-a-side at Goals North Cheam (SM3 9BY). 3 places open. / All levels, 18 and over. Your first game is free. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=fb1|fb2&g=727b3d0d". my_pending_content empty before each post; card "Tuesday 7-a-side in Sutton" checked in each composer.
+Monday-only groups posted:
+- Riddlesdown Community (3074351726213935, fb1): PENDING admin review.
+- I LIVE IN LEATHERHEAD (337171911238250, fb1): PENDING, then APPROVED (notification).
+- Tooting Community Group (tootingcommunitygroup, fb2, adverts Mondays only): PENDING.
+- Banstead, Kingswood & Nork Surrey (118343482062478, fb1, one business post a week on Monday; last week's was for 1 Dec): PENDING.
+Searched: Banstead, Epsom/Ewell, Surbiton/New Malden, Coulsdon, Streatham, Carshalton/Wallington, South London what's on, Surrey what's on. About and rules read before each join.
+JOINED (8):
+- New Malden Neighbourhood (785167832310957, public 12.1K, no rules): JOINED. POSTED fb1, DECLINED at once (my_declined_content, no reason). DO NOT REPOST.
+- Bromley and Croydon community support (231789832456538, public 7.8K, no rules, local trades welcome): JOINED. POSTED fb2, PENDING.
+- Surrey & Hampshire community Chat (1335705900634503, public 9.7K, rules: kindness, privacy): JOINED, rules agreed; participation PENDING. Post once approved (fb1).
+- What is on in Sutton, Carshalton, Wallington And Nearby? (1541062882867588, public 8.3K; events, clubs and activities only, no business adverts): JOINED. POSTED fb1, PENDING.
+- South West London community group (145997500039729, public 862, no rules): JOINED. POSTED fb2, LIVE.
+- London: What's on and things to do (londonwhatsonthingstodo, public 6.0K, share events): JOINED. POSTED fb2, LIVE.
+- Surrey News (197026270897445, public 10.5K, adverts Mondays and Fridays only): JOINED. POSTED fb1, PENDING then APPROVED (notification).
+- That Surrey Life (502352717394709, public 2.3K, small-business self-promotion fine): JOINED, rules agreed; participation PENDING. Post once approved (fb1).
+SKIPPED: Banstead Today (no adverts since 2024), Banstead, Nork & Tattenhams News (no adverts), Banstead Connected (no self-promotion), Epsom and Ewell Community Page (no promotions), Battersea Beat Community (SW11/SW8 businesses only), Kingston upon Thames, Tolworth, Surbiton... (run by a product seller, off-topic), Community News Croydon (no club or event adverts), What's on in South London (no self-promotion), We love Surrey (no business posts). Coulsdon and Streatham groups already handled earlier.
+Approvals since last night: Royal Borough of Greenwich community post APPROVED (LIVE). Business Advertising in Surrey still pending. Chessington, Surbiton, Epsom, Claygate: participant review still pending since 29 Nov.
+RUNNING COUNT (today): joined 8 (2 participation pending). Posts today 10: LIVE 4 (I LIVE IN LEATHERHEAD, Surrey News, South West London community group, London What's on), PENDING 5 (Riddlesdown, Tooting, Banstead Kingswood & Nork, Bromley and Croydon, What is on in Sutton Carshalton Wallington), DECLINED 1 (New Malden Neighbourhood). $0.
+Next: Mon 7 Dec Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views, Surrey News (Fridays allowed); Surrey & Hampshire community Chat and That Surrey Life once approved.
