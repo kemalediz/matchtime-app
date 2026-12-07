@@ -4,6 +4,8 @@
 - Clients are never messaged from Slack: absolutely forbidden. Drafts for clients go in My PA tasks only.
 - Hilal and Kemal decide; when in doubt, draft and ask.
 - For this session: queuing a BotJob DM, posting in a club's WhatsApp group, or running any script that queues WhatsApp messages counts as a send and needs that approval first.
+- 'send' means send; 'draft' means draft (Kemal, 7 Dec 18:20): a session sends an email, Teams or WhatsApp message only after a human (Kemal, or the recruiter or person it goes out for) says 'send' for that specific message. On 'draft', or with no instruction, a session may prepare or auto-draft from what it knows, but never sends until a human confirms with 'send'.
+- Not covered (Kemal, 7 Dec 18:20): LinkedIn replies to leads and the LinkedIn/Dripify campaigns keep running as usual without approval; the products' own automatic messages (MatchTime and HomeTenant WhatsApp bots, GHL stage emails, portal emails) carry on unchanged.
 
 @AGENTS.md
 
