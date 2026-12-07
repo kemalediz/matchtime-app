@@ -1127,3 +1127,10 @@ SKIPPED: Banstead Today (no adverts since 2024), Banstead, Nork & Tattenhams New
 Approvals since last night: Royal Borough of Greenwich community post APPROVED (LIVE). Business Advertising in Surrey still pending. Chessington, Surbiton, Epsom, Claygate: participant review still pending since 29 Nov.
 RUNNING COUNT (today): joined 8 (2 participation pending). Posts today 10: LIVE 4 (I LIVE IN LEATHERHEAD, Surrey News, South West London community group, London What's on), PENDING 5 (Riddlesdown, Tooting, Banstead Kingswood & Nork, Bromley and Croydon, What is on in Sutton Carshalton Wallington), DECLINED 1 (New Malden Neighbourhood). $0.
 Next: Mon 7 Dec Merton & Sutton 5 to 7pm; Fri 11 Dec Morden News and Views, Surrey News (Fridays allowed); Surrey & Hampshire community Chat and That Surrey Life once approved.
+
+## Mon 7 Dec Merton & Sutton window (~17:15, CS2)
+- Prod read only: Sutton Tue 8 Dec 21:30, 10/14 confirmed (4 places, down from 11 this morning), bench 0, no fee.
+- Merton & Sutton (723464804342065, fb1): my_pending_content empty before; POSTED ~17:15, 4 places, first game free, card "Tuesday 7-a-side in Sutton, first game free" checked in the composer. LIVE (my_posted_content Published).
+- Ray's son (nd sign-up): age question sent 09:00:26; no reply recorded yet (no inbound or analysed message from his number), no offer, no booking. Book only on a clear 18+.
+RUNNING COUNT (today): joined 8 (2 participation pending). Posts today 11: LIVE 5, PENDING 5, DECLINED 1. $0.
+Next: nightly 19:07 check; Fri 11 Dec Morden News and Views, Surrey News; Surrey & Hampshire community Chat and That Surrey Life once approved.
