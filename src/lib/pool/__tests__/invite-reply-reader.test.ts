@@ -63,6 +63,11 @@ describe("unsure between no and later: no (Kemal, 8 Dec 2026 14:17)", () => {
     expect(line("no")).toContain('"no thanks, maybe another time"');
     expect(line("later")).not.toContain("no thanks");
   });
+  it("never claims what MatchTime's reply says (it is passed in), and states the organiser rule once", () => {
+    expect(INVITE_REPLY_SYSTEM_PROMPT).not.toMatch(/will ask again after his next game\)/);
+    expect(INVITE_REPLY_SYSTEM_PROMPT.split('"not this one"').length - 1).toBe(1);
+    expect(INVITE_REPLY_SYSTEM_PROMPT.split("Only a guest can answer").length - 1).toBe(1);
+  });
   it("explains a take-back after his not now: only a clear change of mind counts", () => {
     expect(INVITE_REPLY_SYSTEM_PROMPT).toContain(`"actually no, don't ask again"`);
     expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"actually yes, add me"');

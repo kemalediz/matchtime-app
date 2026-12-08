@@ -589,12 +589,25 @@ describe("taking back a not now within 24 hours (Kemal, 8 Dec 2026)", () => {
     expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-later:inv1" } });
     expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
       where: { id: "inv1", status: "declined", declinedBy: "player", closedAt: SAID, clubYesAt: null, playerYesAt: null },
-      data: { status: "open", declinedBy: null, closedAt: null, playerYesAt: SOON },
+      data: { status: "open", declinedBy: null, closedAt: null, clubYesAt: null, clubYesById: null, playerYesAt: SOON },
     });
     // Both agree: only HIS yes; the organisers' question goes, no link.
     expect(notice.sendAdminNotice).toHaveBeenCalledTimes(1);
     expect(notice.sendAdminNotice.mock.calls[0][0].aboutKey).toBe("guest-join:inv1");
     expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
+  });
+
+  it("his yes after a club yes given BEFORE his not now: the club's decision is cleared, the organisers asked afresh, no link", async () => {
+    const clubSaid = new Date("2026-12-09T10:10:00Z");
+    db.clubInvitation.findUnique.mockResolvedValue({ ...LATER_ROW, clubYesAt: clubSaid });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("waiting-club");
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "declined", declinedBy: "player", closedAt: SAID, clubYesAt: clubSaid, playerYesAt: null },
+      data: { status: "open", declinedBy: null, closedAt: null, clubYesAt: null, clubYesById: null, playerYesAt: SOON },
+    });
+    expect(notice.sendAdminNotice).toHaveBeenCalledTimes(1);
+    expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
   });
 
   it("his yes when the marker is gone: rolled back, closed, nobody asked", async () => {

@@ -52,12 +52,12 @@ export const INVITE_REPLY_SYSTEM_PROMPT = `Someone sent MatchTime, a WhatsApp bo
 - to a guest who played a game with the club: would he like to join the club's WhatsApp group, to hear about its future games?
 - to an organiser of the club: a guest who played would like to join the group; shall MatchTime send them the invite?
 
-Above his message you get the time now, who was asked, the club, the question with when it was sent, and whether he swipe-replied. When the guest already answered "not now", you also get that earlier answer and MatchTime's reply to it (that it will ask again after his next game).
+Above his message you get the time now, who was asked, the club, the question with when it was sent, and whether he swipe-replied. When the guest already answered "not now", you also get that earlier answer and MatchTime's reply to it.
 
 Say what his message answers to that question. Pick one:
 - "yes": he wants it. Yes, sure, go on, please do, ok, a thumbs up, or a yes with thanks or a question ("yes please, how often do you play?").
-- "no": he does not want it. No thanks, I'm fine, I'll pass, not for me, not interested, and a polite no with a vague softener on the end ("no thanks, maybe another time"). MatchTime never asks him again. From an organiser, "not now" and "not this one" are a no too.
-- "later": a guest clearly says not now and keeps the door open. Not now, maybe later, not at the moment, not yet, ask me another time, after Christmas. MatchTime asks him again after his next game. Only a guest can answer "later": from an organiser it is "no".
+- "no": he does not want it. No thanks, I'm fine, I'll pass, not for me, not interested, and a polite no with a vague softener on the end ("no thanks, maybe another time"). MatchTime never asks him again.
+- "later": a guest clearly says not now and keeps the door open. Not now, maybe later, not at the moment, not yet, ask me another time, after Christmas. MatchTime asks him again after his next game. Only a guest can answer "later": from an organiser, "not now" or "not this one" is "no".
 - "neither": anything else. Thanks on its own, a greeting, a question with no answer in it, a "maybe" or "let me think" that is still deciding, a message about a game (I'm in, I'm out, can't make Thursday), a request to stop MatchTime's messages, or anything about something else.
 
 How to read it:

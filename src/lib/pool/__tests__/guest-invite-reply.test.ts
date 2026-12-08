@@ -442,18 +442,66 @@ describe("taking back a not now within 24 hours (Kemal, 8 Dec 2026)", () => {
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
   });
 
-  it("another club's question open as well and a plain yes: he is asked which", async () => {
+  function withOpenVets() {
     db.clubInvitation.findMany.mockResolvedValue([laterInv, { id: "inv2", orgId: "o2", userId: "u1", status: "open", org: { name: "Vets", language: "en" } }]);
     db.platformJob.findMany.mockResolvedValue([
       { ...askJob, purpose: "club-invite-ask" },
       ackJob,
-      { ...askJob, purpose: "club-invite-ask", id: "pj2", refId: "inv2", sentAt: new Date("2026-12-09T09:00:00Z"), waMessageId: "wamid-ask2" },
+      { ...askJob, purpose: "club-invite-ask", id: "pj2", refId: "inv2", sentAt: new Date("2026-12-09T09:00:00Z"), waMessageId: "wamid-ask2", text: "Vets question" },
     ]);
     db.sentNotification.findMany.mockResolvedValue([{ key: "guest-invite-later:inv1" }]);
+  }
+
+  it("another club's question genuinely open and a plain yes: it goes to that open question, never 'which one?'", async () => {
+    withOpenVets();
     reader.readInviteReply.mockResolvedValue(YES);
-    expect(await guestDm("yes")).toMatchObject({ handled: "guest-invite-which" });
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    expect(await guestDm("yes")).toMatchObject({ handled: "guest-invite-yes", invitationId: "inv2" });
+    expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ invitationId: "inv2", answer: "join" }));
     expect(inv.takeBackLater).not.toHaveBeenCalled();
+    expect(reader.readInviteReply.mock.calls[0][1].earlier).toBeUndefined();
+  });
+
+  it("another club's question open, but a swipe-reply to MatchTime's not now reply: the take-back", async () => {
+    withOpenVets();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.takeBackLater.mockResolvedValue("waiting-club");
+    expect(await guestDm("actually yes", { quote: { id: "wamid-ack", text: null, botJobId: null } })).toMatchObject({ handled: "guest-invite-yes", invitationId: "inv1" });
+    expect(inv.takeBackLater).toHaveBeenCalledWith(expect.objectContaining({ invitationId: "inv1", answer: "join" }));
     expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+  });
+
+  it("two clubs' not now answers and a plain reply: neither is taken back (never 'which one?')", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([laterInv, { ...laterInv, id: "inv2", orgId: "o2", org: { name: "Vets", language: "en" } }]);
+    db.platformJob.findMany.mockResolvedValue([
+      { ...askJob, purpose: "club-invite-ask" },
+      ackJob,
+      { ...askJob, purpose: "club-invite-ask", id: "pj2", refId: "inv2", waMessageId: "wamid-ask2" },
+      { ...ackJob, id: "pj-ack2", refId: "inv2", waMessageId: "wamid-ack2" },
+    ]);
+    db.sentNotification.findMany.mockResolvedValue([{ key: "guest-invite-later:inv1" }, { key: "guest-invite-later:inv2" }]);
+    expect(await guestDm("actually yes")).toBeNull();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("a bench offer and a pool offer sent between the question and his not now: a plain yes or no stays theirs", async () => {
+    laterWorld();
+    // The bench offer (a club BotJob) at 10:20, a pool offer (a platform job) at 10:25,
+    // his not now at 10:30, MatchTime's reply to it at 10:31.
+    db.botJob.findFirst.mockResolvedValue({ sentAt: new Date("2026-12-09T10:20:00Z") });
+    db.platformJob.findFirst.mockResolvedValue({ sentAt: new Date("2026-12-09T10:25:00Z") });
+    expect(await guestDm("yes")).toBeNull();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: ON })).toBe(false);
+    // Only MatchTime's own not now reply is set aside as "something newer".
+    const excluded = db.platformJob.findFirst.mock.calls[0][0].where.id.notIn as string[];
+    expect(excluded.sort()).toEqual(["pj-ack", "pj1"]);
+    // A swipe-reply to either message is still his answer.
+    reader.readInviteReply.mockResolvedValue(NO);
+    inv.takeBackLater.mockResolvedValue("declined");
+    expect(await guestDm("no actually", { waMessageId: "wa-in-3", quote: { id: "wamid-ask", text: null, botJobId: null } })).toMatchObject({ handled: "guest-invite-firm-no" });
+    expect(await guestDm("no actually", { waMessageId: "wa-in-4", quote: { id: "wamid-ack", text: null, botJobId: null } })).toMatchObject({ handled: "guest-invite-firm-no" });
   });
 
   it("the bench-offer guard sees it too", async () => {
@@ -468,6 +516,16 @@ describe("a failure after the delivery marker is written (review finding)", () =
     reader.readInviteReply.mockResolvedValue(YES);
     inv.answerAsPlayer.mockRejectedValue(new Error("transaction failed"));
     expect(await guestDm("yes")).toBeNull();
+    expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-reply:wa-in-1" } });
+  });
+
+  it("committed, then the reply DM failed: the marker is released too (a re-delivery finds nothing open and carries on)", async () => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(NO);
+    inv.answerAsPlayer.mockResolvedValue("declined");
+    jobs.queuePlatformDm.mockRejectedValue(new Error("queue down"));
+    expect(await guestDm("no thanks")).toBeNull();
+    expect(inv.answerAsPlayer).toHaveBeenCalledTimes(1);
     expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-reply:wa-in-1" } });
   });
 

@@ -283,9 +283,10 @@ class TakeBackLost extends Error {}
  *   join  reopened as HIS yes, in one transaction with the marker removed
  *         (the marker is the lock: of two replies at once only one finds
  *         it): the row goes back to open with his yes, compare-and-set on
- *         the row as read. The step is the state machine's own player-yes,
- *         so its effects are the normal yes flow: the organisers are asked
- *         and must still agree before any link goes.
+ *         the row as read. Any club answer from before his not now is
+ *         cleared. The step is the state machine's own player-yes, so its
+ *         effects are the normal yes flow: the organisers are asked afresh
+ *         and must agree before any link goes.
  *
  * "declined" (firm no), the normal yes results, "member", or "closed" when
  * it can no longer be taken back (over 24 hours, a firm no already, the
@@ -307,10 +308,13 @@ export async function takeBackLater(args: { invitationId: string; userId: string
   }
 
   if (await isMemberOf(inv.orgId, inv.userId)) return "member";
-  const reopened: InvitationRow = { ...inv, status: "open", declinedBy: null, closedAt: null };
+  // A club decision from before his not now does not count (review of
+  // 7bc53631, 2): reopened with no club answer, so his yes asks the
+  // organisers afresh and both must agree after it.
+  const reopened: InvitationRow = { ...inv, status: "open", declinedBy: null, closedAt: null, clubYesAt: null };
   const s = invitationStep(reopened, { kind: "player-yes", at: now });
   if (!s.ok) return "closed";
-  const data = { status: "open", declinedBy: null, closedAt: null, ...s.patch };
+  const data = { status: "open", declinedBy: null, closedAt: null, clubYesAt: null, clubYesById: null, ...s.patch };
   try {
     await db.$transaction(async (tx) => {
       const gone = await tx.sentNotification.deleteMany({ where: { key: markerKey } });

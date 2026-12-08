@@ -27,7 +27,9 @@
  * TAKING BACK A "NOT NOW" (Kemal, 8 Dec 2026). For 24 hours after a guest's
  * "not now" (`laterTakeBackOpen`) the question and MatchTime's reply to it
  * stay one conversation he may answer, read by the same reader with his
- * earlier answer shown. "Actually no" is a firm no (`takeBackLater` "no":
+ * earlier answer shown: always by a swipe-reply to either message; by a
+ * plain DM only when nothing but that reply went to him since the question
+ * and no other invite question is open (`plainCandidates`). "Actually no" is a firm no (`takeBackLater` "no":
  * the not now marker removed, never asked again; he is told so in one
  * line). "Actually yes" is his yes (`takeBackLater` "join": reopened with
  * his yes in one transaction, the state machine's own step, so the
@@ -114,7 +116,8 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
  * `jobIds`: the DMs that make up this conversation (never "another DM").
  * A guest's `earlier`: he answered "not now" within the take-back window
  * (Kemal, 8 Dec 2026); the conversation then also holds MatchTime's reply
- * to it, and `sentAt` is its newest message.
+ * to it, and is still dated by the question (`sentAt`), so anything else
+ * sent since the question wins a plain DM.
  */
 type Ask =
   | {
@@ -139,17 +142,44 @@ const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
  *  by the reply itself and the bench-offer guard (`dmAnswersInviteQuestion`). */
 async function findAnswered(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], now: Date): Promise<{ asks: Ask[]; ask: Ask; quoted: boolean } | null> {
   const since = new Date(now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS);
-  const asks = [...(await guestAsks(input, phones, since, now)), ...(await organiserAsks(input, phones, since))];
-  if (asks.length === 0) return null;
-  const newestOtherDmAt = await newestOtherDm(input.userId, phones, asks);
-  const pick = inviteQuestionAnswered({
-    asks,
-    quotedSomething: !!(input.quote && (input.quote.id || input.quote.text || input.quote.botJobId)),
-    newestOtherDmAt,
-    now,
-  });
+  const all = [...(await guestAsks(input, phones, since, now)), ...(await organiserAsks(input, phones, since))];
+  if (all.length === 0) return null;
+  // Every invite DM in play is set aside as "another DM", the take-back
+  // conversations' too, so one club's not now never hides another's question.
+  const newestOtherDmAt = await newestOtherDm(input.userId, phones, all);
+  const quotedSomething = !!(input.quote && (input.quote.id || input.quote.text || input.quote.botJobId));
+  const asks = quotedSomething ? all : await plainCandidates(all);
+  const pick = inviteQuestionAnswered({ asks, quotedSomething, newestOtherDmAt, now });
   const ask = pick ? asks.find((a) => a.key === pick.key) : undefined;
   return pick && ask ? { asks, ask, quoted: pick.quoted } : null;
+}
+
+const isTakeBack = (a: Ask) => a.role === "guest" && !!a.earlier;
+
+/**
+ * What a PLAIN DM may answer (review of 7bc53631, 3). A take-back never
+ * competes with a question still open: with one genuinely open (a guest
+ * question with his answer still to give, or an organiser's still waiting
+ * for the club), the take-backs are set aside and the DM goes to it. With
+ * none open, it may take back his not now only when there is exactly one;
+ * with two, nothing (a plain "actually yes" cannot say which club, and a
+ * take-back never asks "which one?"). A swipe-reply skips this: it names
+ * its message.
+ */
+async function plainCandidates(all: Ask[]): Promise<Ask[]> {
+  const takeBacks = all.filter(isTakeBack);
+  if (takeBacks.length === 0) return all;
+  const others = all.filter((a) => !isTakeBack(a));
+  if (others.length > 0 && (others.some((a) => a.role === "guest") || (await waitingIds(others)).size > 0)) return others;
+  return takeBacks.length === 1 ? takeBacks : [];
+}
+
+/** The organiser questions among `asks` still waiting for the club. */
+async function waitingIds(asks: Ask[]): Promise<Set<string>> {
+  const ids = [...new Set(asks.filter((a) => a.role === "organiser").map((a) => a.invitationId))];
+  if (ids.length === 0) return new Set();
+  const rows = await db.clubInvitation.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, origin: true, playerYesAt: true, clubYesAt: true } });
+  return new Set(rows.filter(waitingForClub).map((r) => r.id));
 }
 
 const phonesOf = (raw: Array<string | null | undefined>) => [...new Set(raw.map((p) => (p ? e164Digits(p) : null)).filter((p): p is string => !!p))];
@@ -266,9 +296,12 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
     return done;
   } catch (err) {
     console.error(`[guest-invite-reply] ${input.userId}: reply not read:`, err instanceof Error ? err.message : "failed");
-    // A failed write (the state machine's transaction, a queue) rolled back
-    // or never happened: the DM carries on, and a re-delivery is read again
-    // rather than answered "duplicate" (review of 9e66d549).
+    // Released on any failure after it was written (review of 9e66d549),
+    // so a re-delivery is read again rather than answered "duplicate". A
+    // failed transaction left nothing behind and the re-delivery answers
+    // afresh. If the answer was already committed and a later step failed
+    // (his reply line not queued), the re-delivery finds nothing open to
+    // answer and carries on to the other handlers; he misses that one line.
     if (claimed) await release();
     return null;
   }
@@ -281,10 +314,12 @@ function waitingForClub(row: { status: string; origin: string; playerYesAt: Date
   return row.status === "open" && row.origin === GUEST_INVITE_ORIGIN && !!row.playerYesAt && !row.clubYesAt;
 }
 
-/** How many of his questions of this kind are still waiting for him. */
+/** How many of his questions of this kind are still waiting for him. A
+ *  take-back is never counted: it never asks "which one?" (a plain DM only
+ *  reaches one when nothing else is open, `plainCandidates`). */
 async function waitingCount(role: Ask["role"], asks: Ask[]): Promise<number> {
-  const mine = asks.filter((a) => a.role === role);
-  // A guest's questions are loaded open with his answer still to give.
+  const mine = asks.filter((a) => a.role === role && !isTakeBack(a));
+  // His guest questions here are open with his answer still to give.
   if (role === "guest" || mine.length < 2) return mine.length;
   const rows = await db.clubInvitation.findMany({
     where: { id: { in: [...new Set(mine.map((a) => a.invitationId))] } },
@@ -347,20 +382,25 @@ async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["
     const question = [...questions].sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime())[0];
     if (!question || !i.closedAt) continue;
     const closedAt = i.closedAt;
-    const reply = mine.filter((j) => j.purpose === "club-invite-reply" && j.sentAt.getTime() >= closedAt.getTime()).sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime())[0];
+    // MatchTime's own reply to his not now: the only DM after the question
+    // that is part of it. Anything else sent since the question (a bench
+    // offer, a pool offer, a follow-up) keeps a plain yes or no for itself
+    // (review of 7bc53631, 1): the conversation is dated by the question.
+    const replies = mine.filter((j) => j.purpose === "club-invite-reply" && j.sentAt.getTime() >= closedAt.getTime()).sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
+    const convo = [question, ...replies];
     out.push({
       key: `guest-later:${i.id}`,
-      sentAt: new Date(Math.max(...mine.map((j) => j.sentAt.getTime()))),
-      quoted: mine.some(quotes),
+      sentAt: question.sentAt,
+      quoted: convo.some(quotes),
       role: "guest",
       invitationId: i.id,
       orgId: i.orgId,
       club: i.org.name,
       text: question.text,
       askedAt: question.sentAt,
-      jobIds: mine.map((j) => j.id),
+      jobIds: convo.map((j) => j.id),
       phone: question.phone,
-      earlier: { answer: "later", at: closedAt, reply: reply?.text ?? null },
+      earlier: { answer: "later", at: closedAt, reply: replies[0]?.text ?? null },
     });
   }
   return out;

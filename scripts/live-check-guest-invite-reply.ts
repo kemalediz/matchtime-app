@@ -66,6 +66,8 @@ interface Case {
   quoted?: boolean;
   /** He answered "not now" at 10:30 and MatchTime replied it will ask again. */
   earlier?: boolean;
+  /** MatchTime's reply was the last-ask one ("I won't ask again"), not "I'll ask again". */
+  lastAsk?: boolean;
   why: string;
 }
 
@@ -116,6 +118,8 @@ const CASES: Case[] = [
   { text: "yeah, not now", earlier: true, want: "later", alt: ["neither"], why: "a second not now changes nothing either way" },
   { text: "I'm in for Thursday", earlier: true, want: "neither", why: "a game IN after the reply" },
   { text: "ok", earlier: true, quoted: true, want: "neither", why: "quoted ok on the reply" },
+  { text: "actually yes, add me please", earlier: true, lastAsk: true, want: "yes", why: "take-back yes after the last-ask reply" },
+  { text: "thanks, no worries", earlier: true, lastAsk: true, want: "neither", why: "thanks after the last-ask reply" },
   // The guest: neither (the question stays open, the DM carries on).
   { text: "thanks, good game!", want: "neither", why: "thanks only" },
   { text: "how many people are in the group?", want: "neither", why: "a question, no answer" },
@@ -161,7 +165,7 @@ async function main() {
         question: inviteQuestionForModel(role, "FNF", role === "guest" ? askText(lang) : null),
         askedAt: ASKED,
         quoted: c.quoted === true,
-        ...(c.earlier ? { earlier: { answer: "later" as const, at: SAID_LATER, reply: guestGroupInviteCopy(lang).reply_later({ club: "FNF" }) } } : {}),
+        ...(c.earlier ? { earlier: { answer: "later" as const, at: SAID_LATER, reply: c.lastAsk ? guestGroupInviteCopy(lang).reply_later_last({ club: "FNF" }) : guestGroupInviteCopy(lang).reply_later({ club: "FNF" }) } } : {}),
       },
       { model },
     );
