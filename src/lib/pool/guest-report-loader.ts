@@ -22,6 +22,8 @@ import type { GuestPoolState } from "./club-invite";
 import type { Lang } from "../i18n/lang";
 import { buildGuestPlayers } from "./guest-report";
 import { invitationView } from "./club-invitation-rules";
+import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
+import { GUEST_INVITE_ORIGIN } from "./guest-group-invite-rules";
 import type {
   AttendanceLike,
   GuestCard,
@@ -93,7 +95,7 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
     }),
     db.clubInvitation.findMany({
       where: { orgId, userId: { in: userIds } },
-      select: { userId: true, status: true, origin: true, clubYesAt: true, playerYesAt: true, declinedBy: true, closedAt: true, createdAt: true, linkSentAt: true },
+      select: { id: true, userId: true, status: true, origin: true, clubYesAt: true, playerYesAt: true, declinedBy: true, closedAt: true, createdAt: true, linkSentAt: true },
     }),
     db.guestPlace.findMany({ where: { userId: { in: userIds }, orgId: { not: orgId } }, select: { userId: true, matchId: true, result: true, settledAt: true } }),
     db.attendance.findMany({
@@ -104,6 +106,19 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
     db.poolBlock.findMany({ where: { orgId, userId: { in: userIds }, by: "club" }, select: { userId: true } }),
   ]);
   const blockedHere = new Set(clubBlocks.map((b) => b.userId));
+  // A guest's invitation handed over to the organisers (his number sent,
+  // no link coming; review of 2c0fab5a, 4). Read only with the guest switch
+  // on, so nothing touches the column before its migration is applied.
+  const handedOverAt = new Map(
+    isGuestGroupInviteEnabled() && invitations.length > 0
+      ? (
+          await db.clubInvitation.findMany({
+            where: { orgId, userId: { in: userIds }, origin: GUEST_INVITE_ORIGIN, handedOverAt: { not: null } },
+            select: { id: true, handedOverAt: true },
+          })
+        ).map((r) => [r.id, r.handedOverAt] as const)
+      : [],
+  );
 
   const recordedHere = new Set(placesHere.map((p) => `${p.matchId}:${p.userId}`));
   const legacy = legacyAttendance.filter((a) => !recordedHere.has(`${a.matchId}:${a.userId}`));
@@ -188,8 +203,8 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
   const members = new Set(memberRows.filter(isMemberRow).map((m) => m.userId));
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   const profileOf = new Map(profiles.map((p) => [p.userId, p]));
-  const invitationsOf = new Map<string, typeof invitations>();
-  for (const i of invitations) invitationsOf.set(i.userId, [...(invitationsOf.get(i.userId) ?? []), i]);
+  const invitationsOf = new Map<string, Array<(typeof invitations)[number] & { handedOverAt: Date | null }>>();
+  for (const i of invitations) invitationsOf.set(i.userId, [...(invitationsOf.get(i.userId) ?? []), { ...i, handedOverAt: handedOverAt.get(i.id) ?? null }]);
   const now = opts.now ?? new Date();
   const people: GuestPersonFacts[] = userIds.map((userId) => {
     const profile = profileOf.get(userId);

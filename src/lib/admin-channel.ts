@@ -86,6 +86,15 @@ export interface AdminNoticeRequest extends AdminNotice {
    */
   aboutKey?: string | null;
   /**
+   * The notice asks the organisers something a YES in the admin group
+   * answers (the safe-YES rule's ask ref, e.g. "join-request:<id>"). Posted
+   * in the group it is logged as MatchTime's question when the post is
+   * CLAIMED, not when it is queued (review of 2c0fab5a, 1): a notice held
+   * through quiet hours or a mute asks nothing yet. Rides on the job as
+   * `aboutKey` "hq-ask:<ref>" (`HQ_ASK_PREFIX`). DM copies carry none.
+   */
+  hqAskRef?: string | null;
+  /**
    * The admin-group post carries its DM wording (`text(link, "dm")`), so a
    * fallback to the owner by DM at dispatch (`adminGroupJobInstruction`)
    * reads as a DM, not a group post (2026-10-28). For notices whose words
@@ -231,7 +240,14 @@ export async function sendAdminNotice(
     const text = groupText(req);
     const dmFallback = req.dmWording && !req.nextPath ? render(req, "", "dm") : null;
     await client.botJob.create({
-      data: { orgId, kind: "admin-group", text, ...(sendAfter ? { sendAfter } : {}), ...(dmFallback ? { pollOptions: [DM_WORDING_TAG, dmFallback] } : {}) },
+      data: {
+        orgId,
+        kind: "admin-group",
+        text,
+        ...(sendAfter ? { sendAfter } : {}),
+        ...(dmFallback ? { pollOptions: [DM_WORDING_TAG, dmFallback] } : {}),
+        ...(req.hqAskRef ? { aboutKey: `${HQ_ASK_PREFIX}${req.hqAskRef}` } : {}),
+      },
     });
     // The exact words posted, so a caller can log them as MatchTime's
     // question in the group and a reply quoting them is found by them.
@@ -350,8 +366,11 @@ export function adminGroupPost(args: {
  * otherwise sent to the club's one person (the owner) by DM with the same
  * text, so a rolled-back Pi or an unlinked group never swallows it.
  */
+/** `BotJob.aboutKey` of an admin-group post that asks a YES question. */
+export const HQ_ASK_PREFIX = "hq-ask:";
+
 export function adminGroupJobInstruction(
-  job: { id: string; text: string; pollOptions?: readonly string[] | null; mentions?: readonly string[] | null },
+  job: { id: string; text: string; pollOptions?: readonly string[] | null; mentions?: readonly string[] | null; aboutKey?: string | null },
   ch: LoadedAdminChannel,
   piCaps: PiCaps,
   now: Date,
@@ -363,7 +382,16 @@ export function adminGroupJobInstruction(
   const target = resolveAdminNoticeTargets(ch.cfg, ch.admins, effectiveCaps(ch, piCaps));
   if (target.kind === "group") {
     if (!isAdminGroupPostHour(now, ch.quietHours)) return null;
-    return { kind: "admin-group-message", key, groupId: target.groupId, text: job.text, ...(mentions.length ? { mentions: [...mentions] } : {}) };
+    // An ask (`hqAskRef`): logged as MatchTime's question once claimed.
+    const hqAskRef = job.aboutKey?.startsWith(HQ_ASK_PREFIX) ? job.aboutKey.slice(HQ_ASK_PREFIX.length) : null;
+    return {
+      kind: "admin-group-message",
+      key,
+      groupId: target.groupId,
+      text: job.text,
+      ...(mentions.length ? { mentions: [...mentions] } : {}),
+      ...(hqAskRef ? { hqAskRef } : {}),
+    };
   }
   logFallback(ch.orgId, target.via);
   // One job, one key: one recipient. The owner when they are among them.

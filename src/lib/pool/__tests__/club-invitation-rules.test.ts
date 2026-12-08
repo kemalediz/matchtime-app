@@ -163,3 +163,18 @@ describe("review of #437, 6: an after-game question withdrawn because the game d
     expect(blocksAfterGameAsk({ ...inv, matchId: null }, new Set(["tue"]))).toBe(true);
   });
 });
+
+describe("review of 2c0fab5a: the guest's after-game question", () => {
+  it("5: withdrawn because the game was marked as not played, it does not count as asked either", () => {
+    const inv = { status: "withdrawn", origin: "guest-after-game", matchId: "tue" };
+    expect(blocksAfterGameAsk(inv, new Set(["tue"]))).toBe(false);
+    expect(blocksAfterGameAsk(inv, new Set())).toBe(true);
+    expect(blocksAfterGameAsk({ ...inv, status: "declined" }, new Set(["tue"]))).toBe(true);
+  });
+  it("4: an approved row whose number went to the organisers is handed-over, not waiting for a link", () => {
+    const at = new Date("2026-12-09T10:00:00Z");
+    const row = { status: "accepted", origin: "guest-after-game", clubYesAt: at, playerYesAt: at, declinedBy: null, closedAt: at, createdAt: at, linkSentAt: null };
+    expect(invitationView([row], at)).toBe("approved");
+    expect(invitationView([{ ...row, handedOverAt: at }], at)).toBe("handed-over");
+  });
+});

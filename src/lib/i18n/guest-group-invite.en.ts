@@ -22,6 +22,8 @@ export const guestGroupInviteEn = {
     `⚽ Thanks for playing with *${p.club}* on ${p.day}, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Answer here: ${p.link}`,
   passed_on_dm: (p: { club: string }) =>
     `👍 Good news: *${p.club}* would like to have you in their group. I've passed your number to their organisers, who will add you.`,
+  /** My invitations, after his Join tap, when his number went to the organisers. */
+  inv_passed_on: "Done. Your number is going to their organisers, who will add you to the group.",
 
   // ── To the organisers (the club's language) ───────────────────────────
   /** By DM (no admin group): the answer is the card's button. */
@@ -30,6 +32,10 @@ export const guestGroupInviteEn = {
   /** In the admin group: a YES there is the club's yes (the safe-YES rule). */
   wants_join_hq: (p: { name: string; from?: string | null; day: string; link: string }) =>
     `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Say *@Match Time YES* here, or tap Send the invite link on their card: ${p.link}`,
+  /** The guest card once his number went to them: no link is coming. */
+  card_handed_over: "Their number has been sent to you. Please add them to the WhatsApp group.",
+  /** The organiser's tap, when no link can be sent and his number goes to them. */
+  card_handed_over_toast: "Done. I'm sending you their number so you can add them to the group.",
   /** The admin group's YES, one line back. */
   hq_yes_ack: (p: { name: string }) => `✅ Thanks, sorting out ${p.name}'s invite to the group.`,
   /** Both said yes and MatchTime cannot get the group's link: the number. */

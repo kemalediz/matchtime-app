@@ -35,11 +35,14 @@ export type GuestPoolState = "none" | "deleted" | PoolProfileStatus;
  *   invited      the club said yes, waiting for him.
  *   approved     both said yes, no link has gone yet: waiting for the group
  *                link (no link source; it goes as soon as there is one).
+ *   handed-over  a guest's invitation, both said yes, no link to send: his
+ *                number went to the organisers, who add him (review of
+ *                2c0fab5a, 4). No link is promised.
  *   link-sent    both said yes, the link went; he has not joined yet.
  *   declined     greyed: he said no thanks lately.
  *   unavailable  greyed out: he stopped messages or deleted his profile.
  */
-export type InviteToClubState = "hidden" | "available" | "requested" | "invited" | "approved" | "link-sent" | "declined" | "unavailable";
+export type InviteToClubState = "hidden" | "available" | "requested" | "invited" | "approved" | "handed-over" | "link-sent" | "declined" | "unavailable";
 
 export function inviteToClubState(g: {
   member: boolean;
@@ -54,6 +57,7 @@ export function inviteToClubState(g: {
   if (g.pool === "stopped" || g.pool === "deleted") return "unavailable";
   if (g.invitation === "club-yes") return "invited";
   if (g.invitation === "approved") return "approved";
+  if (g.invitation === "handed-over") return "handed-over";
   if (g.invitation === "accepted") return "link-sent";
   if (g.invitation === "player-yes") return "requested";
   if (g.invitation === "declined") return "declined";

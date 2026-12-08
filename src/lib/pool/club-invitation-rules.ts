@@ -21,6 +21,7 @@
  *   tell-guest-closed     he said yes and the club said no or never
  *                         answered: one kind line, no reason given
  */
+import type { ClubInvitationOrigin } from "./vocab";
 
 export const CLUB_INVITE_RULES = Object.freeze({
   /** The after-game question goes this long after the game ends. */
@@ -50,6 +51,9 @@ export interface InvitationFacts {
   createdAt: Date;
   /** When the link DM was queued; null while none has gone (no source yet). */
   linkSentAt?: Date | null;
+  /** A guest's invitation: when his number went to the organisers instead
+   *  of a link (review of 2c0fab5a, 4). Absent: never. */
+  handedOverAt?: Date | null;
 }
 
 export type InvitationEvent =
@@ -161,11 +165,14 @@ export function afterGameKickoffRange(now: Date, maxDurationMins = 24 * 60): { f
  *   accepted   both said yes, the link went; he has not joined yet
  *   declined   he said no thanks lately
  */
-export type InvitationView = "none" | "asked" | "club-yes" | "player-yes" | "approved" | "accepted" | "declined";
+export type InvitationView = "none" | "asked" | "club-yes" | "player-yes" | "approved" | "handed-over" | "accepted" | "declined";
 
 export function invitationView(rows: readonly InvitationFacts[], now: Date): InvitationView {
   const openRow = rows.find((r) => r.status === "open");
   if (openRow) return openRow.clubYesAt ? "club-yes" : openRow.playerYesAt ? "player-yes" : "asked";
+  // Both yeses, no link: his number went to the organisers (they add him),
+  // or he is waiting for the group's link.
+  if (rows.some((r) => r.status === "accepted" && !r.linkSentAt && r.handedOverAt)) return "handed-over";
   if (rows.some((r) => r.status === "accepted" && !r.linkSentAt)) return "approved";
   const sentWithin = (r: InvitationFacts) => !!r.linkSentAt && now.getTime() - r.linkSentAt.getTime() < CLUB_INVITE_RULES.linkSentShownDays * DAY_MS;
   if (rows.some((r) => r.status === "accepted" && sentWithin(r))) return "accepted";
@@ -177,6 +184,7 @@ export function invitationView(rows: readonly InvitationFacts[], now: Date): Inv
 /**
  * Does an existing invitation stop the after-game question to the same
  * player from the same club? Every one does, except an after-game question
+ * (the pool's, or a guest's, review of 2c0fab5a, 5)
  * WITHDRAWN because its game was marked as not played (review of #437, 6):
  * the player never had a game to be asked after, so his next one may ask.
  * `notPlayedMatchIds` are the matches with the not-played record
@@ -187,5 +195,13 @@ export function blocksAfterGameAsk(
   inv: { status: string; origin: string; matchId: string | null },
   notPlayedMatchIds: ReadonlySet<string>,
 ): boolean {
-  return !(inv.status === "withdrawn" && inv.origin === "after-game" && inv.matchId !== null && notPlayedMatchIds.has(inv.matchId));
+  return !(inv.status === "withdrawn" && isAfterGameOrigin(inv.origin) && inv.matchId !== null && notPlayedMatchIds.has(inv.matchId));
+}
+
+/** The origins asked after a game, withdrawn when it is marked as not
+ *  played (`match-cancel.ts`): the pool's question and the guest's. */
+export const AFTER_GAME_ORIGINS = ["after-game", "guest-after-game"] as const satisfies readonly ClubInvitationOrigin[];
+
+function isAfterGameOrigin(origin: string): boolean {
+  return (AFTER_GAME_ORIGINS as readonly string[]).includes(origin);
 }

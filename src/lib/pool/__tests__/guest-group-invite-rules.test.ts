@@ -8,7 +8,7 @@ import {
   GUEST_INVITE_ORIGIN,
   guestInviteAskDue,
   guestInviteAskWindow,
-  guestInviteCardState,
+  guestCardInvite,
   guestInviteKickoffRange,
   isGuestInviteOrigin,
 } from "../guest-group-invite-rules";
@@ -120,17 +120,36 @@ describe("who is asked", () => {
   });
 });
 
-describe("the guest card in a club without the pool", () => {
-  it("shows only a guest's own request and what follows it, never Invite to club", () => {
-    expect(guestInviteCardState("available", false)).toBe("hidden");
-    expect(guestInviteCardState("requested", false)).toBe("requested");
-    expect(guestInviteCardState("approved", false)).toBe("approved");
-    expect(guestInviteCardState("link-sent", false)).toBe("link-sent");
-    expect(guestInviteCardState("declined", false)).toBe("declined");
+describe("the guest card's button: never one that only fails (review of 2c0fab5a, 6)", () => {
+  const POOL_LINK = { poolInvites: true, poolLinkReady: true, guestInvites: true };
+
+  it("a guest's own open invitation (guest flag on): works with no link at all, in any club", () => {
+    for (const club of [POOL_LINK, { poolInvites: false, poolLinkReady: false, guestInvites: true }, { poolInvites: true, poolLinkReady: false, guestInvites: true }]) {
+      expect(guestCardInvite("requested", "guest", club)).toEqual({ state: "requested", linkReady: true });
+      expect(guestCardInvite("available", "guest", club)).toEqual({ state: "available", linkReady: true });
+    }
   });
 
-  it("a pool club's card is unchanged", () => {
-    expect(guestInviteCardState("available", true)).toBe("available");
-    expect(guestInviteCardState("requested", true)).toBe("requested");
+  it("a guest's own open invitation with the guest flag off: no button (the tap would be refused)", () => {
+    expect(guestCardInvite("requested", "guest", { ...POOL_LINK, guestInvites: false }).state).toBe("hidden");
+    expect(guestCardInvite("available", "guest", { ...POOL_LINK, guestInvites: false }).state).toBe("hidden");
+  });
+
+  it("anything else follows the pool: greyed with the 'set up the link' note when the pool club has no link", () => {
+    expect(guestCardInvite("available", null, POOL_LINK)).toEqual({ state: "available", linkReady: true });
+    expect(guestCardInvite("requested", "pool", { ...POOL_LINK, poolLinkReady: false })).toEqual({ state: "requested", linkReady: false });
+  });
+
+  it("the pool's invitations with the pool switch off: no button (Invite to club, a pool request)", () => {
+    const off = { poolInvites: false, poolLinkReady: false, guestInvites: true };
+    expect(guestCardInvite("available", null, off).state).toBe("hidden");
+    expect(guestCardInvite("requested", "pool", off).state).toBe("hidden");
+  });
+
+  it("states with no button pass through untouched", () => {
+    const off = { poolInvites: false, poolLinkReady: false, guestInvites: false };
+    for (const st of ["hidden", "invited", "approved", "handed-over", "link-sent", "declined", "unavailable"] as const) {
+      expect(guestCardInvite(st, null, off).state).toBe(st);
+    }
   });
 });

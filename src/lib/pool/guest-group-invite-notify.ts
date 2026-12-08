@@ -6,7 +6,10 @@
  *   tellClubGuestWantsJoin   his yes: the organisers are asked, in the
  *                            club's admin channel (`sendAdminNotice`). In
  *                            the admin group it is logged as MatchTime's
- *                            question (`join-request:<invitation>`), so an
+ *                            question (`join-request:<invitation>`) when
+ *                            the post is CLAIMED, not when queued (review
+ *                            of 2c0fab5a, 1: a post held overnight or
+ *                            through a mute asks nothing yet), so an
  *                            organiser's tagged YES is the club's yes
  *                            through the existing safe-YES rule and HQ
  *                            pipeline (`pool-ask-words.ts`). Never his
@@ -15,17 +18,22 @@
  *                            group's link (it is not an admin of the group,
  *                            no link was pasted, or the Pi's read failed):
  *                            the organisers get his name and number to add
- *                            him, and he is told it was passed on.
+ *                            him, and he is told it was passed on. Only on
+ *                            an ACCEPTED row (compare-and-set on
+ *                            `handedOverAt`), only while his consent stands,
+ *                            and only once the notice really went out: with
+ *                            no admin channel, or a failure, the claim is
+ *                            taken back and he hears nothing.
  *   guestLanguageFor         his language: his pool profile's, else his
  *                            home club's (a partner guest), else this club's.
  *
- * Each notice goes once (`SentNotification` key). Imported by
+ * Each notice goes once (the "wants to join" by `SentNotification` key, the
+ * hand-over by `handedOverAt`). Imported by
  * `club-invitation.ts`; imports nothing of it, so there is no cycle.
  */
 import { db } from "../db";
 import { appUrl } from "../app-url";
 import { sendAdminNotice } from "../admin-channel";
-import { recordMatchTimeQuestion } from "../admin-group-log";
 import { joinRequestRef } from "../admin-group-pool-refs";
 import { dayLabel } from "../i18n/dates";
 import { guestGroupInviteCopy } from "../i18n/guest-group-invite";
@@ -35,6 +43,7 @@ import { partnerHomeClubOf } from "../guest-membership";
 import { queuePlatformDm } from "../platform-jobs";
 import { messageHoursSendAfter, quietHoursOf, QUIET_HOURS_SELECT } from "../message-hours";
 import { guestDisplayName } from "./guest-report";
+import { consentWithdrawn } from "./invitation-consent";
 
 /** Where the organisers answer (the guest card), as `club-invitation.ts`'s
  *  GUEST_HISTORY_PATH (kept here so this file imports nothing of it). */
@@ -91,48 +100,69 @@ export async function tellClubGuestWantsJoin(inv: Inv, now: Date): Promise<void>
   ]);
   const name = guestDisplayName(user?.name) ?? inviteCopy(club.language).notice_someone;
   const day = match ? dayLabel(club.language, match.date) : "";
-  const sent = await sendAdminNotice({
-    orgId: inv.orgId,
-    now,
-    nextPath: GUEST_HISTORY_PATH,
-    excludeUserId: inv.userId,
-    text: (link, audience) => {
-      const args = { name, from, day, link: link || appUrl(GUEST_HISTORY_PATH) };
-      return audience === "group" ? c.wants_join_hq(args) : c.wants_join_dm(args);
-    },
-  });
-  if (sent?.channel === "admin-group" && sent.groupText) {
-    await recordMatchTimeQuestion({ orgId: inv.orgId, askRef: joinRequestRef(inv.id), text: sent.groupText, now });
-  }
-}
-
-/** Was this invitation handed over to the organisers (his number sent)?
- *  Then no link follows later: they are adding him. */
-export async function handedOver(invitationId: string): Promise<boolean> {
-  return !!(await db.sentNotification.findUnique({ where: { key: `club-invite:${invitationId}:hand-over` }, select: { key: true } }));
-}
-
-/** Both said yes and there is no link to send: his number to the organisers,
- *  and one line to him. Once per invitation. */
-export async function handOverToOrganisers(inv: Inv, now: Date): Promise<void> {
-  const [user, club, profile, quiet] = await Promise.all([
-    db.user.findUnique({ where: { id: inv.userId }, select: { name: true, phoneNumber: true } }),
-    clubOf(inv.orgId),
-    db.poolProfile.findUnique({ where: { userId: inv.userId }, select: { status: true } }),
-    db.organisation.findUnique({ where: { id: inv.orgId }, select: QUIET_HOURS_SELECT }),
-  ]);
-  // A stopped pool profile withdrew his consent (pool L8.14): nothing more.
-  if (!user?.phoneNumber || !club || profile?.status === "stopped") return;
-  if (!(await once(`club-invite:${inv.id}:hand-over`))) return;
-  const name = guestDisplayName(user.name) ?? inviteCopy(club.language).notice_someone;
-  const phone = user.phoneNumber;
   await sendAdminNotice({
     orgId: inv.orgId,
     now,
     nextPath: GUEST_HISTORY_PATH,
     excludeUserId: inv.userId,
-    text: () => guestGroupInviteCopy(club.language).hand_over_notice({ name, phone }),
+    // Posted in the admin group, logged as MatchTime's question when claimed.
+    hqAskRef: joinRequestRef(inv.id),
+    text: (link, audience) => {
+      const args = { name, from, day, link: link || appUrl(GUEST_HISTORY_PATH) };
+      return audience === "group" ? c.wants_join_hq(args) : c.wants_join_dm(args);
+    },
   });
+}
+
+/** Was this invitation handed over to the organisers (his number sent)?
+ *  Then no link follows later: they are adding him. */
+export async function handedOver(invitationId: string): Promise<boolean> {
+  return !!(await db.clubInvitation.findUnique({ where: { id: invitationId }, select: { handedOverAt: true } }))?.handedOverAt;
+}
+
+/**
+ * Both said yes and there is no link to send: his number to the organisers,
+ * and one line to him. Once per invitation, on an accepted row only. True
+ * when it went out (the notice was queued, his line too).
+ */
+export async function handOverToOrganisers(inv: Inv, now: Date): Promise<boolean> {
+  const [user, club, quiet] = await Promise.all([
+    db.user.findUnique({ where: { id: inv.userId }, select: { name: true, phoneNumber: true } }),
+    clubOf(inv.orgId),
+    db.organisation.findUnique({ where: { id: inv.orgId }, select: QUIET_HOURS_SELECT }),
+  ]);
+  if (!user?.phoneNumber || !club) return false;
+  // He withdrew his consent (a stopped profile, or a deleted one after
+  // coming through the pool): his number goes nowhere.
+  if (await consentWithdrawn(inv.userId)) return false;
+  // The claim: accepted (both yeses), no link sent, not handed over yet.
+  const { count } = await db.clubInvitation.updateMany({
+    where: { id: inv.id, status: "accepted", linkSentAt: null, handedOverAt: null },
+    data: { handedOverAt: now },
+  });
+  if (count !== 1) return false;
+  const release = () => db.clubInvitation.updateMany({ where: { id: inv.id, handedOverAt: now }, data: { handedOverAt: null } });
+  const name = guestDisplayName(user.name) ?? inviteCopy(club.language).notice_someone;
+  const phone = user.phoneNumber;
+  let sent: Awaited<ReturnType<typeof sendAdminNotice>>;
+  try {
+    sent = await sendAdminNotice({
+      orgId: inv.orgId,
+      now,
+      nextPath: GUEST_HISTORY_PATH,
+      excludeUserId: inv.userId,
+      text: () => guestGroupInviteCopy(club.language).hand_over_notice({ name, phone }),
+    });
+  } catch (err) {
+    await release();
+    throw err;
+  }
+  // Nobody to tell (no admin channel): nothing was passed on, so he is not
+  // told it was. The claim is taken back for a later try.
+  if (!sent || sent.channel === "none" || sent.queued < 1) {
+    await release();
+    return false;
+  }
   const lang = await guestLanguageFor(inv.userId, inv.orgId);
   await queuePlatformDm({
     phone,
@@ -142,4 +172,5 @@ export async function handOverToOrganisers(inv: Inv, now: Date): Promise<void> {
     // An organiser's late-night yes: his line waits for the club's morning.
     sendAfter: messageHoursSendAfter(now, quietHoursOf(quiet)),
   });
+  return true;
 }

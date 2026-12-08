@@ -168,6 +168,9 @@ export interface GuestCard {
   /** Games he played with this club. */
   gamesHere: number;
   invite: InviteToClubState;
+  /** Set by the page for this one card (review of 2c0fab5a, 6,
+   *  `guestCardInvite`): whether its button can work. Absent: the list's. */
+  inviteLinkReady?: boolean;
   /** This club stopped offering him its games (slice L7). */
   blocked: boolean;
 }

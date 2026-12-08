@@ -242,6 +242,9 @@ describe("inviteToClubState: who may be invited to the club", () => {
   it("the club said yes: invited, waiting for him", () => {
     expect(inviteToClubState({ ...base, invitation: "club-yes" })).toBe("invited");
   });
+  it("his number went to the organisers (review of 2c0fab5a, 4): handed-over, no link promised", () => {
+    expect(inviteToClubState({ ...base, invitation: "handed-over" })).toBe("handed-over");
+  });
   it("he asked to join: requested, the tap sends the link", () => {
     expect(inviteToClubState({ ...base, invitation: "player-yes" })).toBe("requested");
   });

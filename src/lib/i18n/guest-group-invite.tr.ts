@@ -13,12 +13,15 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   ask_dm: (p) =>
     `⚽ ${p.day} günü *${p.club}* ile oynadığın için teşekkürler, umarım keyif almışsındır. Sonraki maçlardan haberdar olmak için WhatsApp gruplarına katılmak ister misin? Buradan yanıtla: ${p.link}`,
   passed_on_dm: (p) => `👍 Güzel haber: *${p.club}* seni gruplarında görmek istiyor. Numaranı organizatörlerine ilettim, seni onlar ekleyecek.`,
+  inv_passed_on: "Tamam. Numaran organizatörlerine iletiliyor, seni gruba onlar ekleyecek.",
 
   // ── To the organisers ─────────────────────────────────────────────────
   wants_join_dm: (p) =>
     `🙋 ${p.name} (${guestOf(p.from)}) ${p.day} günü oynadı ve gruba katılmak istiyor. Davet göndereyim mi? Kartındaki Davet bağlantısını gönder ya da Şimdi değil düğmesine dokunun: ${p.link}`,
   wants_join_hq: (p) =>
     `🙋 ${p.name} (${guestOf(p.from)}) ${p.day} günü oynadı ve gruba katılmak istiyor. Davet göndereyim mi? Burada *@Match Time EVET* yazın ya da kartındaki Davet bağlantısını gönder düğmesine dokunun: ${p.link}`,
+  card_handed_over: "Numarası size gönderildi. Lütfen onu WhatsApp grubuna ekleyin.",
+  card_handed_over_toast: "Tamam. Gruba ekleyebilmeniz için numarasını size gönderiyorum.",
   hq_yes_ack: (p) => `✅ Teşekkürler, ${p.name} için grup davetini hallediyorum.`,
   hand_over_notice: (p) =>
     `✅ ${p.name} gruba katılmak istiyor ve siz de evet dediniz, ama grubun davet bağlantısını kendim alamıyorum. Lütfen onu WhatsApp grubuna siz ekleyin: ${p.name}, ${p.phone}. MatchTime'ı grubun yöneticisi yaparsanız bir dahaki sefere bağlantıyı ben gönderebilirim.`,

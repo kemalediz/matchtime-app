@@ -23,8 +23,8 @@ import { GuestReportView } from "./guest-report-view";
 import { inviteToClub } from "@/app/actions/club-invite";
 import { CLUB_INVITE_LIVE } from "@/lib/pool/club-invite";
 import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
-import { guestInviteCardState } from "@/lib/pool/guest-group-invite-rules";
-import { loadLinkSource } from "@/lib/pool/club-invitation";
+import { guestCardInvite } from "@/lib/pool/guest-group-invite-rules";
+import { loadLinkSource, openInvitationOrigins } from "@/lib/pool/club-invitation";
 
 export const dynamic = "force-dynamic";
 
@@ -49,16 +49,22 @@ export default async function GuestPlayersPage({ searchParams }: { searchParams:
   // platform kill switch (decision log P.4).
   const poolInvites = CLUB_INVITE_LIVE && poolOffersOpenForClub(membership.org, await poolEnvForRequest());
   // A guest who played and asked to join (Kemal, 8 Dec 2026): the card's
-  // Send the invite link and Not now, in any club, on its own switch. With
-  // no link to send the organisers get his number, so it is never greyed;
-  // "Invite to club" stays the pool's (`guestInviteCardState`).
+  // Send the invite link and Not now, in any club, on its own switch, and
+  // needing no link (the organisers then get his number). Per card, so a
+  // button never shows that only fails (review of 2c0fab5a, 6): a guest's
+  // own invitation on the guest switch, everything else on the pool's,
+  // greyed while a pool club has no link (`guestCardInvite`).
   const guestInvites = isGuestGroupInviteEnabled();
   const inviteOn = poolInvites || guestInvites;
-  const linkReady = inviteOn && (guestInvites || (await loadLinkSource(orgId)).kind !== "none");
-  const cards = poolInvites
-    ? players.cards
-    : Object.fromEntries(Object.entries(players.cards).map(([id, c]) => [id, { ...c, invite: guestInviteCardState(c.invite, false) }]));
-  const list = { s, lang, orgId, cards, poolClub: membership.org.featurePlayerPool === true, inviteAction: inviteOn ? inviteToClub : undefined, linkReady };
+  const poolLinkReady = poolInvites && (await loadLinkSource(orgId)).kind !== "none";
+  const openOrigins = inviteOn ? await openInvitationOrigins(orgId) : new Map<string, "guest" | "pool">();
+  const cards = Object.fromEntries(
+    Object.entries(players.cards).map(([id, c]) => {
+      const v = guestCardInvite(c.invite, openOrigins.get(id) ?? null, { poolInvites, poolLinkReady, guestInvites });
+      return [id, { ...c, invite: v.state, inviteLinkReady: v.linkReady }];
+    }),
+  );
+  const list = { s, lang, orgId, cards, poolClub: membership.org.featurePlayerPool === true, inviteAction: inviteOn ? inviteToClub : undefined, linkReady: poolLinkReady };
 
   return (
     <div className="space-y-5" data-testid="guest-players-page">

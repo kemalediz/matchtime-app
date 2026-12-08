@@ -4075,6 +4075,12 @@ model ClubInvitation {
   closedAt        DateTime?
   /// When the invite link was sent to him.
   linkSentAt      DateTime?
+  /// A guest's invitation (origin "guest-after-game") with no link to send:
+  /// when his number went to the organisers instead (they add him). Set by
+  /// compare-and-set on an accepted row only, taken back if the notice could
+  /// not go out. Such a row never gets a link later and leaves the link
+  /// retry. Additive, hand-applied (20261208120000_guest_group_invite).
+  handedOverAt    DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 

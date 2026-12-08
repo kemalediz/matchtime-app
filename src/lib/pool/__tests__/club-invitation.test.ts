@@ -124,7 +124,7 @@ describe("M3: a stopped or deleted profile gets no link and no closing line", ()
 });
 
 describe("L10: his yes, told to the organisers in HQ, is a question a YES answers", () => {
-  it("in the admin group: the notice invites a YES there, and is logged as MatchTime's question about this invitation", async () => {
+  it("in the admin group: the notice invites a YES there, and carries its ask ref to be logged once claimed", async () => {
     db.clubInvitation.findUnique.mockResolvedValue(OPEN);
     db.organisation.findUnique.mockResolvedValue({ name: "FNF", language: "en", whatsappGroupId: "g@g.us", groupInviteLink: "https://chat.whatsapp.com/AbCdEfGhIjKl", featurePlayerPool: true });
     notice.sendAdminNotice.mockImplementation(async (req: { text: (l: string, a: string) => string }) => ({ channel: "admin-group", queued: 1, groupText: req.text("https://mt.test/admin/guests?tab=history", "group") }));
@@ -134,7 +134,11 @@ describe("L10: his yes, told to the organisers in HQ, is a question a YES answer
     expect(inHq).toBe(
       "🙋 Sam K played with you on  as a guest and wants to join your group. Say *@Match Time YES* here to send them the group's invite link, or tap Send the invite link on their card: https://mt.test/admin/guests?tab=history",
     );
-    expect(hqLog.recordMatchTimeQuestion).toHaveBeenCalledWith({ orgId: "o1", askRef: "join-request:inv1", text: inHq, now: NOW });
+    // Logged as MatchTime's question when the post is CLAIMED (it may be
+    // held through quiet hours or a mute), never at queue time (review of
+    // 2c0fab5a, 1): the ask ref rides on the job.
+    expect(req.hqAskRef).toBe("join-request:inv1");
+    expect(hqLog.recordMatchTimeQuestion).not.toHaveBeenCalled();
   });
 
   it("by DM (no admin group): the notice is today's, and nothing is logged", async () => {

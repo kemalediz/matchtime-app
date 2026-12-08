@@ -452,6 +452,11 @@ describe("a past game marked as not played", () => {
     dbMock.match.findUnique.mockResolvedValue(past());
     dbMock.clubInvitation.findMany.mockResolvedValue([{ id: "inv1" }]);
     await cancelMatchById("tue", { now: WED });
+    expect(dbMock.clubInvitation.findMany).toHaveBeenCalledWith({
+      // The guest's own after-game question too (review of 2c0fab5a, 5).
+      where: { matchId: "tue", origin: { in: ["after-game", "guest-after-game"] }, status: "open", playerYesAt: null, clubYesAt: null },
+      select: { id: true },
+    });
     expect(platformJobs.cancelQueuedPlatformDms).toHaveBeenCalledWith({ purposes: ["club-invite-ask"], refIds: ["inv1"], reason: "the game did not happen", now: WED });
     expect(dbMock.clubInvitation.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["inv1"] }, status: "open" }, data: { status: "withdrawn", closedAt: WED } });
     expect(dbMock.guestPlace.updateMany).not.toHaveBeenCalled();

@@ -112,3 +112,14 @@ describe("what each side reads", () => {
     );
   });
 });
+
+describe("after a hand-over nothing promises a link (review of 2c0fab5a, 4)", () => {
+  for (const [lang, table] of Object.entries(T)) {
+    it(`${lang}: his tap's line, the card and the organiser's toast speak of his number, never a link`, () => {
+      for (const s of [table.inv_passed_on, table.card_handed_over, table.card_handed_over_toast]) {
+        expect(s).not.toMatch(/link|bağlantı/i);
+        expect(s).toMatch(/number|numara/i);
+      }
+    });
+  }
+});

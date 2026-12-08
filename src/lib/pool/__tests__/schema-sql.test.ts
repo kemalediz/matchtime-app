@@ -85,6 +85,10 @@ describe("the guest group invite migration (8 Dec 2026)", () => {
     expect(dropped).toEqual(["ClubInvitation_origin_check"]);
     expect(sql).toContain('ADD CONSTRAINT "ClubInvitation_origin_check"');
   });
+  it("adds the nullable hand-over column, idempotently (review of 2c0fab5a, 2)", () => {
+    expect(sql).toMatch(/ALTER TABLE "ClubInvitation" ADD COLUMN IF NOT EXISTS "handedOverAt" TIMESTAMP\(3\);/);
+    expect(sql).not.toMatch(/"handedOverAt"[^;]*NOT NULL/);
+  });
 });
 const CAMPAIGN_SOURCE_CHECK = inList("source", V.POOL_CAMPAIGN_SOURCES);
 const FRIEND_MIGRATION = "prisma/migrations/20261101090000_friend_link/migration.sql";

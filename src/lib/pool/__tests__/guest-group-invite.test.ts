@@ -68,13 +68,26 @@ const GUEST = {
   declinedBy: null,
   closedAt: null,
   linkSentAt: null,
+  handedOverAt: null,
   createdAt: MORNING,
 };
 
 const playedGame = { userId: "u1", orgId: "o1", match: { matchId: "m1", kickoff: KICKOFF, durationMins: 60, status: "COMPLETED" }, attendance: "CONFIRMED", recorded: null };
 
 function orgRow(over: Record<string, unknown> = {}) {
-  return { id: "o1", name: "Tuesday FC", language: "en", whatsappGroupId: "g@g.us", whatsappBotEnabled: true, groupInviteLink: null, featurePlayerPool: false, ...over };
+  return {
+    id: "o1",
+    name: "Tuesday FC",
+    language: "en",
+    whatsappGroupId: "g@g.us",
+    whatsappBotEnabled: true,
+    groupInviteLink: null,
+    featurePlayerPool: false,
+    approvalStatus: "approved",
+    dormantAt: null,
+    billingStatus: null,
+    ...over,
+  };
 }
 
 beforeEach(() => {
@@ -193,7 +206,10 @@ describe("his yes: the organisers are asked", () => {
       "🙋 Sidney B (guest from Monday night vets) played on Tue 8 Dec and would like to join the group. Shall I send them an invite? Say *@Match Time YES* here, or tap Send the invite link on their card: https://mt.test/admin/guests?tab=history",
     );
     expect(inHq).not.toContain("7700");
-    expect(hqLog.recordMatchTimeQuestion).toHaveBeenCalledWith({ orgId: "o1", askRef: "join-request:inv1", text: inHq, now: MORNING });
+    // Logged when the post is claimed (it may be held overnight or muted),
+    // never at queue time (review of 2c0fab5a, 1).
+    expect(req.hqAskRef).toBe("join-request:inv1");
+    expect(hqLog.recordMatchTimeQuestion).not.toHaveBeenCalled();
   });
 
   it("by DM: the card's buttons, nothing logged", async () => {
@@ -229,6 +245,10 @@ describe("the organisers' yes, in a club without the pool", () => {
     expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
       where: { id: "inv1", status: "open", clubYesAt: null, playerYesAt: MORNING },
       data: { clubYesAt: MORNING, clubYesById: "org1", status: "accepted", closedAt: MORNING },
+    });
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "accepted", linkSentAt: null, handedOverAt: null },
+      data: { handedOverAt: MORNING },
     });
     const handOver = notice.sendAdminNotice.mock.calls[0][0].text("", "group");
     expect(handOver).toBe(
@@ -267,9 +287,9 @@ describe("the organisers' yes, in a club without the pool", () => {
 
   it("once handed over (or once he is in the group), no link follows later", async () => {
     post.botIsAdmin = true;
-    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
-    db.sentNotification.findUnique.mockResolvedValueOnce({ key: "club-invite:inv1:hand-over" });
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING, handedOverAt: MORNING });
     expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
     db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
     expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
     expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
@@ -308,5 +328,164 @@ describe("he joins the group", () => {
     expect(await adoptInvitedGuest("o1", "u1")).toBe(true);
     expect(db.clubInvitation.findFirst).toHaveBeenCalledWith({ where: { orgId: "o1", userId: "u1", status: "accepted" }, select: { id: true } });
     expect(keep.keepGuestAsMember).toHaveBeenCalledWith("o1", "u1");
+  });
+});
+
+// ── Review of 2c0fab5a ─────────────────────────────────────────────────
+
+describe("review 3: dormant or not-served clubs are never asked for", () => {
+  it("skips a dormant club", async () => {
+    db.organisation.findMany.mockResolvedValueOnce([orgRow({ dormantAt: new Date("2026-11-01T00:00:00Z") })]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+  it("skips a club MatchTime does not serve (not approved, suspended)", async () => {
+    db.organisation.findMany.mockResolvedValueOnce([orgRow({ approvalStatus: "pending" })]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    db.organisation.findMany.mockResolvedValueOnce([orgRow({ approvalStatus: "suspended" })]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("review 8: one ask per person per club", () => {
+  it("a partner guest who already got the partner pool invite is not asked this too", async () => {
+    db.sentNotification.findMany.mockImplementation(async ({ where }: { where: { key: { in: string[] } } }) =>
+      where.key.in.includes("pool-partner-invite:u1") ? [{ key: "pool-partner-invite:u1", matchId: null }] : [],
+    );
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+  it("any open or past invitation from this club blocks it, the pool's own included", async () => {
+    for (const row of [
+      { status: "open", origin: "after-game", matchId: "m1" },
+      { status: "accepted", origin: "organiser", matchId: null },
+      { status: "withdrawn", origin: "after-game", matchId: "m0" },
+    ]) {
+      db.clubInvitation.findMany.mockResolvedValueOnce([{ orgId: "o1", userId: "u1", ...row }]);
+      expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    }
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+});
+
+/** One invitation row the mocked reads and compare-and-sets share. */
+function stateful(row: Record<string, unknown>) {
+  const cur: Record<string, unknown> = { ...row };
+  db.clubInvitation.findUnique.mockImplementation(async () => ({ ...cur }));
+  db.clubInvitation.findFirst.mockImplementation(async () => (cur.status === "open" ? { ...cur } : null));
+  db.clubInvitation.updateMany.mockImplementation(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+    for (const [k, v] of Object.entries(where)) {
+      if (k === "id") continue;
+      const c = cur[k];
+      const same = v instanceof Date ? c instanceof Date && c.getTime() === v.getTime() : c === v;
+      if (!same) return { count: 0 };
+    }
+    Object.assign(cur, data);
+    return { count: 1 };
+  });
+  return cur;
+}
+
+describe("review 9: both agree, whichever says yes first", () => {
+  it("the club says yes first: no link and no hand-over until he says yes", async () => {
+    const row = stateful(GUEST);
+    facts.state = "available";
+    const r = await answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "yes", now: MORNING, env: ON });
+    expect(r.ok).toBe(true);
+    expect(row).toMatchObject({ status: "open", clubYesAt: MORNING, playerYesAt: null, handedOverAt: null });
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
+
+    // Then his yes: now, and only now, the hand-over.
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON })).toBe("passed-on");
+    expect(row).toMatchObject({ status: "accepted", handedOverAt: MORNING });
+    expect(notice.sendAdminNotice).toHaveBeenCalledTimes(1);
+    expect(jobs.queuePlatformDm).toHaveBeenCalledWith(expect.objectContaining({ purpose: "club-invite-passed" }));
+  });
+
+  it("a hand-over never fires on an invitation that is not accepted", async () => {
+    for (const status of ["open", "declined", "withdrawn"]) {
+      db.clubInvitation.findUnique.mockResolvedValue({ ...GUEST, status, clubYesAt: MORNING });
+      expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
+    }
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("the hand-over's own claim requires accepted (a stale caller loses it and sends nothing)", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue({ ...GUEST, status: "accepted", clubYesAt: MORNING, playerYesAt: MORNING });
+    db.clubInvitation.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("no-link");
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+});
+
+describe("review 7: the hand-over only when the notice really goes out", () => {
+  const ACCEPTED = { ...GUEST, status: "accepted", clubYesAt: MORNING, playerYesAt: MORNING };
+
+  it("no admin channel: the claim is taken back and he is told nothing", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(ACCEPTED);
+    notice.sendAdminNotice.mockResolvedValueOnce({ channel: "none", queued: 0 });
+    await deliverInviteLink("inv1", MORNING, ON);
+    expect(db.clubInvitation.updateMany).toHaveBeenLastCalledWith({ where: { id: "inv1", handedOverAt: MORNING }, data: { handedOverAt: null } });
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("the notice fails: taken back, nothing to him", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(ACCEPTED);
+    notice.sendAdminNotice.mockRejectedValueOnce(new Error("db down"));
+    await deliverInviteLink("inv1", MORNING, ON).catch(() => undefined);
+    expect(db.clubInvitation.updateMany).toHaveBeenLastCalledWith({ where: { id: "inv1", handedOverAt: MORNING }, data: { handedOverAt: null } });
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("consent withdrawn (a pool guest who deleted his profile): no number goes anywhere", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(ACCEPTED);
+    db.poolProfile.findUnique.mockResolvedValue(null);
+    db.guestPlace.findFirst.mockResolvedValue({ id: "gp1" });
+    await deliverInviteLink("inv1", MORNING, ON);
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+});
+
+describe("review 4: after a hand-over nothing promises a link", () => {
+  it("his tap: 'passed on', not 'the link is on its way'", async () => {
+    stateful({ ...GUEST, clubYesAt: MORNING });
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON })).toBe("passed-on");
+  });
+
+  it("his tap with the link sent by MatchTime is still 'link-sent'", async () => {
+    stateful({ ...GUEST, clubYesAt: MORNING });
+    db.organisation.findUnique.mockResolvedValue(orgRow({ groupInviteLink: "https://chat.whatsapp.com/AbCdEfGhIjKl" }));
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON })).toBe("link-sent");
+  });
+
+  it("no admin channel to hand over to: he is not told 'passed on' either", async () => {
+    stateful({ ...GUEST, clubYesAt: MORNING });
+    notice.sendAdminNotice.mockResolvedValue({ channel: "none", queued: 0 });
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON })).toBe("waiting-club");
+  });
+
+  it("the organisers' tap: the card's state after it is handed-over", async () => {
+    const row = stateful({ ...GUEST, playerYesAt: MORNING });
+    const r = await answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "yes", now: MORNING, env: ON });
+    expect(row.handedOverAt).toEqual(MORNING);
+    // The card's state is read back from the database after the tap.
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("review 2: handed-over invitations leave the retry", () => {
+  it("the guest retry skips handed-over rows, and the pool's retry is its own query, never crowded out", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([]);
+    db.platformJob.findMany.mockResolvedValue([]);
+    await sweepClubInvitations(MORNING, { ...ON, MT_POOL_OPEN: "1", MT_POOL_OFFERS_ENABLED: "1" });
+    const queries = db.clubInvitation.findMany.mock.calls.map((c) => c[0].where).filter((w) => w.status === "accepted");
+    expect(queries).toContainEqual({ status: "accepted", linkSentAt: null, origin: "guest-after-game", handedOverAt: null });
+    expect(queries.some((w) => w.org?.featurePlayerPool === true && w.NOT?.origin === "guest-after-game" && !("handedOverAt" in w))).toBe(true);
   });
 });

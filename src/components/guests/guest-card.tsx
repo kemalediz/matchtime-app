@@ -26,6 +26,7 @@ import type { GuestCard } from "@/lib/pool/guest-report";
 import { guestName, guestSourceText, turnUpText } from "./guest-text";
 import type { InviteToClubAction, InviteToClubState } from "@/lib/pool/club-invite";
 import { inviteCopy } from "@/lib/i18n/pool-invite";
+import { guestGroupInviteCopy } from "@/lib/i18n/guest-group-invite";
 import { INVITE_LINK_SETTINGS_PATH } from "@/lib/pool/invite-link";
 
 export function GuestTag({ lang }: { lang: string | null | undefined }) {
@@ -47,14 +48,21 @@ export function InviteToClubButton(props: {
 }) {
   const s = t(props.lang);
   const c = inviteCopy(props.lang);
+  const g = guestGroupInviteCopy(props.lang);
   const [state, setState] = useState(props.state);
   const [pending, start] = useTransition();
   if (!props.action || state === "hidden") return null;
   const action = props.action;
-  if (state === "invited" || state === "link-sent" || state === "approved")
+  if (state === "invited" || state === "link-sent" || state === "approved" || state === "handed-over")
     return (
       <p data-testid={`guest-invite-${state}`} className="text-sm text-slate-600">
-        {state === "invited" ? s.gst_invite_invited : state === "approved" ? c.card_approved : c.card_link_sent}
+        {state === "invited"
+          ? s.gst_invite_invited
+          : state === "approved"
+            ? c.card_approved
+            : state === "handed-over"
+              ? g.card_handed_over
+              : c.card_link_sent}
       </p>
     );
   const linkReady = props.linkReady !== false;
@@ -65,7 +73,19 @@ export function InviteToClubButton(props: {
         const r = await action({ orgId: props.orgId, userId: props.userId, answer: a });
         if (r.ok) {
           setState(r.state);
-          toast.success(a === "no" ? c.card_closed_toast : state === "requested" ? c.card_link_sent_toast : c.card_invited_toast);
+          // What really happened (review of 2c0fab5a, 4): the link only
+          // when one is going; his number when it went to the organisers.
+          toast.success(
+            a === "no"
+              ? c.card_closed_toast
+              : r.state === "handed-over"
+                ? g.card_handed_over_toast
+                : r.state === "approved"
+                  ? c.card_approved
+                  : state === "requested"
+                    ? c.card_link_sent_toast
+                    : c.card_invited_toast,
+          );
         } else if (r.reason === "already-invited") setState("invited");
         else toast.error(r.reason === "no-link" ? c.card_no_link : s.gst_invite_failed);
       } catch {
@@ -175,7 +195,7 @@ export function GuestCardDetails(props: { card: GuestCard; lang: string | null |
           </dd>
         </div>
       </dl>
-      <InviteToClubButton orgId={props.orgId} userId={c.userId} state={c.invite} lang={props.lang} action={props.inviteAction} linkReady={props.linkReady} />
+      <InviteToClubButton orgId={props.orgId} userId={c.userId} state={c.invite} lang={props.lang} action={props.inviteAction} linkReady={c.inviteLinkReady ?? props.linkReady} />
       {props.extra}
     </div>
   );

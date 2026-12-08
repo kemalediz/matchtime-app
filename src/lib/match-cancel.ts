@@ -67,6 +67,7 @@ export type CancelResult =
 
 export { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
 import { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
+import { AFTER_GAME_ORIGINS } from "./pool/club-invitation-rules";
 
 /**
  * Cancel a match. Still to come: CANCELLED and the players' group told, as
@@ -236,7 +237,8 @@ export async function cancelMatchById(
 async function stopAfterGame(matchId: string, now: Date): Promise<{ droppedJobs: number; ratingLinksSent: boolean; paidCount: number }> {
   const dropped = await db.botJob.deleteMany({ where: { matchId, sentAt: null } });
   const invitations = await db.clubInvitation.findMany({
-    where: { matchId, origin: "after-game", status: "open", playerYesAt: null, clubYesAt: null },
+    // The pool's question and the guest's (review of 2c0fab5a, 5).
+    where: { matchId, origin: { in: [...AFTER_GAME_ORIGINS] }, status: "open", playerYesAt: null, clubYesAt: null },
     select: { id: true },
   });
   if (invitations.length > 0) {

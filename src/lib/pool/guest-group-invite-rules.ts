@@ -113,12 +113,28 @@ export function guestInviteAskDue(c: {
 }
 
 /**
- * The guest card's invite state in a club where the pool is not open: the
- * organisers answer a guest who asked (Send the invite link, Not now) and
- * see what followed, but "Invite to club" (an organiser starting it) stays
- * the pool's, so it is hidden. A pool club's card is unchanged.
+ * The guest card's invite button, per guest (review of 2c0fab5a, 6): never
+ * a button that only fails.
+ *
+ *   his open invitation is a guest's own (`openOrigin` "guest"): answered on
+ *     the guest switch (`answerAsClub`), in any club, and it needs no link
+ *     (no link: his number goes to the organisers). With the switch off the
+ *     tap is refused, so no button.
+ *   anything else (Invite to club, a pool request): the pool's rule. With
+ *     the pool off for the club, no button; on, greyed with the "set up the
+ *     group link" note while the club has no link source.
+ *
+ * States with no button (invited, approved, handed-over, link-sent) and the
+ * greyed ones (declined, unavailable) pass through.
  */
-export function guestInviteCardState(state: InviteToClubState, poolOpen: boolean): InviteToClubState {
-  if (poolOpen) return state;
-  return state === "available" ? "hidden" : state;
+export function guestCardInvite(
+  state: InviteToClubState,
+  openOrigin: "guest" | "pool" | null,
+  club: { poolInvites: boolean; poolLinkReady: boolean; guestInvites: boolean },
+): { state: InviteToClubState; linkReady: boolean } {
+  const actionable = state === "available" || state === "requested";
+  if (!actionable) return { state, linkReady: true };
+  if (openOrigin === "guest") return club.guestInvites ? { state, linkReady: true } : { state: "hidden", linkReady: true };
+  if (!club.poolInvites) return { state: "hidden", linkReady: true };
+  return { state, linkReady: club.poolLinkReady };
 }
