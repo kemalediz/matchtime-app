@@ -309,6 +309,14 @@ export interface EngineBatchResult {
    *  analyzer's"; there is no analyzer's any more — step 4's pass is the
    *  only one, and every owner now shares it.) */
   squadPostForMessageId: string | null;
+  /**
+   * Somebody joined after the teams in this batch with no slot (review of
+   * 8238395b, `unassigned_joiners`). The route rebuilds the batch squad
+   * post from the database, so it is told here to carry the organisers'
+   * remake instruction under that post's "Not on a team yet" line.
+   * Absent: false.
+   */
+  remakeHint?: boolean;
   matchId: string | null;
   degradations: string[];
   cost: { usd: number; calls: number; ms: number };
@@ -1698,6 +1706,7 @@ export async function runAttendanceEngineBatch(args: {
     ownedIds,
     outcomes,
     squadPostForMessageId: squadPost ? (lastActed ?? [...ownedIds].at(-1) ?? null) : null,
+    remakeHint: result.speech.some((sp) => sp.kind === "unassigned_joiners" && sp.names.length > 0),
     matchId,
     degradations,
     cost: { ...cost, ms: Date.now() - t0 },

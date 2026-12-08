@@ -47,7 +47,8 @@ import { REPLY_PRIORITY } from "./dm-reply-priority";
 import { registerAttendance, cancelAttendance } from "./attendance";
 import { tellClubAboutGuest } from "./guest-notice";
 import { partnerGuestGroupNotice, type PartnerGuestNoticeKind } from "./partner-guest-notice-copy";
-import { confirmedOnNoTeam, withUnassignedLine } from "./unassigned-joiner";
+import { guestNoticeTexts, joinerVerdict } from "./unassigned-joiner";
+import { fillVacatedSlots, type SlotFillTx } from "./team-slot-fill";
 import { shortDisplayName } from "./pool/offer-copy";
 import { dayCommaTimeLabel, timeLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
@@ -140,20 +141,54 @@ async function tellAskingClub(a: {
 }): Promise<void> {
   try {
     // In after the teams were made, with no slot: both notices say so once.
-    const noTeam = a.kind === "in" && !!a.userId && (await confirmedOnNoTeam(db, a.matchId, a.userId));
-    const told = (text: string) => withUnassignedLine(text, a.askerLang, shortDisplayName(a.name), noTeam);
+    // (The players' group only when MatchTime announces the list there.)
+    const verdict =
+      a.kind === "in" && a.userId ? await joinerVerdict(db, a.matchId, a.userId, a.now) : { onNoTeam: false, organisersAnnounce: false };
+    const texts = guestNoticeTexts(
+      {
+        hq: a.hqText,
+        group: partnerGuestGroupNotice(a.askerLang, { name: shortDisplayName(a.name), partner: a.partner, day: a.day, kind: a.kind, organiserPicks: a.organiserPicks }),
+      },
+      a.askerLang,
+      shortDisplayName(a.name),
+      verdict,
+    );
     await tellClubAboutGuest({
       orgId: a.askerOrgId,
       matchId: a.matchId,
       key: a.key,
       kind: "xask-volunteer",
       now: a.now,
-      hqText: told(a.hqText),
-      groupText: told(partnerGuestGroupNotice(a.askerLang, { name: shortDisplayName(a.name), partner: a.partner, day: a.day, kind: a.kind, organiserPicks: a.organiserPicks })),
+      hqText: texts.hq,
+      groupText: texts.group,
     });
   } catch (err) {
     console.error(`[partner-guest] club ${a.askerOrgId}: guest notice ${a.key} not sent:`, err instanceof Error ? err.message : "failed");
   }
+}
+
+/**
+ * A GUEST WHO IS IN TAKES A VACATED TEAM SLOT (review of 8238395b). Teams
+ * made, a player dropped, and a pool, friend-link, organiser or partner
+ * guest is confirmed: he takes the dropped player's slot now, the same rule
+ * as every other arrival (`team-slot-fill.ts` `fillVacatedSlots`, under the
+ * per-match slot lock that serialises every seat change). Called right
+ * after his place is written and before the join notice reads the sheet.
+ * Not inside the round transaction: the slot lock is the one that guards
+ * seats, and a second transaction nested in the first would only hold
+ * the round lock longer.
+ * Without it he was told "isn't on a team yet" and a later batch said he
+ * "takes X's place". Never fails the write.
+ */
+async function seatInVacatedSlot<R extends { status: string }>(matchId: string, r: R): Promise<R> {
+  if (r.status !== "CONFIRMED") return r;
+  try {
+    const moves = await db.$transaction((tx) => fillVacatedSlots(tx as unknown as SlotFillTx, matchId));
+    if (moves.length > 0) console.log(`[partner-guest] match ${matchId}: seated ${moves.map((m) => `${m.toUserId}<-${m.fromUserId}`).join(",")}`);
+  } catch (err) {
+    console.error(`[partner-guest] match ${matchId}: seating a guest on the teams failed:`, err instanceof Error ? err.message : "failed");
+  }
+  return r;
 }
 
 /** The guest marks every reader of a membership row needs. */
@@ -417,6 +452,7 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
       result = locked.r;
       roundNowFull = locked.full;
     }
+    await seatInVacatedSlot(ask.matchId, result);
     // Review M7: the ask may have closed (and stood its volunteers down)
     // while he was written. Re-checked after the write: a bench row it no
     // longer covers is undone, and he is told the place has gone.
@@ -995,6 +1031,7 @@ async function placeGuestOnMatch(w: {
       result = locked.r;
       roundNowFull = locked.full;
     }
+    await seatInVacatedSlot(w.matchId, result);
     if (result.status !== "CONFIRMED" && result.status !== "BENCH") return { kind: "failed" };
     if (!ordinary) {
       await db.guestPlace.upsert({

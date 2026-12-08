@@ -126,8 +126,63 @@ describe("a player who joins after the teams exist hears it once", () => {
     expect(r.writes).toContainEqual(expect.objectContaining({ kind: "team_slot_inherit", toUserId: "u-zair" }));
     const u = compose(r).utterances;
     expect(u).toHaveLength(1);
-    expect(u[0].text).toContain("Not on a team yet: Wasim Akhtar");
-    expect(u[0].text).toContain("Wasim isn't on a team yet. Organisers: tag me with 'remake the teams' to include them.");
+    // The list line names him once; under it, only the organisers' instruction.
+    expect(u[0].text).toContain("Not on a team yet: Wasim Akhtar\nOrganisers: tag me with 'remake the teams' to include them.");
+    expect(u[0].text).not.toContain("Wasim isn't on a team yet");
+  });
+
+  it("an admin adds a player after the teams: the batch's squad post carries the list and the instruction, no second line", () => {
+    const r = decide({
+      now: NOW,
+      state: tonight(),
+      messages: [
+        msg({
+          id: "wa-add",
+          from: "kemal",
+          body: "@Match Time add Zair",
+          tagged: true,
+          route: "other_att",
+          facts: attendanceFacts([claim({ subject: "other", personRef: "Zair", personNamed: true, polarity: "in", confidence: 0.95 })]),
+        }),
+      ],
+    });
+    expect(statusOf(r.nextState, "zair")).toBe("CONFIRMED");
+    expect(r.speech).toContainEqual({ kind: "squad_status", messageId: null });
+    const u = compose(r).utterances;
+    expect(u).toHaveLength(1);
+    expect(u[0].messageId).toBeNull();
+    expect(u[0].text).toContain("Not on a team yet: Zair Malik\nOrganisers: tag me with 'remake the teams' to include them.");
+    expect(u[0].text).not.toContain("Zair isn't on a team yet");
+  });
+
+  it("the remake instruction in Turkish, under the list line", () => {
+    const r = decide({ now: NOW, state: tonight({ lang: "tr", dropped: ["abid"] }), messages: [selfIn("zair", "wa-1"), selfIn("wasim", "wa-2")] });
+    expect(compose(r).utterances[0].text).toContain(
+      "Henüz bir takımda olmayanlar: Wasim Akhtar\nOrganizatörler: onları da eklemem için beni etiketleyip 'takımları yeniden kur' yazın.",
+    );
+  });
+
+  it("a plain list question carries the list line but not the instruction (that is said once, on the join)", () => {
+    const [u] = say(tonight({ extra: ["zair"] }), { kind: "answer_squad", messageId: "q1" });
+    expect(u.text).not.toContain("remake the teams");
+  });
+
+  it("after kick-off: no notice", () => {
+    const state = { ...tonight(), matchKickoffAt: new Date(NOW.getTime() - 60_000).toISOString() };
+    const r = decide({ now: NOW, state, messages: [selfIn("zair")] });
+    expect(r.speech.some((s) => s.kind === "unassigned_joiners")).toBe(false);
+  });
+
+  it("before kick-off the notice still goes", () => {
+    const state = { ...tonight(), matchKickoffAt: new Date(NOW.getTime() + 3 * 3600_000).toISOString() };
+    const r = decide({ now: NOW, state, messages: [selfIn("zair")] });
+    expect(r.speech.some((s) => s.kind === "unassigned_joiners")).toBe(true);
+  });
+
+  it("a COMPLETED match: no notice", () => {
+    const state = { ...tonight(), matchCompleted: true };
+    const r = decide({ now: NOW, state, messages: [selfIn("zair")] });
+    expect(r.speech.some((s) => s.kind === "unassigned_joiners")).toBe(false);
   });
 
   it("before the teams exist an IN is the usual tick, nothing said", () => {

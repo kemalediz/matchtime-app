@@ -4164,6 +4164,9 @@ async function handleAnalyzeRequest(request: Request, atExit: AtExit = () => und
                     rows: confirmedAtt.map((a, i) => ({ userId: a.userId, status: "CONFIRMED" as const, position: i })),
                     teams: sheetRows.map((r) => ({ userId: r.userId, team: r.team as "RED" | "YELLOW" })),
                   }).map((id) => shownName(id, confirmedAtt.find((a) => a.userId === id)?.user.name ?? null)),
+                  // A late joiner in this batch (review of 8238395b): the
+                  // rebuilt post carries the organisers' instruction too.
+                  remakeHint: engineBatch?.remakeHint === true,
                 }
               : null,
         };

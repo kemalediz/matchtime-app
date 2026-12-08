@@ -45,7 +45,7 @@ import { OPEN_MATCH_STATUSES } from "./matching-rules";
 import { furtherLimitOf } from "./near-miss";
 import { loadMatchOfferFacts, type MatchOfferFacts } from "./offer-facts";
 import { poolGuestGroupNotice, poolOrganiserNotice, poolPlacedText, shortDisplayName } from "./offer-copy";
-import { confirmedOnNoTeam, withUnassignedLine } from "../unassigned-joiner";
+import { guestNoticeTexts, joinerVerdict, type JoinerVerdict } from "../unassigned-joiner";
 import { tellClubAboutPoolGuest } from "./guest-notice";
 import { normaliseBenchPickMode } from "../squad-capacity";
 import { poolOfferPath } from "./offer-token";
@@ -265,16 +265,21 @@ export async function acceptOffer(offerId: string, now: Date = new Date(), env?:
   const day = dayCommaTimeLabel(clubLang, o.ask.match.date);
   const brought = (text: string) => (broughtBy ? `${text} ${poolReferralCopy(clubLang).broughtBy(broughtBy)}` : text);
   // In after the teams were made, with no slot (Sutton FC, 8 Dec 2026): the
-  // join post says so, once, with how an organiser remakes the teams.
-  const noTeam = !bench && (await confirmedOnNoTeam(db, o.matchId, o.userId));
-  const told = (text: string) => withUnassignedLine(brought(text), clubLang, name, noTeam);
+  // join post says so, once, with how an organiser remakes the teams (in
+  // the players' group only when MatchTime announces the list there).
+  const verdict: JoinerVerdict = bench ? { onNoTeam: false, organisersAnnounce: false } : await joinerVerdict(db, o.matchId, o.userId, now);
   await tellClubOnce(
     o,
     `pool-offer:${o.id}:placed`,
-    {
-      hq: told(poolOrganiserNotice(normaliseLang(clubLang), { name, day, bench, record: await recordOf(o.userId) })),
-      group: told(poolGuestGroupNotice(normaliseLang(clubLang), { name, day, kind: bench ? "bench" : "in", organiserPicks: normaliseBenchPickMode(o.ask.org.benchPickMode) === "organiser" })),
-    },
+    guestNoticeTexts(
+      {
+        hq: brought(poolOrganiserNotice(normaliseLang(clubLang), { name, day, bench, record: await recordOf(o.userId) })),
+        group: brought(poolGuestGroupNotice(normaliseLang(clubLang), { name, day, kind: bench ? "bench" : "in", organiserPicks: normaliseBenchPickMode(o.ask.org.benchPickMode) === "organiser" })),
+      },
+      clubLang,
+      name,
+      verdict,
+    ),
     now,
   );
 

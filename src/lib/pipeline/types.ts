@@ -975,6 +975,11 @@ export interface SquadState {
    *  was read as that night's). Absent or null: no match, or an older
    *  fixture; the post then reads as it always has. */
   matchLabel?: string | null;
+  /** The active match's kick-off (ISO) and whether it is COMPLETED (review
+   *  of 8238395b): a late joiner is told he is on no team only before
+   *  kick-off and never on a completed match. Absent: no such limit. */
+  matchKickoffAt?: string | null;
+  matchCompleted?: boolean;
   /** The active match's weekday in full, "Tuesday" / "Salı"
    *  (`weekdayLabel`), for "-0.5 for Kemal in Tuesday's game" (form notes,
    *  2026-11-10). Absent or null: no match, or an older fixture. */

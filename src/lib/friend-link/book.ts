@@ -25,7 +25,7 @@ import { db } from "../db";
 import { normaliseLang } from "../i18n/lang";
 import { GUEST_DOOR_SELECT, guestDoorShut } from "../guest-door-rules";
 import { tellClubAboutGuest } from "../guest-notice";
-import { confirmedOnNoTeam, withUnassignedLine } from "../unassigned-joiner";
+import { guestNoticeTexts, joinerVerdict } from "../unassigned-joiner";
 import { placeFriendGuest } from "../partner-guest";
 import { buildPoolManageLink, buildSignedPoolLink } from "../pool/links";
 import { friendLinkPath } from "./token";
@@ -126,17 +126,18 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
   const organiserPicks = normaliseBenchPickMode(facts.benchPickMode) === "organiser";
   const clubLang = normaliseLang(facts.language);
   // In after the teams were made, with no slot (Sutton FC, 8 Dec 2026): the
-  // one notice says so, with how an organiser remakes the teams.
-  const noTeam = placed.kind === "in" && (await confirmedOnNoTeam(db, link.matchId, a.userId));
-  const line = withUnassignedLine(
-    friendGroupLine(clubLang, { displayName: profile.displayName ?? "", member, kickoff: facts.kickoff, status: placed.kind, organiserPicks }),
+  // notice says so, with how an organiser remakes the teams: the organisers'
+  // words always, the players' group only when MatchTime announces the list.
+  const line = friendGroupLine(clubLang, { displayName: profile.displayName ?? "", member, kickoff: facts.kickoff, status: placed.kind, organiserPicks });
+  const texts = guestNoticeTexts(
+    { hq: line, group: line },
     clubLang,
     profile.displayName ?? "",
-    noTeam,
+    placed.kind === "in" ? await joinerVerdict(db, link.matchId, a.userId, now) : { onNoTeam: false, organisersAnnounce: false },
   );
   // The group and he are told independently, each once (review of #488, 7).
   await safely(`group notice for link ${link.id}`, () =>
-    tellClubAboutGuest({ orgId: link.orgId, matchId: link.matchId, key: `friend-link:${link.id}:placed`, kind: FRIEND_GUEST_NOTICE_KIND, now, hqText: line, groupText: line, prefer: "players-group-first" }),
+    tellClubAboutGuest({ orgId: link.orgId, matchId: link.matchId, key: `friend-link:${link.id}:placed`, kind: FRIEND_GUEST_NOTICE_KIND, now, hqText: texts.hq, groupText: texts.group, prefer: "players-group-first" }),
   );
   await safely(`his DM for link ${link.id}`, async () =>
     queueOnce(

@@ -380,6 +380,8 @@ export async function loadSquadState(
     ...(openMinimum !== null ? { openSquadMinimum: openMinimum } : {}),
     kickoffLabel: match ? kickoffLabel(lang, match.date) : t(lang).no_match_label,
     matchLabel: match ? dayCommaTimeLabel(lang, match.date) : null,
+    matchKickoffAt: match ? match.date.toISOString() : null,
+    matchCompleted: match?.status === "COMPLETED",
     matchDayName: match ? weekdayLabel(lang, match.date) : null,
     cancelledMatch: cancelled ? { id: cancelled.id, dayLabel: dayLabel(lang, cancelled.date) } : null,
     venue: match?.activity.venue ?? "",

@@ -190,9 +190,15 @@ export function compose(result: EngineResult): ComposedOutput {
     playingIds.has(userId) ? name(rosterName.get(userId) ?? "") : s.team_sheet_open_slot;
   /** Confirmed, on neither side (8 Dec 2026): printed under every sheet. */
   const unassigned = unassignedConfirmedIds(state).map((id) => name(rosterName.get(id) ?? ""));
-  /** The utterance in this output that carries a team sheet, so a
-   *  "not on a team yet" notice rides it rather than a second post. */
+  /** A team sheet went out in this output, carrying the list line and the
+   *  remake instruction, so the joiner notice is not said again. */
   let sheetUtterance: Utterance | null = null;
+  /** Somebody joined after the teams in this batch with no slot (review of
+   *  8238395b): every sheet this batch posts carries the organisers'
+   *  instruction under its "Not on a team yet" line, and the names once.
+   *  The route rebuilds the batch squad post from the database and reads
+   *  the same fact (`EngineBatchResult.remakeHint`). */
+  const remakeHint = result.speech.some((sp) => sp.kind === "unassigned_joiners" && sp.names.length > 0);
 
   /** Names on each side of the sheet, in sheet order, or null when the
    *  teams have not been generated. */
@@ -249,6 +255,7 @@ export function compose(result: EngineResult): ComposedOutput {
         venue: state.venue,
         lang,
         unassigned,
+        remakeHint,
       }),
       cancelledDayLabel,
       lang,
@@ -380,6 +387,7 @@ export function compose(result: EngineResult): ComposedOutput {
               lang,
               footer: s.teams_post_footer_after_replacement,
               unassigned,
+              remakeHint,
             }),
         });
         sheetUtterance = utterances[utterances.length - 1];
@@ -439,6 +447,7 @@ export function compose(result: EngineResult): ComposedOutput {
             venue: state.venue,
             lang,
             unassigned,
+            remakeHint,
           }),
         });
         sheetUtterance = utterances[utterances.length - 1];
@@ -449,18 +458,16 @@ export function compose(result: EngineResult): ComposedOutput {
         // JOINED AFTER THE TEAMS, WITH NO SLOT (8 Dec 2026). Said once, on
         // the batch that confirmed them (`decide` emits it on the edge). It
         // never remakes the teams: that needs an organiser's tag (Kemal,
-        // 2026-10-30). Rides the batch's team sheet when there is one, so
-        // the group gets one post; otherwise its own line.
+        // 2026-10-30). When the batch posts a sheet, that sheet already
+        // names them on its list line with the instruction under it
+        // (`remakeHint`), so nothing more is said; otherwise its own line.
         if (sp.names.length === 0) break;
         const notice = s.teams_unassigned_notice({ names: sp.names.map(first) });
         if (organisersAnnounce) {
           adminNotices.push(notice);
           break;
         }
-        if (sheetUtterance) {
-          sheetUtterance.text = `${sheetUtterance.text}\n\n${notice}`;
-          break;
-        }
+        if (sheetUtterance) break;
         utterances.push({ messageId: sp.messageId, text: notice });
         break;
       }

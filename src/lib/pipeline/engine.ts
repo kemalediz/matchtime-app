@@ -3408,7 +3408,12 @@ export function decide(input: EngineInput): EngineResult {
   //
   // Not an arm of the chain above and does not return: it is a line that
   // rides the batch's team post in compose when there is one.
-  if (rideOn && w.teams.length > 0) {
+  // Only before kick-off and never on a COMPLETED match (review of
+  // 8238395b): after that nobody is going to remake the teams.
+  const beforeKickoff =
+    state.matchCompleted !== true &&
+    !(state.matchKickoffAt && Date.parse(state.matchKickoffAt) <= input.now.getTime());
+  if (rideOn && w.teams.length > 0 && beforeKickoff) {
     const wasConfirmed = new Set(state.rows.filter((r) => r.status === "CONFIRMED").map((r) => r.userId));
     const fresh = unassignedConfirmedIds({
       rows: [...w.rows.values()].map((r) => ({ userId: r.userId, status: r.status, position: r.position })),

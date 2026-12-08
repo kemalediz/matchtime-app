@@ -139,8 +139,18 @@ export function formatTeamsPost(args: {
    * absent: the post is byte for byte what it was.
    */
   unassigned?: string[];
+  /**
+   * Somebody in `unassigned` joined in this very batch (review of
+   * 8238395b): the organisers' instruction goes under the list line, once.
+   * The names are already on the line above, so they are not said again.
+   */
+  remakeHint?: boolean;
 }): string {
   const s = t(args.lang);
+  const unassignedBlock =
+    args.unassigned && args.unassigned.length > 0
+      ? `${s.teams_unassigned_line({ names: args.unassigned })}${args.remakeHint ? `\n${s.teams_unassigned_remake}` : ""}\n\n`
+      : "";
   // `note` renders as a trailing parenthetical on the player's own line
   // ("7. Shahrokh  (replacing Wasim)"), which is the owner's shape: "when
   // displaying those teams, it should indicate Wasim is replaced with
@@ -154,7 +164,7 @@ export function formatTeamsPost(args: {
     `${s.teams_post_header({ kickoff: args.kickoff, venue: args.venue })}\n\n` +
     `*${args.redLabel}*:\n${listFor(args.red)}\n\n` +
     `*${args.yellowLabel}*:\n${listFor(args.yellow)}\n\n` +
-    (args.unassigned && args.unassigned.length > 0 ? `${s.teams_unassigned_line({ names: args.unassigned })}\n\n` : "") +
+    unassignedBlock +
     (args.footer ?? s.teams_post_footer)
   );
 }
@@ -285,6 +295,9 @@ export interface SquadTruth {
     /** Confirmed players on neither side, printed names in squad order
      *  (8 Dec 2026). Absent or empty: the post reads as before. */
     unassigned?: string[];
+    /** A player on `unassigned` joined in this batch: the post carries the
+     *  organisers' remake instruction under the list line (review of 8238395b). */
+    remakeHint?: boolean;
   } | null;
   /** The match the squad is for, "Fri 30 Oct, 20:30" (2026-10-23, FNF).
    *  Absent: the post reads as it always has. */
@@ -584,6 +597,7 @@ function composeSquadTruthPost(truth: SquadTruth, lang?: Lang | string | null): 
         venue: sheet.venue,
         lang,
         unassigned: sheet.unassigned,
+        remakeHint: sheet.remakeHint,
       }),
       truth.cancelledDayLabel,
       lang,

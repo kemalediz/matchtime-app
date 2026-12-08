@@ -268,6 +268,9 @@ export const en = {
   teams_unassigned_line: (p: { names: string[] }): string => `Not on a team yet: ${p.names.join(", ")}`,
   teams_unassigned_notice: (p: { names: string[] }): string =>
     `${joinList("en", p.names)} ${p.names.length === 1 ? "isn't" : "aren't"} on a team yet. Organisers: tag me with 'remake the teams' to include them.`,
+  /** Under a post that already lists them ("Not on a team yet: ..."): only
+   *  the organisers' instruction, never the names a second time. */
+  teams_unassigned_remake: "Organisers: tag me with 'remake the teams' to include them.",
 
   // ── row 43: buildSquadCompletePost (group-copy.ts) ───────────────
 
@@ -1424,6 +1427,7 @@ export const en = {
         `Want two players kept apart, or together? Say so when you ask for the teams (e.g. _"@Match Time generate the teams, keep Sam and Alex apart"_), or once they're out (e.g. _"@Match Time keep Sam and Alex apart"_) and I'll make the fewest swaps. If I can't do it, I'll tell you why.\n` +
         `Tired, ill, injured or flying? Tag me and say so (e.g. _"@Match Time I'm tired, go easy on my rating for this match"_). I'll tell you the adjustment I'll make, for that match only, and you can change it (e.g. _"@Match Time make it -1"_).\n` +
         `One short of two full sides? If the club has set the fewest it plays with, I make the teams from that number up, for example 7 against 6, balanced so the side a player down gets the stronger players.\n` +
+        `Someone who joins after the teams are out takes the place of a player who dropped, on the same team; with no place to take, I list them as not on a team yet, and an organiser can tag me to remake the teams.\n` +
         `After the game, tag me with the score in your own words, whatever you call the teams (e.g. _"@Match Time bibs 9, no bibs 4"_ or _"@Match Time Dan's team won 5-3"_). If I can't tell which team you mean, I ask once for that game and say what it was last time. To skip the question, an admin can name the teams in the settings (for example Bibs and No bibs).\n` +
         `Want a bit of fun? Ask me to give the teams names and I'll sort it. Just tag me and ask when you're ready.`,
       mom:

@@ -15,7 +15,7 @@ import { positionLabel } from "@/lib/organiser-pick-rules";
 import { findCarryOverSource } from "@/lib/rolling-squad";
 import { dayLabel } from "@/lib/i18n/dates";
 import { TeamDisplay } from "@/components/match/team-display";
-import { unassignedConfirmedIds } from "@/lib/pipeline/compose";
+import { matchPageUnassignedIds } from "@/lib/unassigned-joiner";
 import { isOrgAdmin } from "@/lib/org";
 import { resolveTeamLabels } from "@/lib/team-labels";
 import { format } from "date-fns";
@@ -276,12 +276,9 @@ export default async function MatchDetailPage({
     .filter((a) => a.team === "YELLOW")
     .map((a) => ({ ...a.user, positions: positionsFor(a.user) }));
 
-  // Confirmed, on neither side (Sutton FC, 8 Dec 2026): the same rule as
-  // every team post (`unassignedConfirmedIds`).
-  const unassignedIds = unassignedConfirmedIds({
-    rows: match.attendances.map((a) => ({ userId: a.userId, status: a.status, position: a.position })),
-    teams: match.teamAssignments.map((a) => ({ userId: a.userId, team: a.team as "RED" | "YELLOW" })),
-  });
+  // Confirmed, on neither side (Sutton FC, 8 Dec 2026), and not on a played
+  // game (review of 8238395b): the shared rule.
+  const unassignedIds = matchPageUnassignedIds(match);
   const unassignedNames = unassignedIds.map((id) => match.attendances.find((a) => a.userId === id)?.user.name ?? t(match.activity.org.language).unnamed);
 
   const ratingWindowEnd = new Date(
