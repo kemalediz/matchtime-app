@@ -267,6 +267,8 @@ import { shadowMode } from "../shadow.js";
 import { warningFromSendError, type AccountWarning } from "../dm-pacing.js";
 import type { PictureReader } from "../picture-reader.js";
 import { createLivePictureReader } from "../picture-live.js";
+import { withTimeout } from "../with-timeout.js";
+import { createInboundWatchdog } from "../baileys/watchdog.js";
 
 /** The part of Baileys' `WASocket` this driver touches. */
 export interface BaileysSocketLike extends LifecycleSocket {
@@ -303,6 +305,14 @@ export interface BaileysSocketLike extends LifecycleSocket {
   /** The server's privacy values, `{ groupadd: "all", ... }`. */
   fetchPrivacySettings?(force?: boolean): Promise<Record<string, string>>;
   updateGroupsAddPrivacy?(value: "all"): Promise<void>;
+  /**
+   * Baileys' lock every inbound message is decrypted under
+   * (messages-recv.js). The watchdog's probe passes through it: a decrypt
+   * that has wedged holds it, and the probe then times out.
+   */
+  messageMutex?: { mutex<T>(code: () => Promise<T>): Promise<T> };
+  /** A raw IQ, answered by the server. The probe's fallback (a ping). */
+  query?(node: { tag: string; attrs: Record<string, string>; content?: unknown }, timeoutMs?: number): Promise<unknown>;
 }
 
 export interface BaileysDriverDeps {
@@ -380,6 +390,13 @@ export interface BaileysDriverDeps {
   groupInviteCheck?: GroupInviteDeps["check"];
   /** Checks, once per process, who may add MatchTime to groups (`baileys/group-add-privacy.ts`). */
   privacyCheck?: { onOpen(sock: PrivacySocketLike | null | undefined): Promise<void> };
+  /**
+   * The inbound watchdog (`baileys/watchdog.ts`), told about every open,
+   * close and inbound batch. Absent (most tests): nothing is watched.
+   */
+  watchdog?: { opened(): void; closed(): void; noteInbound(): void; summary(): string } | null;
+  /** Bounds on the serial inbound chain's awaits. Injected for tests. */
+  inboundTimeouts?: Partial<InboundTimeouts>;
   log?(line: string): void;
   error?(line: string): void;
 }
@@ -467,6 +484,15 @@ export interface BaileysDriver extends WaDriver {
   cachedGroupMetadata(jid: string): Promise<GroupMetadata | undefined>;
   stats(): BaileysInboundStats;
   /**
+   * The inbound watchdog's probe (`baileys/watchdog.ts`): a roster read for
+   * the group the last message came from (or a server ping when no group
+   * is known), alongside a pass through Baileys' inbound message lock.
+   * Resolves with a short label; throws or never settles when unhealthy.
+   */
+  healthProbe(): Promise<string>;
+  /** Start times of sends still in flight. The watchdog never exits mid-send. */
+  pendingSendStarts(): number[];
+  /**
    * A message stayed undecryptable past the grace period: its content is
    * lost unless the sender posts it again. Fired once per message.
    */
@@ -495,6 +521,30 @@ export class BaileysDriverUnsupportedError extends Error {
     );
   }
 }
+
+/**
+ * Bounds on the awaits of the serial inbound chain (8 Dec 2026): every
+ * message waits for the one before it, so one await that never settles
+ * would leave every later message, in every group, unread. On a timeout the
+ * message is logged and the chain moves on. Nothing can be cancelled: a
+ * stuck message may still finish later, out of order.
+ */
+export interface InboundTimeouts {
+  /** Baileys' local LID-to-phone store (`getPNForLID`). */
+  lidLookupMs: number;
+  /** Decrypting and mapping one poll vote. */
+  pollVoteMs: number;
+  /** Everything one message goes through on the chain. */
+  perMessageMs: number;
+}
+export const DEFAULT_INBOUND_TIMEOUTS: InboundTimeouts = {
+  lidLookupMs: 10_000,
+  pollVoteMs: 20_000,
+  perMessageMs: 45_000,
+};
+
+/** A roster read the server refused still proves the server answered. Not 408 (timed out) or 428 (closed). */
+const PROBE_ANSWERED_STATUSES = new Set([401, 403, 404]);
 
 /** The socket is down: nothing was sent, or read. */
 class NotConnectedError extends Error {
@@ -649,6 +699,13 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     }
   };
   const now = deps.now ?? Date.now;
+  const timeouts: InboundTimeouts = { ...DEFAULT_INBOUND_TIMEOUTS, ...deps.inboundTimeouts };
+  const watchdog = deps.watchdog ?? null;
+  /** The group the last inbound message came from: what the health probe reads. */
+  let lastInboundGroup: string | null = null;
+  /** Sends in flight, by a running number, with their start time. */
+  const sendsInFlight = new Map<number, number>();
+  let sendSeq = 0;
   const schedule =
     deps.schedule ??
     ((fn: () => void, ms: number) => {
@@ -809,7 +866,7 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     const lookup = lidLookupJid(lidJid);
     const repo = anySocket()?.signalRepository?.lidMapping;
     if (!lookup || !repo) return null;
-    const pn = await repo.getPNForLID(lookup);
+    const pn = await withTimeout(repo.getPNForLID(lookup), timeouts.lidLookupMs, `[baileys] LID lookup for ${lookup}`);
     const phone = phoneFromJid(pn);
     if (phone) contacts.learnPair(lookup, toUserJid(phone));
     return phone;
@@ -1008,15 +1065,19 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       stats.duplicates++;
       return;
     }
-    const mapped = await mapPollVote(m, {
-      pollMessage,
-      self: () => {
-        const u = currentUser();
-        return { pn: u?.id ?? null, lid: u?.lid ?? null };
-      },
-      ownJidFor: (chat) => ownJidFor(currentUser(), chat),
-      phoneForLid,
-    });
+    const mapped = await withTimeout(
+      mapPollVote(m, {
+        pollMessage,
+        self: () => {
+          const u = currentUser();
+          return { pn: u?.id ?? null, lid: u?.lid ?? null };
+        },
+        ownJidFor: (chat) => ownJidFor(currentUser(), chat),
+        phoneForLid,
+      }),
+      timeouts.pollVoteMs,
+      `[baileys][poll] reading the vote ${key.id ?? "?"}`,
+    );
     if (mapped.kind === "forward") {
       stats.pollVotesForwarded++;
       log(
@@ -1714,14 +1775,33 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     conn.onAccountWarning?.((w) => fireWarning(w));
     conn.on("messages.upsert", ({ messages, type, requestId }) => {
       const batch = Array.isArray(messages) ? [...messages] : [];
+      // The earliest point an inbound message is visible to us: the watchdog
+      // counts silence from here, before anything on the chain can stall.
+      if (batch.length > 0) {
+        try {
+          watchdog?.noteInbound();
+        } catch {
+          /* never the reason a message is lost */
+        }
+        for (const m of batch) {
+          const chat = m?.key?.remoteJid;
+          if (chat && isGroupJid(chat)) lastInboundGroup = chat;
+        }
+      }
       const upsertType = String(type ?? "?");
       inboundChain = inboundChain
         .then(async () => {
           for (const m of batch) {
+            const id = m?.key?.id ?? "?";
             try {
-              await receive(m, upsertType, requestId);
+              await withTimeout(receive(m, upsertType, requestId), timeouts.perMessageMs, `[baileys][msg] ${id} processing`);
             } catch (err) {
-              error(`[baileys][msg] could not process ${m?.key?.id ?? "?"}: ${errorText(err)}`);
+              const why = errorText(err);
+              if (why.startsWith(`[baileys][msg] ${id} processing timed out`)) {
+                error(`${why}; moving on to the next message (this one may still finish later)`);
+              } else {
+                error(`[baileys][msg] could not process ${id}: ${why}`);
+              }
             }
           }
         })
@@ -1793,11 +1873,23 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       }
       epoch++;
       lastOpenAt = now();
+      try {
+        watchdog?.opened();
+      } catch (err) {
+        error(`[baileys][watchdog] opened failed: ${errorText(err)}`);
+      }
       // The §2.15 measurement is "what arrived after THIS open", so the
       // tally starts again here. The process total in `upserts` does not.
       for (const k of Object.keys(stats.sinceOpen)) delete stats.sinceOpen[k];
     });
-    conn.onClose(() => deps.flushState?.());
+    conn.onClose(() => {
+      try {
+        watchdog?.closed();
+      } catch (err) {
+        error(`[baileys][watchdog] closed failed: ${errorText(err)}`);
+      }
+      deps.flushState?.();
+    });
   }
 
   /**
@@ -1813,6 +1905,8 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     const sock = getSocket();
     if (!sock) throw new NotConnectedError();
     let sent: Awaited<ReturnType<typeof sock.sendMessage>>;
+    const seq = ++sendSeq;
+    sendsInFlight.set(seq, now());
     try {
       sent = await sock.sendMessage(chatJid, content, options);
     } catch (err) {
@@ -1820,6 +1914,8 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       // warning (slice L5a). The error still goes to the caller unchanged.
       fireWarning(warningFromSendError(err));
       throw err;
+    } finally {
+      sendsInFlight.delete(seq);
     }
     // Undefined stays undefined, so the scheduler's CRITICAL
     // missing-result line still fires exactly as it did.
@@ -1830,8 +1926,48 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     return id ? { id: { _serialized: id }, key, message: sent } : { key, message: sent };
   }
 
+  async function healthProbe(): Promise<string> {
+    const sock = getSocket();
+    if (!sock) throw new NotConnectedError("no open socket to probe");
+    const group = lastInboundGroup ?? groupCache.listing()?.[0]?.id ?? null;
+    let server: Promise<string>;
+    if (group && sock.groupMetadata) {
+      server = sock.groupMetadata(group).then(
+        () => `groupMetadata ${group}`,
+        (err) => {
+          const status = (err as { output?: { statusCode?: unknown } })?.output?.statusCode;
+          if (typeof status === "number" && PROBE_ANSWERED_STATUSES.has(status)) {
+            return `groupMetadata ${group} answered ${status}`;
+          }
+          throw err;
+        },
+      );
+    } else if (sock.query) {
+      server = sock
+        .query({ tag: "iq", attrs: { to: "s.whatsapp.net", type: "get", xmlns: "w:p" }, content: [{ tag: "ping", attrs: {} }] })
+        .then(() => "ping");
+    } else {
+      server = Promise.reject(new Error("the socket offers no probe"));
+    }
+    const lock = sock.messageMutex
+      ? sock.messageMutex.mutex(async () => undefined).then(() => ", message lock free")
+      : Promise.resolve("");
+    const [a, b] = await Promise.all([server, lock]);
+    return a + b;
+  }
+
   return {
     name: "baileys",
+
+    healthProbe,
+
+    pendingSendStarts() {
+      return [...sendsInFlight.values()];
+    },
+
+    healthLine() {
+      return watchdog ? watchdog.summary() : null;
+    },
 
     // ── Lifecycle ────────────────────────────────────────────────────
     async start() {
@@ -2324,6 +2460,28 @@ const CONTACTS_SAVE_DELAY_MS = 60_000;
 const POLLS_FILE = "matchtime-polls.json";
 
 /**
+ * When the inbound watchdog last exited the process (`baileys/watchdog.ts`),
+ * so a bot that restarts still sick only logs for 10 minutes instead of
+ * looping. In the checkout root, beside `bot.log`; untracked, never deleted.
+ * `MT_WATCHDOG_STATE_PATH` overrides it, `MT_WATCHDOG=0` turns the watchdog off.
+ */
+const WATCHDOG_STATE_FILE = ".watchdog-last-exit.json";
+
+/** The watchdog's exit store: `{ "atMs": <epoch ms> }`, or null. */
+export function watchdogExitStore(path: string): { load(): number | null; save(at: number): void } {
+  const io = jsonFileIO(path);
+  return {
+    load() {
+      const v = io.load() as { atMs?: unknown } | null;
+      return v && typeof v.atMs === "number" && Number.isFinite(v.atMs) ? v.atMs : null;
+    },
+    save(at) {
+      io.save({ atMs: at, atIso: new Date(at).toISOString() });
+    },
+  };
+}
+
+/**
  * Build the real Baileys driver. Reachable only through `driver-select.ts`
  * with `WA_SHADOW=1` or `WA_BAILEYS_LIVE=1`. Building it opens nothing;
  * the first socket is built, and connects, only in `start()`.
@@ -2430,8 +2588,21 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
     if (shouldReresolveOnClose(status)) waVersion = null;
   });
 
+  // The inbound watchdog (incident 8 Dec 2026): reaches the driver lazily,
+  // because the driver is built with it.
+  const watchdog =
+    env.MT_WATCHDOG === "0"
+      ? null
+      : createInboundWatchdog({
+          probe: () => (driver ? driver.healthProbe() : Promise.reject(new Error("no driver yet"))),
+          pendingSendStarts: () => driver?.pendingSendStarts() ?? [],
+          exitStore: watchdogExitStore(env.MT_WATCHDOG_STATE_PATH ?? join(BOT_DIR, "..", WATCHDOG_STATE_FILE)),
+        });
+  if (!watchdog) console.warn("[watchdog] MT_WATCHDOG=0: the inbound watchdog is OFF");
+
   driver = makeBaileysDriver({
     connection,
+    watchdog,
     contacts,
     pollArchive,
     flushState: () => contactsWriter?.flush(),

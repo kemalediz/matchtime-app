@@ -1568,6 +1568,15 @@ export function startBatchFlushTimer(driver: WaDriver, groupIds: string[] | (() 
     // the flushes above are already in flight, so a slow or failing report
     // cannot delay or break a single customer message.
     void reportHealth(current());
+    // One line on the connection's health (the Baileys inbound watchdog:
+    // state, seconds since the last inbound message, the last probe), so
+    // a deaf-but-connected socket shows in the log at every tick.
+    try {
+      const line = driver.healthLine?.();
+      if (line) console.log(line);
+    } catch {
+      /* a log line is never the reason a flush breaks */
+    }
   }, FLUSH_INTERVAL_MS);
 
   // Also do one flush a few seconds after startup so any messages that

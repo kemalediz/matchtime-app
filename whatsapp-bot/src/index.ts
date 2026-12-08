@@ -44,6 +44,7 @@ import {
   type OrgSnapshot,
 } from "./org-refresh.js";
 import { initScheduler, stopScheduler } from "./scheduler.js";
+import { installLogTimestamps } from "./log-timestamps.js";
 import { getDmPacer, noteDmAccountWarning } from "./dm-pacer.js";
 import { setActiveClubCatchUp, wireClubCatchUp } from "./club-catch-up.js";
 import {
@@ -116,6 +117,10 @@ async function withRetry<T>(
 }
 
 async function main() {
+  // First: every stdout/stderr line from here on carries an ISO timestamp
+  // (bot.log had none; 8 Dec 2026). Before the driver, so the libsignal
+  // filter wraps this rather than the other way round.
+  installLogTimestamps();
   console.log("MatchTime WhatsApp Bot starting...");
 
   // ── Single-instance guard (2026-07-19 duplicate-send incident) ──────

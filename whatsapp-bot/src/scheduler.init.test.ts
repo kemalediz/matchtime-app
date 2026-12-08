@@ -43,12 +43,12 @@ describe("initScheduler is idempotent across repeat `ready` events", () => {
     const afterFirst = getDuePosts.mock.calls.length;
     expect(afterFirst).toBe(1);
 
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       initScheduler(fakeClient, orgs);
       initScheduler(fakeClient, orgs);
     } finally {
-      warn.mockRestore();
+      quiet.mockRestore();
     }
     await vi.advanceTimersByTimeAsync(0);
     // No extra kick-off ticks from the repeats.
@@ -59,18 +59,24 @@ describe("initScheduler is idempotent across repeat `ready` events", () => {
     expect(getDuePosts.mock.calls.length).toBe(afterFirst + 2);
   });
 
-  it("says so when a repeat is ignored", () => {
+  it("a repeat call is a refresh of the org list, logged as one and never as a warning", () => {
+    // index.ts calls initScheduler on every 5-minute org refresh, so the
+    // old "already started; ignoring a repeat (repeat `ready`)" warning
+    // fired all day and read like a fault (8 Dec 2026).
+    const logs: string[] = [];
     const warns: string[] = [];
-    const warn = vi
-      .spyOn(console, "warn")
-      .mockImplementation((...a: unknown[]) => void warns.push(a.map(String).join(" ")));
+    const log = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.map(String).join(" ")));
+    const warn = vi.spyOn(console, "warn").mockImplementation((...a: unknown[]) => void warns.push(a.map(String).join(" ")));
     try {
       initScheduler(fakeClient, orgs);
       initScheduler(fakeClient, orgs);
     } finally {
+      log.mockRestore();
       warn.mockRestore();
     }
-    expect(warns.join("\n")).toMatch(/already/i);
+    expect(warns.join("\n")).not.toMatch(/scheduler/i);
+    expect(logs.join("\n")).toMatch(/\[scheduler\] .*refresh/i);
+    expect(logs.join("\n")).not.toMatch(/ignoring a repeat/);
   });
 
   it("can be started again after stopScheduler", async () => {

@@ -155,8 +155,10 @@ export function initScheduler(waDriver: WaDriver, orgConfigs: Org[]) {
   // (scripts/deploy-pi.sh). The server's atomic claim keeps one key from
   // going out twice, but a doubled poll rate against a 1 DM/min gate is
   // still wrong. One interval, ever; stopScheduler() is the only reset.
+  // A repeat call is routine, not a fault: index.ts calls this on every
+  // 5-minute org refresh to hand over the current org list (8 Dec 2026).
   if (intervalId) {
-    console.warn("[scheduler] already started; ignoring a repeat initScheduler (repeat `ready`)");
+    console.log(`[scheduler] org list refreshed (${orgConfigs.length} org(s)); the poll keeps running`);
     driver = waDriver;
     orgs = orgConfigs;
     return;

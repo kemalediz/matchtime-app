@@ -211,6 +211,13 @@ export interface WaDriver {
   // ── Lifecycle ──────────────────────────────────────────────────────
 
   /**
+   * One line about the connection's health (Baileys: the inbound watchdog's
+   * state), logged at every 10-minute flush. Optional; null when nothing
+   * is watched.
+   */
+  healthLine?(): string | null;
+
+  /**
    * Open the line. Resolves once the library has been told to connect,
    * NOT once it is connected: `onOpen` is how you learn that.
    */
