@@ -56,6 +56,14 @@ const features: Record<string, unknown> = {
   badgeAnnouncements: false,
 };
 vi.mock("@/lib/org-features", () => ({ getOrgFeatures: async () => ({ ...features }) }));
+// First game free (8 Dec 2026): the rule's reads are pinned in
+// first-game-free*.test.ts; here only that the fee question uses the set.
+const firstGames = vi.hoisted(() => ({ ids: new Set<string>() }));
+vi.mock("@/lib/first-game-free", () => ({
+  firstGameFreeAmong: async () => firstGames.ids,
+  firstGameFreeUserIds: async () => new Set<string>(),
+  firstGameFreeOnMatch: async () => new Set<string>(),
+}));
 
 const composeChaseText = vi.fn(async () => "MODEL TEXT");
 vi.mock("@/lib/message-analyzer", () => ({
@@ -359,6 +367,20 @@ describe("WEEKLY: a club on weekly mode is untouched on every branch slice 5 cha
     expect(ask.text).toContain("(1 player is on a free place and not counted.)");
   });
 
+  it("a newcomer's first game made free (8 Dec 2026): out of the fee question's count, and counted as free", async () => {
+    const m = weekly();
+    firstGames.ids = new Set(["u-bilal"]);
+    try {
+      setWorld(m, { monthly: false });
+      const ask = (await instructions(AFTER_MATCH)).find((i) => i.key === `${m.id}:fee-ask`) as { text: string };
+      expect(ask.text).toBe(
+        buildFeeAskDm({ collectorName: "Sam Collector", activityName: "Monday 3-a-side", headcount: 3, freeCount: 1, lang: "en" }),
+      );
+    } finally {
+      firstGames.ids = new Set();
+    }
+  });
+
   it("a free place is never chased; everyone else unpaid still is", async () => {
     const m = weekly({
       status: "COMPLETED",
@@ -391,6 +413,26 @@ describe("WEEKLY: a club on weekly mode is untouched on every branch slice 5 cha
       "u-chris",
       "u-dave",
     ]);
+  });
+
+  it("the daily pay chase skips a newcomer on his first game, even if his free place was never stamped (8 Dec 2026)", async () => {
+    const m = weekly({
+      status: "COMPLETED",
+      feePerPlayer: 8,
+      paymentLinksReleasedAt: new Date("2026-10-12T21:00:00.000Z"),
+    });
+    firstGames.ids = new Set(["u-bilal"]);
+    try {
+      setWorld(m, { monthly: false });
+      const out = await instructions(new Date("2026-10-13T17:05:00.000Z"));
+      expect(out.filter((i) => i.key.includes(":pay-chase:")).map((i) => (i as { targetUser: string }).targetUser)).toEqual([
+        "u-alex",
+        "u-chris",
+        "u-dave",
+      ]);
+    } finally {
+      firstGames.ids = new Set();
+    }
   });
 
   it("an open offer with nobody on the bench posts nothing, as before (the chase covers it)", async () => {

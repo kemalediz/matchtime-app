@@ -1758,7 +1758,7 @@ export const tr: Strings = {
             ? `Oyuncular doğrudan sana ödeyecek, ödediğini söyleyen olursa sana haber veririm. `
             : "";
     const links = `*${p.matchName}*${p.matchWhen ? ` (${p.matchWhen})` : ""} için kişi başı *${p.fee}* üzerinden ${p.released} ödeme linki`;
-    return `✅ Tamam, ${links} gönderdim. ${how}Ödemeyenlere ben hatırlatırım.`;
+    return `✅ Tamam, ${links} gönderdim. ${how}Ödemeyenlere ben hatırlatırım.${p.firstGame ? `\nİlk maçı ücretsiz: ${p.firstGame}` : ""}`;
   },
 
   dm_fee_cancelled: "Sorun değil, iptal ettim. Hazır olunca kişi başı tutarı yazman yeterli.",

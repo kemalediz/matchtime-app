@@ -1661,6 +1661,7 @@ function cases(lang: Lang): Case[] {
   add("R96 buildFeeReleasedAck / one", buildFeeReleasedAck({ released: 1, fee: 8, matchName: "Tuesday 7-a-side", methods: ALL_WAYS, lang }));
   add("R96 buildFeeReleasedAck / thirteen", buildFeeReleasedAck({ released: 13, fee: 8.5, matchName: "Tuesday 7-a-side", methods: ALL_WAYS, lang }));
   add("R96 buildFeeReleasedAck / direct only", buildFeeReleasedAck({ released: 12, fee: 8, matchName: "Tuesday 7-a-side", methods: ["direct"], lang }));
+  add("R96 buildFeeReleasedAck / free first games", buildFeeReleasedAck({ released: 10, fee: 10, matchName: "Tuesday 7-a-side", methods: ["direct"], firstGameNames: ["Liam", "Sam"], lang }));
   add("R96 buildFeeReleasedAck / card only", buildFeeReleasedAck({ released: 12, fee: 8, matchName: "Tuesday 7-a-side", methods: ["card"], lang }));
   add("R97 buildFeeCancelledAck", buildFeeCancelledAck(lang));
   add("R98 buildFeeConfirmPrompt / per player", buildFeeConfirmPrompt({ perPlayer: 8, headcount: 13, matchName: "Tuesday 7-a-side", wasTotal: false, lang }));

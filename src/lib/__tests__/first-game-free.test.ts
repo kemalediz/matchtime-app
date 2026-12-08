@@ -24,8 +24,10 @@ const h = vi.hoisted(() => ({
   matchRow: null as Record<string, unknown> | null,
   botJobs: [] as Array<{ phone: string; text: string; aboutKey?: string }>,
   waivers: [] as Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>,
-  priorPlayed: [] as Array<{ userId: string }>,
+  priorPlayed: [] as Array<{ userId: string; matchId?: string }>,
   partnerPlaces: [] as Array<{ userId: string }>,
+  unplayed: [] as Array<{ userId: string; matchId: string }>,
+  unplayedQuery: null as unknown,
   priorQuery: null as unknown,
 }));
 
@@ -44,7 +46,14 @@ vi.mock("../db", () => ({
       },
       findUnique: async () => null,
     },
-    guestPlace: { findMany: async () => h.partnerPlaces },
+    guestPlace: {
+      // The partner guests on this match name `source`; the unplayed guest games `result`.
+      findMany: async (q: { where: Record<string, unknown> }) => {
+        if (!("result" in q.where)) return h.partnerPlaces;
+        h.unplayedQuery = q;
+        return h.unplayed;
+      },
+    },
     botJob: {
       create: async ({ data }: { data: { phone: string; text: string; aboutKey?: string } }) => {
         h.botJobs.push(data);
@@ -100,8 +109,9 @@ beforeEach(() => {
   h.waivers.length = 0;
   h.priorQuery = null;
   // The regular has played here before; the newcomer and the guest have not.
-  h.priorPlayed = [{ userId: "reg" }];
+  h.priorPlayed = [{ userId: "reg", matchId: "m0" }];
   h.partnerPlaces = [{ userId: "vet" }];
+  h.unplayed = [];
 });
 
 describe("which clubs give a newcomer's first game free", () => {
@@ -157,6 +167,27 @@ describe("releaseMatchPayments at a club that gives the first game free", () => 
   });
 });
 
+describe("an earlier game he never played does not count as played", () => {
+  it("his guest record at the earlier match says no-show, late-cancel or withdrawn: this is still his first game", async () => {
+    h.matchRow = squad(SUTTON);
+    h.priorPlayed = [{ userId: "reg", matchId: "m0" }, { userId: "new", matchId: "m-1" }];
+    h.unplayed = [{ userId: "new", matchId: "m-1" }];
+    expect(await releaseMatchPayments("m1", { now: DATE })).toBe(2);
+    expect(h.waivers.map((w) => w.where.userId)).toEqual(["new"]);
+    expect(h.unplayedQuery).toMatchObject({
+      where: { orgId: SUTTON, result: { in: ["no-show", "late-cancel", "withdrawn"] } },
+    });
+  });
+
+  it("a played guest game (or one at a different match) still counts", async () => {
+    h.matchRow = squad(SUTTON);
+    h.priorPlayed = [{ userId: "reg", matchId: "m0" }, { userId: "new", matchId: "m-1" }];
+    h.unplayed = [{ userId: "new", matchId: "m-2" }];
+    expect(await releaseMatchPayments("m1", { now: DATE })).toBe(3);
+    expect(h.waivers).toHaveLength(0);
+  });
+});
+
 describe("releaseMatchPayments at any other club", () => {
   it("a newcomer pays as everyone does, and nothing extra is read", async () => {
     h.matchRow = squad("fnf");
@@ -188,5 +219,39 @@ describe("/collect names the reason", () => {
     expect(isFirstGameFreePlace({ feeWaivedAt: null, feeWaivedReason: "first-game-free" })).toBe(false);
     expect(t("en").collect_free_first_game).toBe("Free place, first game");
     expect(t("tr").collect_free_first_game).toBe("Ücretsiz yer, ilk maç");
+  });
+});
+
+describe("the collector's ack names the free first games", () => {
+  const deps = (lang: "en" | "tr", release: () => Promise<unknown>) => ({
+    now: () => DATE,
+    pendingMatch: async () => ({ id: "m1", name: "Tuesday 7-a-side", feePendingConfirm: 10, lang, payMethods: ["direct" as const] }),
+    headcount: async () => 2,
+    judge: async () => ({ intent: "yes" as const, amount: null, amountIs: null, confidence: 0.95, reasoning: "stub" }),
+    release: release as never,
+    cancel: async () => {},
+    stage: async () => {},
+  });
+
+  it("one line after the ack: 'Free first game: Liam' (EN) and 'İlk maçı ücretsiz: Liam' (TR)", async () => {
+    const { runCollectorFeeReply } = await import("../payment-flow");
+    const en = await runCollectorFeeReply("✅", deps("en", async () => ({ queued: 2, firstGameNames: ["Liam"] })));
+    expect(en?.released).toBe(2);
+    expect(en?.reply).toMatch(/^✅ Done, sent 2 pay links [\s\S]*\nFree first game: Liam$/);
+    const tr = await runCollectorFeeReply("✅", deps("tr", async () => ({ queued: 2, firstGameNames: ["Liam", "Sam"] })));
+    expect(tr?.reply).toMatch(/gönderdim\. [\s\S]*\nİlk maçı ücretsiz: Liam ve Sam$/);
+  });
+
+  it("no first game: the ack as before, no extra line (and a plain number from release still works)", async () => {
+    const { runCollectorFeeReply } = await import("../payment-flow");
+    const r = await runCollectorFeeReply("✅", deps("en", async () => 2));
+    expect(r?.reply).not.toContain("first game");
+    expect(r?.reply).not.toContain("\n");
+  });
+
+  it("the release reports the names it made free", async () => {
+    const { releaseMatchPaymentsDetailed } = await import("../payment-flow");
+    h.matchRow = squad(SUTTON);
+    expect(await releaseMatchPaymentsDetailed("m1", { now: DATE })).toEqual({ queued: 2, firstGameNames: ["Newcomer"] });
   });
 });

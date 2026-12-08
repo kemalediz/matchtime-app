@@ -40,6 +40,7 @@ import {
   ratingReminderKey,
   sentRatingReminderDays,
 } from "./rating-reminder-schedule";
+import { firstGameFreeAmong } from "./first-game-free";
 import { inMessageHours } from "./message-hours";
 import { evaluateFollowupGuard } from "./tentative-followup";
 import {
@@ -3550,6 +3551,13 @@ async function computeForMatch(
         collectorName = c?.name ?? collectorName;
       }
       if (collectorPhone) {
+        // A newcomer's first game at a club that gives it free (Kemal,
+        // 8 Dec 2026) owes nothing: out of the count, into the free ones,
+        // as the split reads it (`collectorFeeCounts`). A failed read asks
+        // with the counts as they were.
+        const firstGames = (
+          await firstGameFreeAmong({ orgId: activity.orgId, matchId, matchDate: m.date, collectorId, rows: confirmed }).catch(() => new Set<string>())
+        ).size;
         out.push({
           kind: "dm",
           key,
@@ -3560,17 +3568,17 @@ async function computeForMatch(
             paygFeeToConfirm !== null
               ? buildFeeConfirmPrompt({
                   perPlayer: paygFeeToConfirm,
-                  headcount: monthlyPayers ?? 0,
+                  headcount: Math.max(0, (monthlyPayers ?? 0) - firstGames),
                   matchName: activity.name,
                   wasTotal: false,
-                  freeCount: freePlaces,
+                  freeCount: freePlaces + firstGames,
                   lang,
                 })
               : buildFeeAskDm({
                   collectorName,
                   activityName: activity.name,
-                  headcount: monthlyPayers ?? confirmed.length - freePlaces,
-                  freeCount: freePlaces,
+                  headcount: Math.max(0, (monthlyPayers ?? confirmed.length - freePlaces) - firstGames),
+                  freeCount: freePlaces + firstGames,
                   lang,
                 }),
         });
@@ -3619,13 +3627,24 @@ async function computeForMatch(
       const payMethods = availablePayMethods(activity.org);
       const payInstructions = directPayInstructions(activity.org);
       let chaseCollectorName: string | null | undefined;
+      // A newcomer's first game at a club that gives it free (Kemal, 8 Dec
+      // 2026) is never chased, even if its free place was never stamped.
+      // A failed read chases nobody today rather than risk charging him.
+      const chaseFirstGames = await firstGameFreeAmong({
+        orgId: activity.orgId,
+        matchId,
+        matchDate: m.date,
+        collectorId: activity.org.paymentHolderId,
+        rows: confirmed,
+      }).catch(() => null);
 
       // Players paying electronically (or undecided) — re-send the link.
-      for (const a of confirmed) {
+      for (const a of chaseFirstGames ? confirmed : []) {
         if (a.userId === activity.org.paymentHolderId) continue; // collector doesn't pay
         if (isMonthlyRow(a)) continue; // a regular: the month paid for it (slice 5)
         if (a.paidAt) continue;
         if (isFeeWaived(a)) continue; // a free place owes nothing (fee-waiver.ts)
+        if (chaseFirstGames!.has(a.userId)) continue; // first game free: owes nothing
         if (a.directPendingAt) continue; // handled via collector nudge below
         if (!a.user.phoneNumber) continue;
         const key = `${matchId}:pay-chase:${a.userId}:${dayKey}`;
@@ -3665,7 +3684,9 @@ async function computeForMatch(
       // Direct-pending → one daily nudge to the collector to confirm.
       // A free place is not waiting on the collector, even if the player
       // had said they would pay directly before it was given.
-      const pendingDirect = confirmed.filter((a) => !a.paidAt && a.directPendingAt && !isMonthlyRow(a) && !isFeeWaived(a));
+      const pendingDirect = (chaseFirstGames ? confirmed : []).filter(
+        (a) => !a.paidAt && a.directPendingAt && !isMonthlyRow(a) && !isFeeWaived(a) && !chaseFirstGames!.has(a.userId),
+      );
       if (pendingDirect.length > 0 && activity.org.paymentHolderId) {
         const ckey = `${matchId}:pay-chase-collector:${dayKey}`;
         if (!sentKeys.has(ckey)) {

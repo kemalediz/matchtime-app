@@ -12,8 +12,9 @@
  *
  * WHO: a player whose place on this match is his first CONFIRMED place at
  * the club, i.e. he has no CONFIRMED attendance at an earlier, non-cancelled
- * match of the same club (a regular, a pool player, a friend-link joiner,
- * anyone new in the group). Not the collector, not a monthly regular, not
+ * match of the same club, not counting one his guest record says he never
+ * played (no-show, late-cancel, withdrawn: pool/no-shows.ts). Anyone can be
+ * new: a pool player, a friend-link joiner, a newcomer in the group. Not the collector, not a monthly regular, not
  * someone already paid or free. Not a partner club's guest on this match:
  * he is not a local newcomer (Kemal, 8 Dec 2026).
  *
@@ -32,3 +33,7 @@ export const FIRST_GAME_FREE_ORG_IDS: ReadonlySet<string> = new Set([SUTTON_FC_O
 export function clubGivesFirstGameFree(orgId: string | null | undefined): boolean {
   return !!orgId && FIRST_GAME_FREE_ORG_IDS.has(orgId);
 }
+
+/** `GuestPlace.result` values for an earlier game he did not play: it does
+ *  not count as played (pool/vocab.ts GUEST_RESULTS). */
+export const UNPLAYED_GUEST_RESULTS = ["no-show", "late-cancel", "withdrawn"] as const;

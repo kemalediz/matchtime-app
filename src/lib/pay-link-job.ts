@@ -21,6 +21,8 @@
  */
 import { db } from "./db";
 import { firstGameFreeUserIds } from "./first-game-free";
+import { waiveMatchFee } from "./fee-waiver";
+import { FEE_WAIVER_REASON_FIRST_GAME } from "./fee-waiver-rules";
 import { parsePayLinkAboutKey, payLinkNotOwedReason, type PayLinkAttendance, type PayLinkMatch } from "./pay-link-job-rules";
 
 export type PayLinkVerdict = "send" | "drop" | "hold";
@@ -123,6 +125,14 @@ export async function payLinkJobVerdicts(
       continue;
     }
     try {
+      // A first game (Kemal, 8 Dec 2026): the release's free stamp did not
+      // land, so stamp it now, silently, for the chase and /collect. A
+      // failed stamp still drops the link.
+      if (reason === "first-game-free") {
+        await waiveMatchFee({ matchId: l.matchId, userId: l.userId, byUserId: null, reason: FEE_WAIVER_REASON_FIRST_GAME, now: new Date(), notify: false }).catch(
+          (err) => console.error(`[pay-link] job ${l.id}: could not stamp the first game free:`, err instanceof Error ? err.message : "failed"),
+        );
+      }
       await db.botJob.deleteMany({ where: { id: l.id, sentAt: null } });
       console.log(`[pay-link] job ${l.id} (match ${l.matchId} user ${l.userId}): not sent, ${reason} since it was queued`);
       out.set(l.id, "drop");

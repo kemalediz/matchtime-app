@@ -34,7 +34,7 @@ import { withOrgAiBudget } from "./ai-budget";
 import { MONTHLY_PAYMENT_METHOD, isMonthlyRow, recordPaygFeeDeclined, stagePaygFeeForReply } from "./monthly-week";
 import { isFeeWaived } from "./fee-waiver-rules";
 import { payLinkAboutKey } from "./pay-link-job-rules";
-import { firstGameFreeUserIds } from "./first-game-free";
+import { firstGameFreeOnMatch, firstGameFreeUserIds } from "./first-game-free";
 import { waiveMatchFee } from "./fee-waiver";
 import { FEE_WAIVER_REASON_FIRST_GAME } from "./fee-waiver-rules";
 import type Stripe from "stripe";
@@ -56,6 +56,18 @@ import type Stripe from "stripe";
  *  gets no pay link and no DM at all; his place is stamped free with reason
  *  `first-game-free`, which the chase, /collect and the pay page read. */
 export async function releaseMatchPayments(matchId: string, opts: { now?: Date } = {}): Promise<number> {
+  return (await releaseMatchPaymentsDetailed(matchId, opts)).queued;
+}
+
+/** What a release did: the links queued, and the names of the players
+ *  whose first game it made free (the collector's ack names them). */
+export interface ReleaseResult {
+  queued: number;
+  firstGameNames: string[];
+}
+
+/** `releaseMatchPayments`, also reporting the first games made free. */
+export async function releaseMatchPaymentsDetailed(matchId: string, opts: { now?: Date } = {}): Promise<ReleaseResult> {
   const now = opts.now ?? new Date();
   const match = await db.match.findUnique({
     where: { id: matchId },
@@ -88,7 +100,7 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
       },
     },
   });
-  if (!match || match.feePerPlayer == null) return 0;
+  if (!match || match.feePerPlayer == null) return { queued: 0, firstGameNames: [] };
 
   const orgId = match.activity.orgId;
   // The money collector doesn't pay themselves — never DM them a pay link.
@@ -115,6 +127,7 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
     return new Set<string>();
   });
   let queued = 0;
+  const firstGameNames: string[] = [];
   for (const a of match.attendances) {
     if (a.user.id === collectorId) continue; // collector collects, doesn't pay
     // Monthly squad (slice 5, plan 5.6): a regular's place is paid for by
@@ -133,6 +146,8 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
       await waiveMatchFee({ matchId, userId: a.user.id, byUserId: null, reason: FEE_WAIVER_REASON_FIRST_GAME, now, notify: false }).catch((err) =>
         console.error(`[payments] match ${matchId}: could not stamp ${a.user.id}'s first game free:`, err instanceof Error ? err.message : "failed"),
       );
+      const name = a.user.name?.trim();
+      if (name) firstGameNames.push(name);
       continue;
     }
     if (!a.user.phoneNumber) continue;
@@ -165,7 +180,7 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
     where: { id: matchId },
     data: { paymentLinksReleasedAt: now },
   });
-  return queued;
+  return { queued, firstGameNames };
 }
 
 /** What `applyCheckoutEvent` did, for logs + tests. */
@@ -437,7 +452,7 @@ export interface CollectorFeeDeps {
    *  confirmed squad. Returns how many went out, or null when another reply
    *  already released this match (a second "yes", a Pi redelivery): then
    *  nothing is sent and nothing is acked. */
-  release: (matchId: string, amount: number) => Promise<number | null>;
+  release: (matchId: string, amount: number) => Promise<number | ReleaseResult | null>;
   /** Monthly squad (slice 5): his yes to a PAYG fee question whose amount
    *  was never staged (its ack was lost). Stages the PAYG price when
    *  `mayStagePaygFeeOnReply` allows it and returns it, else null. Absent
@@ -525,15 +540,17 @@ export async function runCollectorFeeReply(
   };
 
   const releaseNow = async (amount: number): Promise<CollectorReplyResult | null> => {
-    const released = await deps.release(match.id, amount);
+    const result = await deps.release(match.id, amount);
     // Another reply got there first: say nothing, send nothing more.
-    if (released === null) return null;
+    if (result === null) return null;
+    const released = typeof result === "number" ? result : result.queued;
+    const firstGameNames = typeof result === "number" ? [] : result.firstGameNames;
     const methods = match.payMethods ?? ["pay_by_bank", "card", "direct"];
     const matchWhen = match.date ? dayLabel(lang, match.date) : null;
     return {
       ...about,
       released,
-      reply: buildFeeReleasedAck({ released, fee: amount, matchName: match.name, matchWhen, methods, lang }),
+      reply: buildFeeReleasedAck({ released, fee: amount, matchName: match.name, matchWhen, methods, firstGameNames, lang }),
     };
   };
   const cancelNow = async (): Promise<CollectorReplyResult> => {
@@ -610,6 +627,12 @@ export async function handleCollectorFeeReply(
   // One clock for the release and its ack, so the ack names the hold the
   // links actually got.
   const now = opts.now ?? new Date();
+  // Read once per reply: the headcount and the free count come together.
+  const counts = new Map<string, Promise<{ headcount: number; freeCount: number }>>();
+  const countsFor = (matchId: string) => {
+    if (!counts.has(matchId)) counts.set(matchId, collectorFeeCounts(matchId, userId));
+    return counts.get(matchId)!;
+  };
   return runCollectorFeeReply(text, {
     now: () => now,
     pendingMatch: async () => {
@@ -642,29 +665,10 @@ export async function handleCollectorFeeReply(
     // (2026-10-16) is not either: neither counted nor part of a total's
     // split, and the confirm says how many were left out. A free place
     // that was paid anyway (money moved) still counts.
-    headcount: (matchId) =>
-      db.attendance.count({
-        where: {
-          matchId,
-          status: "CONFIRMED",
-          userId: { not: userId },
-          AND: [
-            { OR: [{ paymentMethod: null }, { paymentMethod: { not: MONTHLY_PAYMENT_METHOD } }] },
-            { OR: [{ feeWaivedAt: null }, { paidAt: { not: null } }] },
-          ],
-        },
-      }),
-    freeCount: (matchId) =>
-      db.attendance.count({
-        where: {
-          matchId,
-          status: "CONFIRMED",
-          userId: { not: userId },
-          feeWaivedAt: { not: null },
-          paidAt: null,
-          OR: [{ paymentMethod: null }, { paymentMethod: { not: MONTHLY_PAYMENT_METHOD } }],
-        },
-      }),
+    // A first game made free (Kemal, 8 Dec 2026) is left out the same way,
+    // before release stamps it (`collectorFeeCounts`).
+    headcount: async (matchId) => (await countsFor(matchId)).headcount,
+    freeCount: async (matchId) => (await countsFor(matchId)).freeCount,
     judge: async (reply, ask) => {
       // What MatchTime said to them: the quote, read only when it is about
       // this match (`quoteForMatch`), or else the recent messages, among
@@ -681,7 +685,7 @@ export async function handleCollectorFeeReply(
       };
       return feeOrgId ? withOrgAiBudget(feeOrgId, () => classifyFeeReply(reply, ctx)) : classifyFeeReply(reply, ctx);
     },
-    release: (matchId, amount) => claimAndReleaseFee(userId, matchId, amount, now),
+    release: (matchId, amount) => claimAndReleaseFeeDetailed(userId, matchId, amount, now),
     cancel: async (matchId) => {
       await db.match.update({ where: { id: matchId }, data: { feePendingConfirm: null } });
       // Monthly squad: the "no" is remembered, so the PAYG price is never
@@ -716,7 +720,58 @@ export async function stageFee(userId: string, matchId: string, perPlayer: numbe
  * the first claims the match. A yes read at £8 while "make it £10" (or a
  * "no") was being written releases nothing. Null when nothing was claimed.
  */
+/**
+ * The numbers the collector's fee confirm and a total's split read: the
+ * players who pay (`headcount`) and those left out on a free place
+ * (`freeCount`). Not the collector (`collectorUserId`), not a monthly
+ * regular. A free place does not count unless it was paid anyway (money
+ * moved). A newcomer's first game at a club that gives it free (Kemal,
+ * 8 Dec 2026) is left out too, although its free place is only stamped at
+ * release, so nobody's share of a total comes out wrong. A failed first
+ * game read leaves the counts as they were before it.
+ */
+export async function collectorFeeCounts(matchId: string, collectorUserId: string): Promise<{ headcount: number; freeCount: number }> {
+  const [headcount, freeCount, firstGame] = await Promise.all([
+    db.attendance.count({
+      where: {
+        matchId,
+        status: "CONFIRMED",
+        userId: { not: collectorUserId },
+        AND: [
+          { OR: [{ paymentMethod: null }, { paymentMethod: { not: MONTHLY_PAYMENT_METHOD } }] },
+          { OR: [{ feeWaivedAt: null }, { paidAt: { not: null } }] },
+        ],
+      },
+    }),
+    db.attendance.count({
+      where: {
+        matchId,
+        status: "CONFIRMED",
+        userId: { not: collectorUserId },
+        feeWaivedAt: { not: null },
+        paidAt: null,
+        OR: [{ paymentMethod: null }, { paymentMethod: { not: MONTHLY_PAYMENT_METHOD } }],
+      },
+    }),
+    firstGameFreeOnMatch(matchId, collectorUserId).catch((err) => {
+      console.error(`[payments] match ${matchId}: first game check failed, the split counts everyone:`, err instanceof Error ? err.message : "failed");
+      return new Set<string>();
+    }),
+  ]);
+  return { headcount: Math.max(0, headcount - firstGame.size), freeCount: freeCount + firstGame.size };
+}
+
 export async function claimAndReleaseFee(userId: string, matchId: string, amount: number, now: Date = new Date()): Promise<number | null> {
+  return (await claimAndReleaseFeeDetailed(userId, matchId, amount, now))?.queued ?? null;
+}
+
+/** `claimAndReleaseFee`, also reporting the first games made free. */
+export async function claimAndReleaseFeeDetailed(
+  userId: string,
+  matchId: string,
+  amount: number,
+  now: Date = new Date(),
+): Promise<ReleaseResult | null> {
   const claimed = await db.match.updateMany({
     where: { id: matchId, paymentLinksReleasedAt: null, feePendingConfirm: amount },
     data: {
@@ -729,7 +784,7 @@ export async function claimAndReleaseFee(userId: string, matchId: string, amount
   });
   if (claimed.count === 0) return null;
   // `now`: the release clock (the e2e suite's `x-test-now`).
-  return releaseMatchPayments(matchId, { now });
+  return releaseMatchPaymentsDetailed(matchId, { now });
 }
 
 /**
@@ -774,8 +829,9 @@ export async function confirmCollectorFeeByReaction(
   }
   if (pending == null) return null;
   const amount = pending;
-  const released = await claimAndReleaseFee(userId, m.id, amount, now);
-  if (released === null) return null;
+  const result = await claimAndReleaseFeeDetailed(userId, m.id, amount, now);
+  if (result === null) return null;
+  const released = result.queued;
   const lang = normaliseLang(m.activity.org.language);
   return {
     matchId: m.id,
@@ -787,6 +843,7 @@ export async function confirmCollectorFeeByReaction(
       matchName: gameNameFor(m.activity.name, m.maxPlayers, m.activity.org.openSquad),
       matchWhen: dayLabel(lang, m.date),
       methods: availablePayMethods(m.activity.org),
+      firstGameNames: result.firstGameNames,
       lang,
     }),
   };

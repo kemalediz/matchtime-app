@@ -2258,6 +2258,9 @@ export const en = {
     bank: boolean;
     card: boolean;
     direct: boolean;
+    /** The players whose first game was made free, joined ("Liam and Sam"),
+     *  or null (8 Dec 2026). */
+    firstGame?: string | null;
   }): string => {
     const online = [p.bank && "bank", p.card && "card, Apple or Google Pay"].filter(Boolean).join(", ");
     const how =
@@ -2270,7 +2273,7 @@ export const en = {
             : "";
     const one = p.released === 1;
     const links = `${p.released} pay link${one ? "" : "s"} at *${p.fee}* each for *${p.matchName}*${p.matchWhen ? ` on ${p.matchWhen}` : ""}`;
-    return `✅ Done, sent ${links}. ${how}I'll chase anyone who hasn't paid.`;
+    return `✅ Done, sent ${links}. ${how}I'll chase anyone who hasn't paid.${p.firstGame ? `\nFree first game: ${p.firstGame}` : ""}`;
   },
 
   /** Row 97: the collector's ack to a cancel. */

@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("../db", () => ({ db: h.db }));
+const waive = vi.hoisted(() => vi.fn(async () => "waived"));
+vi.mock("../fee-waiver", () => ({ waiveMatchFee: waive }));
 
 import { payLinkAboutKey, parsePayLinkAboutKey, payLinkNotOwedReason } from "../pay-link-job-rules";
 import { payLinkJobVerdicts } from "../pay-link-job";
@@ -214,6 +216,11 @@ describe("payLinkJobVerdicts: the send-time check on queued jobs", () => {
     const v = await payLinkJobVerdicts(jobs);
     expect(v.get("j-wasim")).toBe("drop");
     expect(v.get("j-ali")).toBe("send");
+    // The free place is stamped too, silently, so the chase and /collect agree.
+    expect(waive).toHaveBeenCalledTimes(1);
+    expect(waive).toHaveBeenCalledWith(
+      expect.objectContaining({ matchId: "m1", userId: "wasim", byUserId: null, reason: "first-game-free", notify: false }),
+    );
   });
 
   it("no pay-link job: no reads at all", async () => {

@@ -20,6 +20,7 @@
  */
 import { gbp, type PayMethod } from "./payments";
 import { t } from "./i18n/t";
+import { joinList } from "./i18n/text";
 import { benchClause } from "./squad-count-line";
 import type { Lang } from "./i18n/lang";
 import { dayUnlessToday } from "./i18n/dates";
@@ -291,9 +292,14 @@ export function buildFeeReleasedAck(
     matchWhen?: string | null;
     /** `availablePayMethods(org)`: the ack names only these. */
     methods: readonly PayMethod[];
+    /** The players whose first game the release made free (8 Dec 2026):
+     *  one line names them. Empty or absent: no line. */
+    firstGameNames?: readonly string[];
   } & WithLang,
 ): string {
+  const firstGame = p.firstGameNames?.length ? joinList(p.lang, [...p.firstGameNames]) : null;
   return t(p.lang).dm_fee_released({
+    firstGame,
     released: p.released,
     fee: gbp(p.fee),
     matchName: p.matchName,
