@@ -928,10 +928,11 @@ export default async function AdminGuidePage() {
       <h2 id="quiet-hours">9. Quiet hours</h2>
       <p>
         During quiet hours MatchTime holds the messages it sends on its own,
-        such as bench offers, pay links and admin messages, and sends them
-        when quiet hours end. Its replies to a message someone has just sent
-        it never wait, and nor do posts with their own time, like the 17:00
-        update. The times are London time.
+        such as bench offers and admin messages, and sends them when quiet
+        hours end. Its replies to a message someone has just sent it never
+        wait, nor do a match's pay links (they go out as soon as the money
+        collector confirms the amount), nor posts with their own time, like
+        the 17:00 update. The times are London time.
       </p>
       <p>
         A new club starts with quiet hours off, so nothing waits. To switch

@@ -104,7 +104,7 @@ test("a 'Paid' after a fee release: the reply and the collector notice are marke
 }) => {
   // Quiet hours off: this spec is about send ORDER and runs on the real
   // clock; inside quiet hours the collector's notice waits for them to end
-  // (2026-10-21), which pay-links-quiet-hours.spec.ts and the unit tests pin.
+  // (2026-10-21), which the quiet hours specs and the unit tests pin.
   NOW = new Date();
   await db.run(`UPDATE "Organisation" SET "quietHoursEnabled" = false WHERE id = $1`, [ORG_ID]);
   payKeys = await queuePayLinks(db);
@@ -191,7 +191,7 @@ test("flag ON, claimed poll (what the Pi gets): the first DM it is handed is a r
  * London) the collector's notice is held until they end (2026-10-21), so on
  * the real clock these tests failed overnight. This spec is about send
  * ORDER and the new-club cap, not quiet hours, which
- * pay-links-quiet-hours.spec.ts and the unit tests pin. The same fix as the
+ * the quiet hours specs and the unit tests pin. The same fix as the
  * first test above, and as #366 made in monthly-week.spec.ts.
  */
 async function quietHoursOff(db: TestDb): Promise<void> {

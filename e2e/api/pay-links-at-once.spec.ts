@@ -1,12 +1,14 @@
 /**
- * /api/whatsapp/dm-reply: THE WEEKLY PAY LINKS WAIT OUT THE CLUB'S QUIET
- * HOURS (Kemal, 2026-10-21).
+ * /api/whatsapp/dm-reply: THE WEEKLY PAY LINKS GO OUT AT ONCE (Kemal,
+ * 8 Dec 2026: "people forget to pay in the next morning"; replaces the
+ * 2026-10-21 quiet hours hold).
  *
- * Sutton FC (quiet hours 23:00 to 09:00) got its pay links at 08:14 London.
- * The collector's "✅" to the fee question now queues every player's link
- * with `sendAfter` = when quiet hours end, while the collector's ack goes at
- * once and says when the links go out. Outside quiet hours, or with them off,
- * nothing waits.
+ * The collector's "✅" to the fee question queues every player's link with
+ * no `sendAfter`, at any hour and whatever the club's quiet hours, and the
+ * ack always says the links were sent.
+ *
+ * The send-time owe check (Sutton, 2026-11-17) is still pinned below: a
+ * link not yet delivered is dropped when the player stops owing.
  *
  * The clock is pinned with `x-test-now` (MT_TEST_MODE=1). Free: the "✅" is
  * read by the fee reader, stubbed to "yes" (2026-10-30).
@@ -66,26 +68,27 @@ const ack = (db: TestDb) =>
     [digits(PHONE.collector)],
   );
 
-test("08:10 London, quiet hours on: every link waits for 09:00; the ack goes now and says so", async ({ request, db }) => {
+test("08:10 London, quiet hours on: every link goes at once; the ack says they were sent", async ({ request, db }) => {
   await pending(db);
   const json = await confirmFee(request, londonAt(0, 8, 10));
   expect(json.released).toBeGreaterThan(0);
   const links = await payLinks(db);
   expect(links).toHaveLength(json.released!);
   for (const l of links) expect(l.text).toContain("£8");
-  for (const l of links) expect(l.sendAfter?.toISOString()).toBe(londonAt(0, 9, 0).toISOString());
+  for (const l of links) expect(l.sendAfter).toBeNull();
   const a = await ack(db);
   expect(a?.sendAfter).toBeNull();
-  expect(a?.text).toContain("They go out at 09:00 London, when quiet hours end.");
-  expect(a?.text).not.toContain("sent");
+  expect(a?.text).toMatch(/^✅ Done, sent \d+ pay links? at \*£8\* each/);
+  expect(a?.text).not.toContain("quiet hours");
 });
 
-test("23:30 London: the links wait for 09:00 the next morning", async ({ request, db }) => {
+test("23:30 London, quiet hours on: the links still go at once", async ({ request, db }) => {
   await pending(db);
   await confirmFee(request, londonAt(0, 23, 30));
   const links = await payLinks(db);
   expect(links.length).toBeGreaterThan(0);
-  for (const l of links) expect(l.sendAfter?.toISOString()).toBe(londonAt(1, 9, 0).toISOString());
+  for (const l of links) expect(l.sendAfter).toBeNull();
+  expect((await ack(db))?.text).toMatch(/^✅ Done, sent /);
 });
 
 test("12:00 London: the links send at once and the ack says they were sent", async ({ request, db }) => {
@@ -111,6 +114,19 @@ test("quiet hours off: nothing waits, even at 23:30", async ({ request, db }) =>
 // Released at 23:01 inside quiet hours; the collector marked 8 players paid
 // on /collect before midnight; at 09:00 all 8 still got "tap to pay". The
 // scheduler now asks again, at send time, whether each player still owes.
+//
+// Pay links are no longer held (8 Dec 2026), but a link can still sit
+// undelivered (the Pi offline, a queue behind it). These tests park the
+// queued links until 09:00 the next morning to stand for that wait, and pin
+// that the send-time check still drops a link to a player who stopped owing.
+
+/** Park the links just queued until 09:00 the next morning (see above). */
+async function parkUntilNine(db: TestDb) {
+  await db.run(
+    `UPDATE "BotJob" SET "sendAfter" = $4 WHERE "orgId" = $1 AND kind = 'dm' AND phone <> $2 AND "createdAt" >= $3 AND "sentAt" IS NULL`,
+    [ORG_ID, digits(PHONE.collector), since, londonAt(1, 9, 0)],
+  );
+}
 
 /** The DM phones a poll hands out. Preview (`x-no-claim`) by default; with
  *  `claim: true` a real poll, which claims what it hands out. */
@@ -130,6 +146,7 @@ async function dueDmPhones(request: APIRequestContext, now: Date, opts: { claim?
 test("released at 23:30, Pat marked received before 09:00: at 09:00 Pat gets no link, Riley still does", async ({ request, db }) => {
   await pending(db);
   await confirmFee(request, londonAt(0, 23, 30));
+  await parkUntilNine(db);
   const links = await payLinks(db);
   expect(links.map((l) => l.phone)).toEqual(expect.arrayContaining([digits(PHONE.player), digits(PHONE.rater)]));
 
@@ -169,6 +186,7 @@ test("released at 23:30, Pat marked received before 09:00: at 09:00 Pat gets no 
 test("payment collection switched off before 09:00: no pay link goes out", async ({ request, db }) => {
   await pending(db);
   await confirmFee(request, londonAt(0, 23, 30));
+  await parkUntilNine(db);
   const phones = (await payLinks(db)).map((l) => l.phone);
   expect(phones.length).toBeGreaterThan(0);
   await db.run(`UPDATE "Organisation" SET "paymentCollectionEnabled" = false WHERE id = $1`, [ORG_ID]);
@@ -179,6 +197,7 @@ test("payment collection switched off before 09:00: no pay link goes out", async
 test("a free place, a direct payment chosen, or a drop before 09:00: no link for any of them", async ({ request, db }) => {
   await pending(db);
   await confirmFee(request, londonAt(0, 23, 30));
+  await parkUntilNine(db);
   await db.run(
     `UPDATE "Attendance" SET "feeWaivedAt" = now(), "feeWaivedReason" = 'organiser' WHERE "matchId" = $1 AND "userId" = $2`,
     [MATCH.rate, U.player],
@@ -197,6 +216,7 @@ test("a free place, a direct payment chosen, or a drop before 09:00: no link for
 test("the match cancelled before 09:00: no pay link goes out", async ({ request, db }) => {
   await pending(db);
   await confirmFee(request, londonAt(0, 23, 30));
+  await parkUntilNine(db);
   const phones = (await payLinks(db)).map((l) => l.phone);
   expect(phones.length).toBeGreaterThan(0);
   await db.run(`UPDATE "Match" SET status = 'CANCELLED' WHERE id = $1`, [MATCH.rate]);

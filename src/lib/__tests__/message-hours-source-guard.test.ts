@@ -157,13 +157,22 @@ describe("message-hours.ts is the one definition of the daytime window", () => {
     const block = header.slice(header.indexOf("CLUB gates"), header.indexOf("PLATFORM gates"));
     const named = [...new Set([...block.matchAll(/\b([a-z0-9-]+(?:\/[a-z0-9-]+)?\.ts)\b/g)].map((m) => m[1]))];
     // The 2026-10-21 per-match payment files must be on the list.
-    for (const f of ["payment-flow.ts", "fee-waiver.ts", "direct-payment.ts", "bot-scheduler.ts"]) expect(named).toContain(f);
+    for (const f of ["fee-waiver.ts", "direct-payment.ts", "bot-scheduler.ts"]) expect(named).toContain(f);
+    // The pay links are never held (Kemal, 8 Dec 2026): the payment flow is
+    // off the list and must not read the club's quiet hours at all.
+    expect(named).not.toContain("payment-flow.ts");
     const READS = /\b(?:quietHoursOf|loadClubQuietHours|quietHours|QuietHours|messageHoursSendAfter|adminNoticeSendAfter)\b/;
     const missing = named.filter((f) => {
       const file = FILES.find((x) => x.rel === `lib/${f}`);
       return !file || !READS.test(file.text);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("the pay links are never held: the payment flow sets no quiet hours send time (Kemal, 8 Dec 2026)", () => {
+    const flow = FILES.find((x) => x.rel === "lib/payment-flow.ts");
+    expect(flow).toBeDefined();
+    expect(/\b(?:quietHoursOf|messageHoursSendAfter|adminNoticeSendAfter|QUIET_HOURS_SELECT|sendAfter)\b/.test(flow!.text.replace(/\/\*[\s\S]*?\*\//g, ""))).toBe(false);
   });
 
   it("the guard's own patterns catch the shapes that were removed", () => {

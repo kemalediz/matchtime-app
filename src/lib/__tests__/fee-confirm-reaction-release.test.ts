@@ -101,11 +101,11 @@ describe("confirmCollectorFeeByReaction", () => {
     });
   });
 
-  it("inside quiet hours (08:10 London): the links wait for 09:00 and the reaction's ack says so, EN and TR (2026-10-21)", async () => {
+  it("inside quiet hours (08:10 London): the link goes at once and the reaction's ack says it was sent, EN and TR (Kemal, 8 Dec 2026)", async () => {
     const at = new Date("2026-10-21T07:10:00Z");
     const res = await confirmCollectorFeeByReaction("kemal", "m1", "m1:fee-confirm", { now: at });
     expect(botJobs).toHaveLength(1);
-    expect((botJobs[0] as { sendAfter?: Date }).sendAfter).toEqual(new Date("2026-10-21T08:00:00Z"));
+    expect((botJobs[0] as { sendAfter?: Date }).sendAfter).toBeUndefined();
     expect(res?.reply).toBe(
       buildFeeReleasedAck({
         released: 1,
@@ -113,16 +113,16 @@ describe("confirmCollectorFeeByReaction", () => {
         matchName: "Tuesday 7-a-side",
         matchWhen: dayLabel("en", DATE),
         methods: ["card", "direct"],
-        heldUntil: "09:00",
         lang: "en",
       }),
     );
-    expect(res?.reply).toContain("It goes out at 09:00 London, when quiet hours end.");
+    expect(res?.reply).toMatch(/^✅ Done, sent 1 pay link /);
 
     botJobs.length = 0;
     matchFindFirst.mockResolvedValue({ ...PENDING, activity: { ...PENDING.activity, org: { ...PENDING.activity.org, language: "tr" } } });
     const tr = await confirmCollectorFeeByReaction("kemal", "m1", "m1:fee-confirm", { now: at });
-    expect(tr?.reply).toContain("Sessiz saatler bitince, Londra saatiyle saat 09:00 olunca gönderilecek.");
+    expect(tr?.reply).toContain("gönderdim.");
+    expect(tr?.reply).not.toContain("Sessiz saatler");
   });
 
   it("quiet hours off: nothing waits and the ack says the link was sent", async () => {

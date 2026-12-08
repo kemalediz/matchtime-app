@@ -34,10 +34,9 @@
  *   - the seed nudge (seed-nudge-rules.ts);
  *   - a club's one player pool share post, sent from club settings
  *     (pool/club-share.ts);
- *   - the weekly per-match payment DMs (2026-10-21): the pay links
- *     (payment-flow.ts, whose ack to the collector goes at once and says
- *     when they go out), the collector's fee question and the daily pay
- *     chase with its collector nudge (bot-scheduler.ts), the free place DM
+ *   - the weekly per-match payment DMs (2026-10-21): the collector's fee
+ *     question and the daily pay chase with its collector nudge
+ *     (bot-scheduler.ts), the free place DM
  *     (fee-waiver.ts) and the collector's notice that a player is paying
  *     directly (direct-payment.ts).
  *
@@ -51,6 +50,10 @@
  *   - the owner's approval and setup DMs (owner-dm.ts);
  *   - the times an organiser may choose for the weekly deadlines
  *     (weekly-deadlines.ts `SETTING_EARLIEST`, `SETTING_LATEST`).
+ *
+ * NEVER held: a match's pay links (Kemal, 8 Dec 2026, "people forget to
+ * pay in the next morning"). They go the moment the collector confirms the
+ * amount, at any hour (the release in the payment flow sets no send time).
  *
  * NOT this window: a post tied to one hour of the day (the 17:00 update,
  * the 18:00 chases, the unpaid list, badges, Man of the Match). Those are

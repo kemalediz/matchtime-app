@@ -34,8 +34,6 @@ import { withOrgAiBudget } from "./ai-budget";
 import { MONTHLY_PAYMENT_METHOD, isMonthlyRow, recordPaygFeeDeclined, stagePaygFeeForReply } from "./monthly-week";
 import { isFeeWaived } from "./fee-waiver-rules";
 import { payLinkAboutKey } from "./pay-link-job-rules";
-import { QUIET_HOURS_SELECT, messageHoursSendAfter, quietHoursOf, type QuietHours } from "./message-hours";
-import { formatLondon } from "./london-time";
 import type Stripe from "stripe";
 
 /** DM each confirmed player (with a phone) a pay link, once. Idempotent
@@ -43,11 +41,12 @@ import type Stripe from "stripe";
  *  so we gate on paymentLinksReleasedAt: callers set the fee + call this
  *  exactly once. Returns how many links were queued.
  *
- *  QUIET HOURS (Kemal, 2026-10-21): released inside the club's quiet hours,
- *  every link is queued with `sendAfter` = when they end
- *  (`messageHoursSendAfter`), as the monthly payment DMs are. Outside them,
- *  or with them off, `sendAfter` stays null and the links go at once.
- *  `opts.now` is the clock (the collector's ack reads the same one). */
+ *  AT ONCE, NEVER HELD (Kemal, 8 Dec 2026, replacing the 2026-10-21 quiet
+ *  hours hold): the links go out the moment the collector confirms the
+ *  amount, at any hour and whatever the club's quiet hours. His reason:
+ *  "people forget to pay in the next morning". `sendAfter` is never set.
+ *  The send-time owe check (`pay-link-job.ts`) still drops a link to a
+ *  player who no longer owes. `opts.now` is the release clock (tests). */
 export async function releaseMatchPayments(matchId: string, opts: { now?: Date } = {}): Promise<number> {
   const now = opts.now ?? new Date();
   const match = await db.match.findUnique({
@@ -71,7 +70,6 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
               paymentInstructions: true,
               squadMode: true,
               ...PAY_METHOD_SELECT,
-              ...QUIET_HOURS_SELECT,
             },
           },
         },
@@ -89,8 +87,6 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
   const collectorId = match.activity.org.paymentHolderId;
   const methods = availablePayMethods(match.activity.org);
   const instructions = directPayInstructions(match.activity.org);
-  // Null outside the club's quiet hours: send at once.
-  const sendAfter = messageHoursSendAfter(now, quietHoursOf(match.activity.org));
   // The collector's name, from the squad when they played, else looked
   // up. A failed lookup only costs the name ("the organiser"), never the
   // pay links.
@@ -127,7 +123,6 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
           instructions,
           lang: match.activity.org.language,
         }),
-        ...(sendAfter ? { sendAfter } : {}),
         // Who and what it is for, so the scheduler checks again at send
         // time that they still owe (Sutton, 2026-11-17: 8 players marked
         // paid overnight still got the 09:00 link; pay-link-job-rules.ts).
@@ -330,7 +325,7 @@ async function findCollectorPendingMatch(
   };
   const include = {
     activity: {
-      select: { name: true, orgId: true, org: { select: { language: true, openSquad: true, ...PAY_METHOD_SELECT, ...QUIET_HOURS_SELECT } } },
+      select: { name: true, orgId: true, org: { select: { language: true, openSquad: true, ...PAY_METHOD_SELECT } } },
     },
   };
   // A swipe-reply to a message about one match acts on THAT match, when it
@@ -388,10 +383,6 @@ export interface CollectorPendingMatch {
    *  The database wiring always sets it; absent (a test double) reads as
    *  all three, the ack as it was before 2026-10-16. */
   payMethods?: PayMethod[];
-  /** The club's quiet hours (`quietHoursOf(org)`): when the links are
-   *  released inside them, they are held and the ack says until when
-   *  (2026-10-21). Absent (a test double): never held, the ack as before. */
-  quietHours?: QuietHours;
 }
 
 /**
@@ -511,13 +502,10 @@ export async function runCollectorFeeReply(
     if (released === null) return null;
     const methods = match.payMethods ?? ["pay_by_bank", "card", "direct"];
     const matchWhen = match.date ? dayLabel(lang, match.date) : null;
-    // The links wait for the end of the club's quiet hours
-    // (releaseMatchPayments); the ack goes now and says until when.
-    const heldUntil = payLinksHeldUntil(deps.now?.() ?? new Date(), match.quietHours);
     return {
       ...about,
       released,
-      reply: buildFeeReleasedAck({ released, fee: amount, matchName: match.name, matchWhen, methods, heldUntil, lang }),
+      reply: buildFeeReleasedAck({ released, fee: amount, matchName: match.name, matchWhen, methods, lang }),
     };
   };
   const cancelNow = async (): Promise<CollectorReplyResult> => {
@@ -580,7 +568,7 @@ export async function handleCollectorFeeReply(
     /** Where DMs to the collector are queued (digits, no "+"): the chat
      *  context's recent messages are read by it. */
     phone?: string | null;
-    /** The clock for the quiet hours hold (the e2e suite's `x-test-now`
+    /** The release clock (the e2e suite's `x-test-now`
      *  under MT_TEST_MODE). Absent: the real one. */
     now?: Date;
   } = {},
@@ -609,7 +597,6 @@ export async function handleCollectorFeeReply(
         date: m.date,
         lang: normaliseLang(m.activity.org.language),
         payMethods: availablePayMethods(m.activity.org),
-        quietHours: quietHoursOf(m.activity.org),
       };
     },
     // Monthly squad (slice 5): the collector was asked "£8 each, yes?"
@@ -713,15 +700,8 @@ export async function claimAndReleaseFee(userId: string, matchId: string, amount
     },
   });
   if (claimed.count === 0) return null;
-  // `now`: the clock of the quiet hours hold, the one the ack reads too.
+  // `now`: the release clock (the e2e suite's `x-test-now`).
   return releaseMatchPayments(matchId, { now });
-}
-
-/** The London "HH:MM" the pay links released at `now` are held until by
- *  the club's quiet hours, or null when they go at once (2026-10-21). */
-function payLinksHeldUntil(now: Date, quiet: QuietHours | undefined): string | null {
-  const held = quiet ? messageHoursSendAfter(now, quiet) : null;
-  return held ? formatLondon(held, "HH:mm") : null;
 }
 
 /**
@@ -746,7 +726,7 @@ export async function confirmCollectorFeeByReaction(
   userId: string,
   matchId: string,
   askKey: string,
-  /** `now`: the clock of the quiet hours hold (tests). Absent: the real one. */
+  /** `now`: the release clock (tests). Absent: the real one. */
   opts: { now?: Date } = {},
 ): Promise<CollectorReplyResult | null> {
   const now = opts.now ?? new Date();
@@ -779,9 +759,6 @@ export async function confirmCollectorFeeByReaction(
       matchName: gameNameFor(m.activity.name, m.maxPlayers, m.activity.org.openSquad),
       matchWhen: dayLabel(lang, m.date),
       methods: availablePayMethods(m.activity.org),
-      // Held by the club's quiet hours: the ack says until when, as the
-      // typed yes's does.
-      heldUntil: payLinksHeldUntil(now, quietHoursOf(m.activity.org)),
       lang,
     }),
   };

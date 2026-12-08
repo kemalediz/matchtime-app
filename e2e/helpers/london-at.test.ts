@@ -4,7 +4,7 @@
  * read the London date of that, which is a different calendar day whenever
  * the stretch crosses a clock change at the wrong hour. On 2026-10-25 (a
  * 25-hour day) at 00:33 BST, now + 24h is 23:33 GMT on the SAME day, so
- * every `londonAt(1, …)` landed on today: pay-links-quiet-hours expected
+ * every `londonAt(1, …)` landed on today: a pay-links spec expected
  * 09:00 on the 25th where MatchTime rightly said the 26th, and the
  * badges and rate-reminder specs polled one day too early.
  */
