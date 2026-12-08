@@ -204,15 +204,18 @@ export async function loadUnifiedDmInput(args: {
   // the club (`guest-card/context.ts` `guestView`). A guest's membership
   // here is never an ordinary one, so this is any guest with no club of his
   // own asking (`dm-qa.ts` `pickQaOrgAndQuote`).
-  const { guestGameBlock } = await import("./guest-card/guest-dm");
-  const guest = await soft("guest game", () => guestGameBlock(orgId, userId, now));
+  const { guestGameBlock, liveGuestGames } = await import("./guest-card/guest-dm");
+  // His live guest places, read once for his game here and his games elsewhere.
+  const guestGames = (await soft("guest places", () => liveGuestGames(userId, now))) ?? [];
+  const guest = await soft("guest game", () => guestGameBlock(orgId, userId, now, guestGames));
   const { guestView } = await import("./guest-card/context");
   const cut = (input: UnifiedAnswerInput): UnifiedAnswerInput => (guest ? guestView(input, guest) : input);
   // HIS GAMES AT EVERY CLUB (incident 8 Dec 2026): a guest place at another
   // club, or a second club's game, is his too ("is tonight's game on?").
   // His own places only, never the other club's data (`asker-games.ts`).
-  const { loadAskerGamesBlock } = await import("./asker-games");
-  const games = await soft("asker games", () => loadAskerGamesBlock(userId, now, { skipGuestAt: guest ? orgId : null }));
+  const { loadAskerGames, formatAskerGamesBlock } = await import("./asker-games");
+  const elsewhere = await soft("asker games", () => loadAskerGames({ userId, now, answeringOrgId: orgId, answeringMatchId: state.matchId, guestGames }));
+  const games = elsewhere ? formatAskerGamesBlock(elsewhere) : null;
   const withGames = (input: UnifiedAnswerInput): UnifiedAnswerInput => (games ? { ...input, own: [...(input.own ?? []), games] } : input);
 
   return withGames(cut({

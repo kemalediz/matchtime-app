@@ -78,7 +78,7 @@ vi.mock("@/lib/ranked-table-activity", async (orig) => ({
   loadGuestUserIds: async () => h.guests,
 }));
 vi.mock("@/lib/my-payments", () => ({ loadMyPayments: async () => null }));
-vi.mock("@/lib/guest-card/guest-dm", () => ({ guestGameBlock: async () => null }));
+vi.mock("@/lib/guest-card/guest-dm", () => ({ guestGameBlock: async () => null, liveGuestGames: async () => [] }));
 vi.mock("@/lib/org-features", () => ({ getOrgFeatures: async () => ({ squadMode: "weekly" }) }));
 vi.mock("@/lib/player-stats", () => ({
   loadPlayerSeasonStats: async () => ({

@@ -46,13 +46,18 @@ import { handleGuestCardDm } from "./door";
 import { isContactCard } from "./vcard";
 import { loadGuestMatchFacts } from "./facts";
 
-const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
+/** A game not played yet. Shared with `asker-games.ts`. */
+export const LIVE_GAME_STATUSES = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
+/** A place stays his until the game is over (a question on the night, "where do I park?"). Shared with `asker-games.ts`. */
+export const GAME_UNTIL_OVER_MS = 3 * 3600_000;
 export const GUEST_OUT_NOTICE_KIND = "guest-card-out" as const;
 
 export interface LiveGuestGame {
   orgId: string;
   matchId: string;
   kickoff: Date;
+  /** His place on its list. */
+  status: "CONFIRMED" | "BENCH";
   /** Placed by an organiser's card or words (no pool offer, no friend link). */
   byOrganiser: boolean;
 }
@@ -71,11 +76,10 @@ export async function liveGuestGames(userId: string, now: Date): Promise<LiveGue
       db.attendance.findUnique({ where: { matchId_userId: { matchId: m.guestMatchId, userId } }, select: { status: true } }),
       db.guestPlace.findUnique({ where: { matchId_userId: { matchId: m.guestMatchId, userId } }, select: { source: true, poolOfferId: true, friendLinkId: true } }),
     ]);
-    if (!match || match.isHistorical || !(LIVE as readonly string[]).includes(match.status)) continue;
-    // Until the game is over (a question on the night, "where do I park?").
-    if (match.date.getTime() < now.getTime() - 3 * 3600_000) continue;
+    if (!match || match.isHistorical || !(LIVE_GAME_STATUSES as readonly string[]).includes(match.status)) continue;
+    if (match.date.getTime() < now.getTime() - GAME_UNTIL_OVER_MS) continue;
     if (!row || (row.status !== "CONFIRMED" && row.status !== "BENCH")) continue;
-    out.push({ orgId: m.orgId, matchId: m.guestMatchId, kickoff: match.date, byOrganiser: !!place && place.source === "pool" && !place.poolOfferId && !place.friendLinkId });
+    out.push({ orgId: m.orgId, matchId: m.guestMatchId, kickoff: match.date, status: row.status, byOrganiser: !!place && place.source === "pool" && !place.poolOfferId && !place.friendLinkId });
   }
   return out.sort((a, b) => a.kickoff.getTime() - b.kickoff.getTime());
 }
@@ -84,15 +88,15 @@ export async function liveGuestGames(userId: string, now: Date): Promise<LiveGue
  * HIS GAME, for the DM answer's context (`unified-dm.ts`): facts only, the
  * ones the welcome DM gave him, so "where is it?", "how much?" and "what
  * format?" are answered from the club's data. Null when he is not this
- * club's guest for a game still to come.
+ * club's guest for a game still to come. `games`: his live guest places,
+ * when the caller has already read them (`liveGuestGames`).
  */
-export async function guestGameBlock(orgId: string, userId: string, now: Date): Promise<string | null> {
-  const game = (await liveGuestGames(userId, now)).find((g) => g.orgId === orgId);
+export async function guestGameBlock(orgId: string, userId: string, now: Date, games?: readonly LiveGuestGame[]): Promise<string | null> {
+  const game = (games ?? (await liveGuestGames(userId, now))).find((g) => g.orgId === orgId);
   if (!game) return null;
   const f = await loadGuestMatchFacts(game.matchId);
   if (!f) return null;
-  const row = await db.attendance.findUnique({ where: { matchId_userId: { matchId: game.matchId, userId } }, select: { status: true } });
-  return formatGuestGameBlock(f, row?.status ?? null);
+  return formatGuestGameBlock(f, game.status);
 }
 
 /**
