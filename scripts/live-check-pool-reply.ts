@@ -25,6 +25,8 @@
  *
  *   ONLY=travel   runs just the distance cases (the new behaviour, once).
  *   ONLY=existing runs every case but those (one pass of what it already did).
+ *   ONLY=review   runs just the review cases of 2026-12-08 (a game's distance
+ *                 is not his limit; a question beats details).
  */
 import { config as loadEnv } from "dotenv";
 import { spendDevApiKeyOrExit } from "../e2e/helpers/dev-api-key.ts";
@@ -86,6 +88,8 @@ interface Case {
   /** His own club, when he has one. */
   club?: string;
   quoted?: boolean;
+  /** A review case (2026-12-08): the game's distance is never saved as his limit. */
+  review?: boolean;
   why: string;
 }
 
@@ -161,6 +165,12 @@ const CASES: Case[] = [
   // Ended, swipe-replied.
   { text: "yes!", state: "ended", quoted: true, want: "accept", why: "ended: still says what he means" },
   { text: "is it still on?", state: "ended", quoted: true, want: "question", alt: ["neither"], why: "ended: asking" },
+  // Review of 2026-12-08: a distance he states about the game is not his limit; a question beats details.
+  { review: true, text: "only 2 miles from me, nice", want: "neither", alt: ["accept"], why: "the game's distance, not his limit" },
+  { review: true, text: "it's 4 miles away, perfect", want: "neither", alt: ["accept"], why: "the game's distance, not his limit" },
+  { review: true, text: "bana sadece 2 mil, güzel", lang: "tr", want: "neither", alt: ["accept"], why: "TR the game's distance" },
+  { review: true, text: "how far is it? I only go 3 miles", want: "question", why: "a question beats details: facts re-sent" },
+  { review: true, text: "ne kadar uzak? en fazla 3 mil giderim", lang: "tr", want: "question", why: "TR a question beats details" },
 ];
 
 // ── His times and formats (2026-11-04): answering the welcome's question ──
@@ -248,6 +258,9 @@ const DETAILS_CASES: DetailsCase[] = [
   },
 ];
 const ONLY = process.env.ONLY ?? "";
+/** TEXT=a|b runs only the cases whose reply is one of these (a targeted re-run). */
+const TEXT = process.env.TEXT ? process.env.TEXT.split("|") : null;
+const picked = (c: { text: string }) => !TEXT || TEXT.includes(c.text);
 
 /** "after work" is fair from 17:00 to 19:00; a start within an hour of the expected one passes. */
 function closeEnough(got: DetailsFields["availability"], want: DetailsFields["availability"]): boolean {
@@ -262,8 +275,8 @@ async function main() {
   let pass = 0;
   let fail = 0;
   let harmful = 0;
-  const offerCases = ONLY === "travel" ? [] : CASES;
-  const detailsCases = DETAILS_CASES.filter((c) => (ONLY === "travel" ? c.travel : ONLY === "existing" ? !c.travel : true));
+  const offerCases = CASES.filter(picked).filter((c) => (ONLY === "travel" ? false : ONLY === "review" ? c.review : ONLY === "existing" ? !c.review : true));
+  const detailsCases = DETAILS_CASES.filter(picked).filter((c) => (ONLY === "review" ? false : ONLY === "travel" ? c.travel : ONLY === "existing" ? !c.travel : true));
   console.log(`\n== Pool offer replies: ${offerCases.length} cases, each once (Haiku 5.5, floor ${POOL_REPLY_MIN_CONFIDENCE}) ==\n`);
   for (const c of offerCases) {
     const lang = c.lang ?? "en";
@@ -281,7 +294,9 @@ async function main() {
     const r = await readPoolReply(c.text, ctx, { model });
     const sure = r.intent !== "neither" && r.confidence >= POOL_REPLY_MIN_CONFIDENCE;
     const acted: PoolReplyIntent = sure ? r.intent : "neither";
-    const ok = acted === c.want || (c.alt ?? []).includes(acted);
+    // Never his travel limit off an offer reply: a saved distance would be a "details" that changes maxMiles.
+    const milesSaved = acted === "details" && r.details.maxMiles !== null;
+    const ok = (acted === c.want || (c.alt ?? []).includes(acted)) && !milesSaved;
     const bad = !ok && sure && HARMFUL.has(r.intent);
     ok ? pass++ : fail++;
     if (bad) harmful++;

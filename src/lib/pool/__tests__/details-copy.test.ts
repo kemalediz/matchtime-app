@@ -54,10 +54,12 @@ describe("the question in the welcome", () => {
     expect(en).toContain("5, 7, 8, 9 or 11-a-side");
     expect(en).toContain("any time on those days and any format counts as fine");
     expect(en).toContain("how far will you travel to play, for example 5 or 10 miles?");
+    expect(en).toContain("any format counts as fine, and your travel distance stays as it is.");
     const tr = poolDetailsQuestion("tr", [6, 2]);
     expect(tr).toContain("Salı ve Cumartesi günleri hangi saatlerde oynayabilirsin?");
     expect(tr).toContain("5, 7, 8, 9 ya da 11 kişilik");
     expect(tr).toContain("Maç için ne kadar uzağa gidersin, örneğin 5 ya da 10 mil?");
+    expect(tr).toContain("her format uygun sayılır, mesafen de olduğu gibi kalır.");
   });
   it("goes in the welcome after its first paragraph, only when given", () => {
     const q = poolDetailsQuestion("en", [2]);
@@ -79,6 +81,8 @@ describe("the one later question", () => {
     expect(en).toContain("Tuesday and Saturday");
     expect(en).toContain("I won't ask again");
     expect(en).toContain("how far will you travel to play, for example 5 or 10 miles?");
+    expect(en).toContain("your travel distance stays as it is, and I won't ask again");
+    expect(poolDetailsAskText("tr", { displayName: "Ali", days: [2], manageLink: LINK })).toContain("mesafen de olduğu gibi kalır, bir daha sormam");
     expect(poolDetailsAskText("tr", { displayName: "Ali", days: [2], manageLink: LINK })).toContain("maç için ne kadar uzağa gidersin, örneğin 5 ya da 10 mil?");
     expect(en).toContain(LINK);
     expect(poolDetailsAskText("tr", { displayName: "", days: [2], manageLink: LINK })).toMatch(/^Sana uygun maçları göndermem için kısa bir soru: Salı günleri/);

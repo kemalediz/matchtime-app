@@ -81,6 +81,13 @@ describe("the prompt", () => {
     expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/\bmil\b/);
     expect(POOL_REPLY_SYSTEM_PROMPT.match(/^- "max_miles":/gm)).toHaveLength(1);
   });
+  it("a distance he states about a game is not his limit, and a question about an offer wins over details (review, 2026-12-08)", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("only 2 miles from me, nice");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("bana sadece 2 mil");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("divide by 1.6");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain('"how far is it? I only go 3 miles" is "question"');
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/stop wins over everything.*a clear yes or no to a game offer wins over a question and over details.*a question about a game offer wins over details/);
+  });
 });
 
 describe("the user turn", () => {
@@ -110,14 +117,14 @@ describe("the user turn", () => {
   it("carries MatchTime's question about his times and formats, links hidden, and a swipe-reply to it", () => {
     const ask = { sentAt: new Date("2026-10-27T10:00:00Z"), text: "What times suit you? Change them: https://matchtime.ai/r/SECRET" };
     const turn = buildPoolReplyUserTurn("after 7", { ...CTX, offers: [], detailsAsk: ask, quotedAsk: true });
-    expect(turn).toMatch(/MatchTime's question about his times and formats, sent Tue 27 Oct, 10:00:\nWhat times suit you\? Change them: <link>/);
+    expect(turn).toMatch(/MatchTime's question about his times, formats and travel distance, sent Tue 27 Oct, 10:00:\nWhat times suit you\? Change them: <link>/);
     expect(turn).not.toContain("SECRET");
     expect(turn).toMatch(/Game offers MatchTime sent him, newest first:\n\(none\)/);
-    expect(turn).toMatch(/He swipe-replied to: the question about his times and formats/);
+    expect(turn).toMatch(/He swipe-replied to: the question about his times, formats and travel distance/);
   });
   it("says when there is no question and no profile to show", () => {
     const turn = buildPoolReplyUserTurn("ok", { ...CTX, profile: null });
-    expect(turn).toMatch(/MatchTime's question about his times and formats: none/);
+    expect(turn).toMatch(/MatchTime's question about his times, formats and travel distance: none/);
     expect(turn).toMatch(/His pool profile: not shown/);
   });
 });
