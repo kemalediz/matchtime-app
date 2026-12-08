@@ -42,6 +42,7 @@ import { queuePlatformDm } from "../platform-jobs";
 import { offerPageState, organiserRecordOf, type OfferPageState } from "./accept-rules";
 import { buildPoolManageLink } from "./links";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
+import { furtherLimitOf } from "./near-miss";
 import { loadMatchOfferFacts, type MatchOfferFacts } from "./offer-facts";
 import { poolGuestGroupNotice, poolOrganiserNotice, poolPlacedText, shortDisplayName } from "./offer-copy";
 import { tellClubAboutPoolGuest } from "./guest-notice";
@@ -65,6 +66,7 @@ const OFFER_SELECT = {
   orgId: true,
   userId: true,
   distanceMiles: true,
+  wave: true,
   sentAt: true,
   outcome: true,
   ask: {
@@ -87,7 +89,7 @@ type LoadedOffer = NonNullable<Awaited<ReturnType<typeof loadOffer>>>;
 const matchLiveOf = (m: { status: string; isHistorical: boolean }) => (OPEN_MATCH_STATUSES as readonly string[]).includes(m.status) && !m.isHistorical;
 
 async function profileOf(userId: string) {
-  return db.poolProfile.findUnique({ where: { userId }, select: { status: true, language: true, displayName: true, user: { select: { phoneNumber: true } } } });
+  return db.poolProfile.findUnique({ where: { userId }, select: { status: true, language: true, displayName: true, maxMiles: true, user: { select: { phoneNumber: true } } } });
 }
 
 async function stateOf(o: LoadedOffer, profileActive: boolean, now: Date, env?: Env): Promise<OfferPageState> {
@@ -180,7 +182,15 @@ export async function loadOfferPage(offerId: string, opts: { verified: boolean; 
     state: await stateOf(o, profile?.status === "active", now, opts.env),
     // Unproved (a forwarded link), the game's facts only: his distance says
     // where he lives.
-    facts: facts ? { ...facts, places: o.ask.places, distanceMiles: opts.verified ? o.distanceMiles : null } : null,
+    // A further offer still beyond his own limit says so (review 6).
+    facts: facts
+      ? {
+          ...facts,
+          places: o.ask.places,
+          distanceMiles: opts.verified ? o.distanceMiles : null,
+          limitMiles: furtherLimitOf({ wave: o.wave, distanceMiles: opts.verified ? o.distanceMiles : null, maxMiles: profile?.maxMiles }),
+        }
+      : null,
     verified: opts.verified,
   };
 }

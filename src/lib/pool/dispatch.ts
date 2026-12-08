@@ -100,7 +100,7 @@ export async function admitPoolOfferJobs(
           }),
           tx.poolOffer.findMany({
             where: { userId: { in: userIds }, createdAt: { gte: new Date(now.getTime() - LEDGER_LOOKBACK_MS) } },
-            select: { id: true, userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, platformJobId: true },
+            select: { id: true, userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, platformJobId: true, wave: true },
           }),
           // In flight or delivered, by when (a London day is at most 25 h).
           tx.platformJob.findMany({

@@ -17,6 +17,7 @@
 import { longDayTimeLabel } from "../i18n/dates";
 import type { Lang } from "../i18n/lang";
 import { nearMissCopy } from "../i18n/pool-near-miss";
+import { displayMiles } from "./near-miss";
 import { poolCopy } from "../i18n/pool-offer";
 import { t } from "../i18n/t";
 import { joinList } from "../i18n/text";
@@ -70,7 +71,7 @@ export function regularityOf(games: number): { kind: "weekly" } | { kind: "games
 
 /** "1.8" / "1,8", at least 0.1, and whether it reads as one mile. */
 export function milesLabel(lang: Lang, miles: number): { miles: string; one: boolean } {
-  const rounded = Math.max(0.1, Math.round(miles * 10) / 10);
+  const rounded = displayMiles(miles);
   const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   return { miles: lang === "tr" ? text.replace(".", ",") : text, one: rounded === 1 };
 }
@@ -118,19 +119,27 @@ export function offerWhereOf(lang: Lang, f: Pick<PoolOfferFacts, "venueName" | "
     .join(". ");
 }
 
-/** The offer's fact lines, as the DM and the offer page both show them. */
-export function poolOfferLines(lang: Lang, f: PoolOfferFacts): string[] {
+/** The offer's facts without a further offer's line on top. On a further
+ *  offer the distance is in that line, so the "where" line leaves it out
+ *  (review 6: the distance is said once). */
+function offerFactLines(lang: Lang, f: PoolOfferFacts): string[] {
   const c = poolCopy(lang);
-  const where = `📍 ${offerWhereOf(lang, f)}`;
+  const where = `📍 ${offerWhereOf(lang, furtherLineOf(lang, f) ? { ...f, distanceMiles: null } : f)}`;
   const about = [styleOf(lang, f.playStyle), clubLineOf(lang, f.members, f.gamesLast8Weeks)].filter(Boolean).join(". ");
-  const facts = [
+  return [
     c.offer_head({ club: f.club, places: f.places, game: gameOf(lang, f) }),
     c.offer_when({ day: longDayTimeLabel(lang, f.kickoff), mins: f.durationMins }),
     where,
     about ? `🤝 ${about}` : null,
     feeLineOf(lang, f.fee),
   ].filter((x): x is string => !!x);
-  return facts;
+}
+
+/** The offer's fact lines, as the offer page and the facts reply show
+ *  them: a further offer's line first (how far, his own limit). */
+export function poolOfferLines(lang: Lang, f: PoolOfferFacts): string[] {
+  const top = furtherLineOf(lang, f);
+  return top ? [top, ...offerFactLines(lang, f)] : offerFactLines(lang, f);
 }
 
 /** A further offer's line on top (Kemal, 8 Dec 2026): how far the game
@@ -142,9 +151,10 @@ export function furtherLineOf(lang: Lang, f: Pick<PoolOfferFacts, "distanceMiles
   return nearMissCopy(lang).offer_further({ miles: d.miles, one: d.one, limit: limit.miles, limitOne: limit.one });
 }
 
+/** The offer DM: a further offer's line as its own paragraph on top. */
 export function poolOfferText(lang: Lang, f: PoolOfferFacts, links: PoolLinks): string {
   const c = poolCopy(lang);
-  return [furtherLineOf(lang, f), poolOfferLines(lang, f).join("\n"), c.offer_cta({ link: links.tapLink }), c.footer({ link: links.manageLink })]
+  return [furtherLineOf(lang, f), offerFactLines(lang, f).join("\n"), c.offer_cta({ link: links.tapLink }), c.footer({ link: links.manageLink })]
     .filter((x): x is string => !!x)
     .join("\n\n");
 }

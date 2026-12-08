@@ -56,6 +56,7 @@ import { friendLinkPath } from "../friend-link/token";
 import { friendLinkCopy } from "../i18n/friend-link";
 import { applyManageAction } from "./manage";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
+import { POOL_FURTHER_WAVE, furtherLimitOf } from "./near-miss";
 import { loadMatchOfferFacts } from "./offer-facts";
 import {
   poolReplyFactsText,
@@ -419,11 +420,14 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
       if (!slot) return null;
       const [facts, row] = await Promise.all([
         loadMatchOfferFacts(o.matchId, c.now),
-        db.poolOffer.findUnique({ where: { id: o.id }, select: { distanceMiles: true, ask: { select: { places: true } } } }),
+        db.poolOffer.findUnique({ where: { id: o.id }, select: { distanceMiles: true, wave: true, ask: { select: { places: true } } } }),
       ]);
       if (!facts || !row) return null;
+      // A further offer still beyond his own limit says so (review 6).
+      const maxMiles = row.wave === POOL_FURTHER_WAVE ? (await db.poolProfile.findUnique({ where: { userId: c.userId }, select: { maxMiles: true } }))?.maxMiles : null;
+      const limitMiles = furtherLimitOf({ wave: row.wave, distanceMiles: row.distanceMiles, maxMiles });
       await send(
-        poolReplyFactsText(c.lang, { ...facts, places: row.ask.places, distanceMiles: row.distanceMiles }, { state: o.state, tapLink: tapLink(o.id), manageLink: await manage() }),
+        poolReplyFactsText(c.lang, { ...facts, places: row.ask.places, distanceMiles: row.distanceMiles, limitMiles }, { state: o.state, tapLink: tapLink(o.id), manageLink: await manage() }),
         o.id,
       );
       return "pool-reply-facts";

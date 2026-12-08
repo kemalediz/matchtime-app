@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { londonDateTimeToUtc } from "../../london-time";
-import { poolOfferText, type PoolOfferFacts } from "../../pool/offer-copy";
+import { poolOfferLines, poolOfferText, poolReplyFactsText, type PoolOfferFacts } from "../../pool/offer-copy";
 import { POOL_NEAR_MISS_MAX_MILES } from "../../pool/near-miss";
 import { poolNearMissEn } from "../pool-near-miss.en";
 import { POOL_NEAR_MISS_TABLES, nearMissCopy, panelAskedLine } from "../pool-near-miss";
@@ -87,16 +87,32 @@ describe("panelAskedLine: the usual line, or nearby and further apart", () => {
 });
 
 describe("the further offer DM: how far and his own limit on top, then the usual offer", () => {
-  it("EN, the 7 Dec case", () => {
+  it("EN, the 7 Dec case: the distance is said once, in the line on top (review 6)", () => {
     const text = poolOfferText("en", { ...FACTS, limitMiles: 3 }, LINKS);
     const usual = poolOfferText("en", FACTS, LINKS);
-    expect(text).toBe(`📏 This game is 11.7 miles away, further than your 3 miles. Want it anyway?\n\n${usual}`);
+    expect(usual).toContain("📍 *Goals North Cheam*, Cheam Common Rd, Worcester Park KT4 8RH. 11.7 miles from you");
+    expect(text).toBe(
+      `📏 This game is 11.7 miles away, further than your 3 miles. Want it anyway?\n\n${usual.replace(". 11.7 miles from you", "")}`,
+    );
+    expect(text.match(/11\.7/g)).toHaveLength(1);
   });
 
   it("TR", () => {
     const text = poolOfferText("tr", { ...FACTS, limitMiles: 3 }, LINKS);
     expect(text.split("\n\n")[0]).toBe("📏 Bu maç 11,7 mil uzaklıkta, senin 3 millik sınırından daha uzak. Yine de ister misin?");
-    expect(text.endsWith(poolOfferText("tr", FACTS, LINKS))).toBe(true);
+    expect(text.match(/11,7/g)).toHaveLength(1);
+    expect(text).not.toContain("sana 11,7 mil");
+  });
+
+  it("the offer page and the facts reply say it too, with the distance once", () => {
+    const lines = poolOfferLines("en", { ...FACTS, limitMiles: 3 });
+    expect(lines[0]).toBe("📏 This game is 11.7 miles away, further than your 3 miles. Want it anyway?");
+    expect(lines.join("\n").match(/11\.7/g)).toHaveLength(1);
+    const reply = poolReplyFactsText("tr", { ...FACTS, limitMiles: 3 }, { state: "open", ...LINKS });
+    expect(reply).toContain("📏 Bu maç 11,7 mil uzaklıkta, senin 3 millik sınırından daha uzak.");
+    expect(reply.match(/11,7/g)).toHaveLength(1);
+    // A normal offer's page keeps its distance line.
+    expect(poolOfferLines("en", FACTS).join("\n")).toContain("11.7 miles from you");
   });
 
   it("one mile reads as one mile", () => {

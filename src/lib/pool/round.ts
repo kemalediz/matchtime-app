@@ -54,7 +54,7 @@ import { POOL_OFFER_PURPOSE, stampUnreportedDeliveries } from "./dispatch";
 import { isPoolOffersEnabled, poolOffersOpenForClub, poolSwitchUnread } from "./flags";
 import { buildPoolManageLink } from "./links";
 import { OPEN_MATCH_STATUSES, reachableCount, type CandidateExclusion } from "./matching-rules";
-import { POOL_FURTHER_WAVE, isFurtherOffer, isPoolNearMissEnabled } from "./near-miss";
+import { POOL_FURTHER_WAVE, furtherLimitOf, furtherRecheckDue, isFurtherOffer, isPoolNearMissEnabled } from "./near-miss";
 import { loadMatchOfferFacts } from "./offer-facts";
 import { poolOfferText, poolPausedText } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
@@ -263,7 +263,7 @@ async function sendWave(
       prepared.push({
         userId: c.userId,
         distanceMiles: c.distanceMiles,
-        limitMiles: isFurther ? c.row.maxMiles : null,
+        limitMiles: furtherLimitOf({ wave, distanceMiles: c.distanceMiles, maxMiles: c.row?.maxMiles }),
         phone,
         lang: normaliseLang(profile.language),
         manageLink: await buildPoolManageLink(c.userId),
@@ -365,10 +365,12 @@ async function sendWave(
  * is due. Off: returns at once, nothing read. The cheap checks come first
  * (the round's own offers), so a poll reads the candidates only when the
  * wave could go now: the in-range players cannot fill, or its later time
- * has come. Returns how many offers were queued.
+ * has come. A full look that found nobody further marks the ask
+ * (`furtherRecheckDue`, review 3) and the sweep looks again only after
+ * `NEAR_MISS_RECHECK_MINS`. Returns how many offers were queued.
  */
 async function sendFurtherWaveIfDue(
-  ask: { id: string; matchId: string },
+  ask: { id: string; matchId: string; createdAt?: Date; updatedAt?: Date },
   a: { placesOpen: number; cutoff: Date },
   now: Date,
   env: Env | undefined,
@@ -395,9 +397,16 @@ async function sendFurtherWaveIfDue(
     // Not due either way: stop here.
     const best = furtherWave({ ...facts, further: POOL_ROUND.maxOffers, inRangeLeft: 0 });
     if (best.kind !== "send") return 0;
+    // Nobody further at the last look: not again until it is due.
+    if (ask.createdAt && ask.updatedAt && !furtherRecheckDue({ createdAt: ask.createdAt, updatedAt: ask.updatedAt, now })) return 0;
     const found = await findPoolCandidates(ask.matchId, { now, env });
     if (found.selection.gate || !found.ctx) return 0;
     const next = furtherWave({ ...facts, further: found.selection.further?.length ?? 0, inRangeLeft: found.selection.eligible.length });
+    if (next.kind === "none" && next.reason === "nobody") {
+      // The mark: the open ask's own updatedAt (nothing else writes it while open).
+      await db.poolAsk.updateMany({ where: { id: ask.id, status: "open" }, data: { updatedAt: now } });
+      return 0;
+    }
     if (next.kind !== "send") return 0;
     return await sendWave(ask.id, POOL_FURTHER_WAVE, now, env, next.size, found);
   } catch (err) {
@@ -491,6 +500,7 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
         places: true,
         via: true,
         createdAt: true,
+        updatedAt: true,
         org: { select: { featurePlayerPool: true, openSquad: true } },
         match: { select: { date: true, status: true, isHistorical: true } },
       },

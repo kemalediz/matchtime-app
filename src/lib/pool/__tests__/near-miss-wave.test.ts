@@ -178,6 +178,31 @@ describe("the sweep", () => {
     expect(candidates.findPoolCandidates).not.toHaveBeenCalled();
   });
 
+  it("review 3: a full look that finds nobody further marks the round (its updatedAt) and sends nothing", async () => {
+    sel.further = [];
+    dbMock.poolAsk.updateMany.mockResolvedValue({ count: 1 });
+    dbMock.poolOffer.findMany.mockResolvedValue([
+      { wave: 1, sentAt: delivered, outcome: null },
+      { wave: 1, sentAt: delivered, outcome: null },
+    ]);
+    expect((await sweepPool(NOW, ON)).queued).toBe(0);
+    expect(candidates.findPoolCandidates).toHaveBeenCalledTimes(1);
+    expect(dbMock.poolAsk.updateMany).toHaveBeenCalledWith({ where: { id: "ask1", status: "open" }, data: { updatedAt: NOW } });
+  });
+
+  it("review 3: marked 10 minutes ago, nobody is read again until 30 minutes have passed", async () => {
+    const createdAt = new Date(NOW.getTime() - 3 * 3600_000);
+    dbMock.poolAsk.findMany.mockResolvedValue([{ ...ASK, createdAt, updatedAt: new Date(NOW.getTime() - 10 * 60_000) }]);
+    dbMock.poolOffer.findMany.mockResolvedValue([
+      { wave: 1, sentAt: delivered, outcome: null },
+      { wave: 1, sentAt: delivered, outcome: null },
+    ]);
+    expect((await sweepPool(NOW, ON)).queued).toBe(0);
+    expect(candidates.findPoolCandidates).not.toHaveBeenCalled();
+    dbMock.poolAsk.findMany.mockResolvedValue([{ ...ASK, createdAt, updatedAt: new Date(NOW.getTime() - 31 * 60_000) }]);
+    expect((await sweepPool(NOW, ON)).queued).toBe(2);
+  });
+
   it("in range could fill and the later wave is not due: nothing read, nothing sent", async () => {
     dbMock.poolOffer.findMany.mockResolvedValue([1, 2, 3, 4].map(() => ({ wave: 1, sentAt: delivered, outcome: null })));
     expect((await sweepPool(NOW, ON)).queued).toBe(0);

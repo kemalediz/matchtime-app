@@ -126,7 +126,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
     db.poolBlock.findMany({ where: { orgId: ctx.orgId, userId: { in: userIds } }, select: { userId: true } }),
     db.poolOffer.findMany({
       where: { userId: { in: userIds }, OR: [{ matchId }, { createdAt: { gte: new Date(now.getTime() - LEDGER_LOOKBACK_MS) } }] },
-      select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, platformJobId: true },
+      select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, platformJobId: true, wave: true },
     }),
     db.attendance.findMany({
       where: {
@@ -165,6 +165,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
     outcome: o.outcome,
     resolvedAt: o.resolvedAt,
     jobSendAfter: (o.platformJobId && sendAfter.get(o.platformJobId)) || null,
+    wave: o.wave,
   }));
 
   const rows = candidateRowsOf(

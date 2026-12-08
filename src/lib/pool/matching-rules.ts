@@ -60,7 +60,7 @@ import { nearestMiles, type Point } from "../club-discovery-rules";
 import { gamesOverlap } from "../partner-ask-rules";
 import { availableFor } from "./availability";
 import { playerCapRefusal, type OfferLedgerEntry } from "./caps";
-import { POOL_NEAR_MISS_MAX_MILES } from "./near-miss";
+import { POOL_NEAR_MISS_MAX_MILES, displayMiles } from "./near-miss";
 import { POOL_TRAVEL_MILES, type AvailabilityRange } from "./rules";
 import { sportHasFormats, type PoolSportChoiceKey, type PoolSportKey, type SportLevel } from "./sports";
 import { compareTurnUp, type TurnUpRecord } from "./turn-up";
@@ -161,7 +161,9 @@ export type PoolReach = "own" | "further";
 
 function inReach(miles: number, maxMiles: number, reach: PoolReach): boolean {
   if (reach === "own") return withinTravel(miles, maxMiles);
-  return !withinTravel(miles, maxMiles) && miles <= POOL_NEAR_MISS_MAX_MILES + MILES_EPSILON;
+  // Beyond his limit as the DM shows the miles (review 4): 3.03 reads as
+  // "3", not further than his 3. Wave 1 still judges the exact distance.
+  return !withinTravel(miles, maxMiles) && displayMiles(miles) > Math.min(maxMiles, MAX_TRAVEL_MILES) && miles <= POOL_NEAR_MISS_MAX_MILES + MILES_EPSILON;
 }
 
 /**

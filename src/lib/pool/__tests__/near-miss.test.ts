@@ -9,8 +9,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { KM_PER_MILE } from "../../club-discovery-rules";
 import { londonDateTimeToUtc } from "../../london-time";
 import { candidateExclusion, selectCandidates, type PoolCandidateRow, type PoolMatchContext } from "../matching-rules";
+import { playerCapRefusal } from "../caps";
+import { ledgerEntryOf } from "../candidate-rows";
 import {
   POOL_FURTHER_WAVE,
+  NEAR_MISS_RECHECK_MINS,
+  displayMiles,
+  furtherLimitOf,
+  furtherRecheckDue,
   POOL_NEAR_MISS_ENV,
   POOL_NEAR_MISS_MAX_MILES,
   isFurtherOffer,
@@ -252,5 +258,61 @@ describe("offerCountsByReach: the match page's counts", () => {
         { wave: 3, sentAt: null },
       ]),
     ).toEqual({ nearby: 2, further: 2 });
+  });
+});
+
+describe("review 1: a no to a further offer starts no decline cooldown", () => {
+  const declined = (further: boolean) => ({ orgId: "club", at: new Date(NOW.getTime() - 3 * 24 * 3600_000), outcome: "declined" as const, resolvedAt: new Date(NOW.getTime() - 3 * 24 * 3600_000), further });
+  it("a no to a further offer: the club's in-range games may still be offered", () => {
+    expect(playerCapRefusal([declined(true)], "club", NOW)).toBeNull();
+  });
+  it("a no to an in-range offer: the cooldown, as before", () => {
+    expect(playerCapRefusal([declined(false)], "club", NOW)).toBe("decline-cooldown");
+  });
+  it("the ledger knows the wave", () => {
+    const raw = { userId: "u1", matchId: "m", orgId: "club", sentAt: NOW, createdAt: NOW, outcome: "declined", resolvedAt: NOW, jobSendAfter: null };
+    expect(ledgerEntryOf({ ...raw, wave: 3 }).further).toBe(true);
+    expect(ledgerEntryOf({ ...raw, wave: 1 }).further).toBeFalsy();
+    expect(ledgerEntryOf(raw).further).toBeFalsy();
+  });
+});
+
+describe("review 4: beyond his limit is judged on the miles the DM shows", () => {
+  it("displayMiles rounds to a tenth, at least 0.1", () => {
+    expect(displayMiles(3.03)).toBe(3);
+    expect(displayMiles(3.06)).toBe(3.1);
+    expect(displayMiles(0.01)).toBe(0.1);
+  });
+  it("3.03 miles with a limit of 3 reads as 3: never a further offer (wave 1 judges his exact distance, as before)", () => {
+    const r = row({ userId: "edge", area: north(3.03) });
+    expect(candidateExclusion(ctx, r, NOW)).toBe("too-far");
+    expect(candidateExclusion(ctx, r, NOW, "further")).toBe("too-far");
+    expect(selectCandidates(ctx, [r], NOW, NOW, { further: true }).further).toEqual([]);
+  });
+  it("3.06 miles reads as 3.1: a further offer", () => {
+    expect(candidateExclusion(ctx, row({ area: north(3.06) }), NOW, "further")).toBeNull();
+  });
+  it("furtherLimitOf: his limit only on a further offer still beyond it as shown", () => {
+    expect(furtherLimitOf({ wave: 3, distanceMiles: 11.7, maxMiles: 3 })).toBe(3);
+    expect(furtherLimitOf({ wave: 3, distanceMiles: 3.03, maxMiles: 3 })).toBeNull();
+    expect(furtherLimitOf({ wave: 1, distanceMiles: 11.7, maxMiles: 3 })).toBeNull();
+    expect(furtherLimitOf({ wave: 3, distanceMiles: null, maxMiles: 3 })).toBeNull();
+    // He has since raised his own limit past it: a normal offer to him now.
+    expect(furtherLimitOf({ wave: 3, distanceMiles: 11.7, maxMiles: 15 })).toBeNull();
+    expect(furtherLimitOf({ wave: 3, distanceMiles: 11.7, maxMiles: null })).toBeNull();
+  });
+});
+
+describe("review 3: after finding nobody further, the round looks again only every 30 minutes", () => {
+  const created = new Date(NOW.getTime() - 3 * 3600_000);
+  it("never marked (updatedAt at creation): due", () => {
+    expect(furtherRecheckDue({ createdAt: created, updatedAt: new Date(created.getTime() + 50), now: NOW })).toBe(true);
+  });
+  it("marked 10 minutes ago: not due", () => {
+    expect(furtherRecheckDue({ createdAt: created, updatedAt: new Date(NOW.getTime() - 10 * MIN), now: NOW })).toBe(false);
+  });
+  it("marked 30 minutes ago: due", () => {
+    expect(NEAR_MISS_RECHECK_MINS).toBe(30);
+    expect(furtherRecheckDue({ createdAt: created, updatedAt: new Date(NOW.getTime() - 30 * MIN), now: NOW })).toBe(true);
   });
 });

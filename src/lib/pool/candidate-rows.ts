@@ -11,6 +11,7 @@ import type { Point } from "../club-discovery-rules";
 import { guestDoorShut, type GuestDoorMembership } from "../guest-door-rules";
 import type { OfferLedgerEntry } from "./caps";
 import type { PoolCandidateRow, PoolMatchContext } from "./matching-rules";
+import { POOL_FURTHER_WAVE } from "./near-miss";
 import { offerNeverReachedHim } from "./round-rules";
 import { poolSportOfClubSport, type SportLevel } from "./sports";
 import { turnUpRecordOf } from "./turn-up";
@@ -69,6 +70,8 @@ export interface RawOffer {
   resolvedAt: Date | null;
   /** The send time its platform job is held to, while unsent. */
   jobSendAfter: Date | null;
+  /** 3: a further offer (`near-miss.ts`). Absent: read as in range. */
+  wave?: number;
 }
 
 export interface RawPerUser {
@@ -101,6 +104,7 @@ export function ledgerEntryOf(o: RawOffer): OfferLedgerEntry {
     at: offerCountsAt(o),
     outcome: isOneOf(POOL_OFFER_OUTCOMES, o.outcome) ? (o.outcome as PoolOfferOutcome) : null,
     resolvedAt: o.resolvedAt,
+    ...(o.wave === POOL_FURTHER_WAVE ? { further: true } : {}),
   };
 }
 

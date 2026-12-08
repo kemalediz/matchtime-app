@@ -358,9 +358,9 @@ export default function PlayerGuidePage() {
         code. Open WhatsApp and press send, from the phone of the person
         who&apos;ll play: it confirms that number. MatchTime can&apos;t
         message you until you&apos;ve sent it, so you&apos;re not in before
-        then. The code works for up to {POOL_CONFIRM.codeTtlDays}{" "}days. From
-        a profile that already has your phone number, you&apos;re in straight
-        away, with no code.
+        then. The code works for up to {POOL_CONFIRM.codeTtlDays} days.{" "}
+        From a profile that already has your phone number, you&apos;re in
+        straight away, with no code.
       </p>
       <p>
         Once you&apos;re in, MatchTime asks you on WhatsApp which times

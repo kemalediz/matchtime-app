@@ -22,7 +22,9 @@
  *   day   the LONDON CALENDAR day (rules.ts says so), so a 25-hour autumn
  *         Sunday is one day and 00:30 BST is the new day.
  *   decline cooldown  `declineCooldownDays` after he declined a club, that
- *         club cannot offer him again (other clubs can).
+ *         club cannot offer him again (other clubs can). A no to a FURTHER
+ *         offer (beyond his own limit, `near-miss.ts`) does not count: he
+ *         said no to the distance, not to the club.
  *
  * THE PLATFORM CAPS (plan 4.3): at most 20 pool DMs in any rolling hour and
  * 100 a London day, on top of the bot's DM pacing. `platformRoom` says how
@@ -78,6 +80,9 @@ export interface OfferLedgerEntry {
   at: Date;
   outcome: PoolOfferOutcome | null;
   resolvedAt: Date | null;
+  /** A further offer (beyond his own limit, `near-miss.ts`): his no to it
+   *  was about the distance, so it starts no decline cooldown. */
+  further?: boolean;
 }
 
 export type PlayerCapRefusal = "day-cap" | "week-cap" | "decline-cooldown";
@@ -102,7 +107,7 @@ export function playerCapRefusal(ledger: readonly OfferLedgerEntry[], orgId: str
   }
 
   const cooldownFrom = t - POOL_CAPS.declineCooldownDays * DAY_MS;
-  if (ledger.some((e) => e.orgId === orgId && e.outcome === "declined" && (e.resolvedAt ?? e.at).getTime() > cooldownFrom)) {
+  if (ledger.some((e) => e.orgId === orgId && e.outcome === "declined" && !e.further && (e.resolvedAt ?? e.at).getTime() > cooldownFrom)) {
     return "decline-cooldown";
   }
   return null;
