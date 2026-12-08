@@ -36,6 +36,7 @@
  * Never throws: a failure is logged and the DM carries on as before.
  */
 import { db } from "../db";
+import { appUrl } from "../app-url";
 import { withOrgAiBudget } from "../ai-budget";
 import { REPLY_PRIORITY } from "../dm-reply-priority";
 import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
@@ -55,10 +56,17 @@ import {
   parseGuestJoinAboutKey,
 } from "./guest-group-invite-rules";
 import { inviteQuestionForModel, readInviteReply } from "./invite-reply-reader";
+import { buildPoolInvitationsLink } from "./links";
 
 type Env = Record<string, string | undefined>;
 
-export type GuestInviteReplyHandled = "guest-invite-yes" | "guest-invite-no" | "guest-invite-answered" | "guest-invite-club-yes" | "guest-invite-club-no";
+export type GuestInviteReplyHandled =
+  | "guest-invite-yes"
+  | "guest-invite-no"
+  | "guest-invite-which"
+  | "guest-invite-duplicate"
+  | "guest-invite-club-yes"
+  | "guest-invite-club-no";
 
 export interface GuestInviteReplyResult {
   handled: GuestInviteReplyHandled;
@@ -85,30 +93,70 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
 
 /** One question out to him, as the rules see it, with what acting needs. */
 type Ask =
-  | { key: string; sentAt: Date; quoted: boolean; role: "guest"; invitationId: string; orgId: string; club: string; text: string | null; jobId: string }
-  | { key: string; sentAt: Date; quoted: boolean; role: "organiser"; invitationId: string; orgId: string; text: string | null; jobId: string };
+  | { key: string; sentAt: Date; quoted: boolean; role: "guest"; invitationId: string; orgId: string; club: string; text: string | null; jobId: string; phone: string }
+  | { key: string; sentAt: Date; quoted: boolean; role: "organiser"; invitationId: string; orgId: string; text: string | null; jobId: string; phone: string };
+
+const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
+
+/** The questions out to him and the one this DM answers, or null. Shared
+ *  by the reply itself and the bench-offer guard (`dmAnswersInviteQuestion`). */
+async function findAnswered(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], now: Date): Promise<{ asks: Ask[]; ask: Ask; quoted: boolean } | null> {
+  const since = new Date(now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS);
+  const asks = [...(await guestAsks(input, phones, since)), ...(await organiserAsks(input, phones, since))];
+  if (asks.length === 0) return null;
+  const newestOtherDmAt = await newestOtherDm(input.userId, phones, asks);
+  const pick = inviteQuestionAnswered({
+    asks,
+    quotedSomething: !!(input.quote && (input.quote.id || input.quote.text || input.quote.botJobId)),
+    newestOtherDmAt,
+    now,
+  });
+  const ask = pick ? asks.find((a) => a.key === pick.key) : undefined;
+  return pick && ask ? { asks, ask, quoted: pick.quoted } : null;
+}
+
+const phonesOf = (raw: Array<string | null | undefined>) => [...new Set(raw.map((p) => (p ? e164Digits(p) : null)).filter((p): p is string => !!p))];
+
+/**
+ * Is this DM an answer to a group invite question (the quoted one, or the
+ * newest DM MatchTime sent him)? For the steps that run BEFORE this one and
+ * read a bare yes or no without knowing which message it answers (the
+ * bench offer): they stand aside when it is. False with the flag off, and
+ * on any failure. No model.
+ */
+export async function dmAnswersInviteQuestion(input: {
+  userId: string;
+  phones: Array<string | null | undefined>;
+  quote: GuestInviteReplyInput["quote"];
+  now?: Date;
+  env?: Env;
+}): Promise<boolean> {
+  try {
+    if (!isGuestGroupInviteEnabled(input.env ?? process.env)) return false;
+    const phones = phonesOf(input.phones);
+    if (phones.length === 0) return false;
+    return (await findAnswered(input, phones, input.now ?? new Date())) !== null;
+  } catch (err) {
+    console.error(`[guest-invite-reply] ${input.userId}: invite check failed:`, err instanceof Error ? err.message : "failed");
+    return false;
+  }
+}
 
 export async function answerGuestInviteReply(input: GuestInviteReplyInput): Promise<GuestInviteReplyResult | null> {
   const now = input.now ?? new Date();
   const env = input.env ?? process.env;
+  const marker = markerKey(input.waMessageId);
+  // Taken back when the DM goes on to the other handlers, so a re-delivery
+  // goes on the same way; kept when it was handled here.
+  const release = () => db.sentNotification.deleteMany({ where: { key: marker } }).catch(() => undefined);
   try {
     if (!isGuestGroupInviteEnabled(env)) return null;
-    const phones = [...new Set(input.phones.map((p) => (p ? e164Digits(p) : null)).filter((p): p is string => !!p))];
+    const phones = phonesOf(input.phones);
     if (phones.length === 0) return null;
-    const since = new Date(now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS);
 
-    const asks = [...(await guestAsks(input, phones, since)), ...(await organiserAsks(input, phones, since))];
-    if (asks.length === 0) return null;
-
-    const newestOtherDmAt = await newestOtherDm(input.userId, phones, asks);
-    const pick = inviteQuestionAnswered({
-      asks,
-      quotedSomething: !!(input.quote && (input.quote.id || input.quote.text || input.quote.botJobId)),
-      newestOtherDmAt,
-      now,
-    });
-    const ask = pick ? asks.find((a) => a.key === pick.key) : undefined;
-    if (!pick || !ask) return null;
+    const found = await findAnswered(input, phones, now);
+    if (!found) return null;
+    const { asks, ask, quoted } = found;
 
     // An organiser answers only while he is one, and only a question still
     // waiting for the club (his yes given, theirs not, open).
@@ -119,7 +167,7 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
         where: { id: ask.invitationId },
         select: { orgId: true, userId: true, status: true, origin: true, playerYesAt: true, clubYesAt: true },
       });
-      if (!row || row.orgId !== ask.orgId || row.status !== "open" || row.origin !== GUEST_INVITE_ORIGIN || !row.playerYesAt || row.clubYesAt) return null;
+      if (!row || row.orgId !== ask.orgId || !waitingForClub(row)) return null;
       const organiser = await db.membership.findFirst({
         where: { userId: input.userId, orgId: ask.orgId, leftAt: null, role: { in: ["OWNER", "ADMIN"] }, ...ORDINARY_MEMBER_WHERE },
         select: { role: true },
@@ -130,11 +178,12 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
       guestUserId = row.userId;
     }
 
-    // One delivery, read once.
+    // One delivery, read once: a re-delivery of a DM handled here is
+    // answered "duplicate", never passed on to the Q&A.
     try {
-      await db.sentNotification.create({ data: { key: `guest-invite-reply:${input.waMessageId}`, kind: "guest-invite-reply" } });
+      await db.sentNotification.create({ data: { key: marker, kind: "guest-invite-reply" } });
     } catch {
-      return null;
+      return { handled: "guest-invite-duplicate", invitationId: ask.invitationId, outcome: "duplicate" };
     }
 
     const clubName = ask.role === "guest" ? ask.club : club!.name;
@@ -145,23 +194,67 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
         club: clubName,
         question: inviteQuestionForModel(ask.role, clubName, ask.role === "guest" ? ask.text : null),
         askedAt: ask.sentAt,
-        quoted: pick.quoted,
+        quoted,
       }),
     );
     console.log(`[guest-invite-reply] ${input.userId}: ${ask.role} reply to invitation ${ask.invitationId} read ${reading.answer} (${reading.confidence.toFixed(2)})`);
-    if (reading.answer === "neither") return null;
+    if (reading.answer === "neither") {
+      await release();
+      return null;
+    }
 
-    if (ask.role === "guest") return await actAsGuest(ask, reading.answer, input.userId, phones[0], now, env);
-    return await actAsOrganiser(ask, reading.answer, { userId: input.userId, guestUserId: guestUserId!, phone: phones[0], language: club!.language, now, env });
+    // BOTH-AGREE (review of 4a579542, 1): with more than one question of his
+    // waiting and a plain DM, "yes" cannot say which guest (or club) it is
+    // for, and the model never sees a name. Nothing is answered; he is asked
+    // to swipe-reply to the right message or use the card or his page.
+    if (!quoted && (await waitingCount(ask.role, asks)) > 1) {
+      if (ask.role === "guest") {
+        const lang = await guestLanguageFor(input.userId, ask.orgId);
+        await queuePlatformDm({ phone: ask.phone, purpose: "club-invite-reply", refId: ask.invitationId, text: guestGroupInviteCopy(lang).reply_which_guest({ link: await buildPoolInvitationsLink(input.userId) }) });
+      } else {
+        await replyToOrganiser(ask.orgId, ask.phone, guestGroupInviteCopy(club!.language).reply_which_club({ link: appUrl(GUEST_HISTORY_PATH) }));
+      }
+      return { handled: "guest-invite-which", invitationId: ask.invitationId, outcome: "which" };
+    }
+
+    const done =
+      ask.role === "guest"
+        ? await actAsGuest(ask, reading.answer, input.userId, now, env)
+        : await actAsOrganiser(ask, reading.answer, { userId: input.userId, guestUserId: guestUserId!, language: club!.language, now, env });
+    if (!done) await release();
+    return done;
   } catch (err) {
     console.error(`[guest-invite-reply] ${input.userId}: reply not read:`, err instanceof Error ? err.message : "failed");
     return null;
   }
 }
 
+/** The guest card on the Guests page (`club-invitation.ts` GUEST_HISTORY_PATH). */
+const GUEST_HISTORY_PATH = "/admin/guests?tab=history";
+
+function waitingForClub(row: { status: string; origin: string; playerYesAt: Date | null; clubYesAt: Date | null }): boolean {
+  return row.status === "open" && row.origin === GUEST_INVITE_ORIGIN && !!row.playerYesAt && !row.clubYesAt;
+}
+
+/** How many of his questions of this kind are still waiting for him. */
+async function waitingCount(role: Ask["role"], asks: Ask[]): Promise<number> {
+  const mine = asks.filter((a) => a.role === role);
+  // A guest's questions are loaded open with his answer still to give.
+  if (role === "guest" || mine.length < 2) return mine.length;
+  const rows = await db.clubInvitation.findMany({
+    where: { id: { in: [...new Set(mine.map((a) => a.invitationId))] } },
+    select: { id: true, status: true, origin: true, playerYesAt: true, clubYesAt: true },
+  });
+  return rows.filter(waitingForClub).length;
+}
+
+function replyToOrganiser(orgId: string, phone: string, text: string) {
+  return db.botJob.create({ data: { orgId, kind: "dm", phone, text, ...REPLY_PRIORITY } });
+}
+
 /** His open guest questions (his own yes not given yet) whose DM reached
  *  this number in the window. */
-async function guestAsks(input: GuestInviteReplyInput, phones: string[], since: Date): Promise<Ask[]> {
+async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date): Promise<Ask[]> {
   const invs = await db.clubInvitation.findMany({
     where: { userId: input.userId, status: "open", origin: GUEST_INVITE_ORIGIN, playerYesAt: null },
     select: { id: true, orgId: true, org: { select: { name: true } } },
@@ -169,31 +262,38 @@ async function guestAsks(input: GuestInviteReplyInput, phones: string[], since: 
   if (invs.length === 0) return [];
   const jobs = await db.platformJob.findMany({
     where: { kind: "dm", purpose: "club-invite-ask", refId: { in: invs.map((i) => i.id) }, phone: { in: phones }, sentAt: { not: null, gte: since } },
-    select: { id: true, refId: true, sentAt: true, waMessageId: true, text: true },
+    select: { id: true, refId: true, sentAt: true, waMessageId: true, text: true, phone: true },
   });
   const out: Ask[] = [];
   for (const j of jobs) {
     const i = invs.find((x) => x.id === j.refId);
-    if (!i || !j.sentAt) continue;
+    if (!i || !j.sentAt || !j.phone) continue;
     const quoted = !!input.quote && ((!!input.quote.id && sameWhatsAppMessage(input.quote.id, j.waMessageId)) || sameText(input.quote.text, j.text));
-    out.push({ key: `guest:${i.id}`, sentAt: j.sentAt, quoted, role: "guest", invitationId: i.id, orgId: i.orgId, club: i.org.name, text: j.text, jobId: j.id });
+    out.push({ key: `guest:${i.id}`, sentAt: j.sentAt, quoted, role: "guest", invitationId: i.id, orgId: i.orgId, club: i.org.name, text: j.text, jobId: j.id, phone: j.phone });
   }
   return out;
 }
 
 /** The organisers' "wants to join" DM copies that reached this number in
- *  the window, newest per invitation. */
-async function organiserAsks(input: GuestInviteReplyInput, phones: string[], since: Date): Promise<Ask[]> {
+ *  the window, newest per invitation. Read only for someone who is an
+ *  owner or admin of a club (review of 4a579542, 3: the BotJob read is by
+ *  phone, which has no index, so it is never run for every DM). */
+async function organiserAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date): Promise<Ask[]> {
+  const organiser = await db.membership.findFirst({
+    where: { userId: input.userId, leftAt: null, role: { in: ["OWNER", "ADMIN"] }, ...ORDINARY_MEMBER_WHERE },
+    select: { orgId: true },
+  });
+  if (!organiser) return [];
   const jobs = await db.botJob.findMany({
     where: { kind: "dm", phone: { in: phones }, aboutKey: { startsWith: GUEST_JOIN_ABOUT_PREFIX }, sentAt: { not: null, gte: since } },
-    select: { id: true, orgId: true, aboutKey: true, sentAt: true, text: true },
+    select: { id: true, orgId: true, aboutKey: true, sentAt: true, text: true, phone: true },
   });
   const byInvitation = new Map<string, Ask>();
   for (const j of jobs) {
     const id = parseGuestJoinAboutKey(j.aboutKey);
-    if (!id || !j.sentAt) continue;
+    if (!id || !j.sentAt || !j.phone) continue;
     const quoted = !!input.quote && (input.quote.botJobId === j.id || sameText(input.quote.text, j.text));
-    const ask: Ask = { key: `club:${id}:${j.id}`, sentAt: j.sentAt, quoted, role: "organiser", invitationId: id, orgId: j.orgId, text: j.text, jobId: j.id };
+    const ask: Ask = { key: `club:${id}:${j.id}`, sentAt: j.sentAt, quoted, role: "organiser", invitationId: id, orgId: j.orgId, text: j.text, jobId: j.id, phone: j.phone };
     const had = byInvitation.get(id);
     // A quoted copy wins; otherwise the newest.
     if (!had || (quoted && !had.quoted) || (quoted === had.quoted && j.sentAt > had.sentAt)) byInvitation.set(id, ask);
@@ -202,7 +302,8 @@ async function organiserAsks(input: GuestInviteReplyInput, phones: string[], sin
 }
 
 /** The newest DM MatchTime sent him that is none of the questions: a club
- *  BotJob, a platform job or a scheduled DM, only ones really sent. */
+ *  BotJob, a platform job or a scheduled DM, only ones really sent. Run
+ *  only when a question is out. */
 async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Promise<Date | null> {
   const botIds = asks.filter((a) => a.role === "organiser").map((a) => a.jobId);
   const platformIds = asks.filter((a) => a.role === "guest").map((a) => a.jobId);
@@ -215,38 +316,36 @@ async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Pro
   return times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null;
 }
 
-async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no", userId: string, phone: string, now: Date, env: Env): Promise<GuestInviteReplyResult> {
+async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no", userId: string, now: Date, env: Env): Promise<GuestInviteReplyResult | null> {
   const result = await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : "no", now, env });
-  const base = { invitationId: ask.invitationId, outcome: result };
+  // Closed meanwhile, already a member, not his: not an answer to anything
+  // open, so the DM goes on to the other handlers (review of 4a579542, 6).
+  if (result !== "waiting-club" && result !== "link-sent" && result !== "passed-on" && result !== "declined") return null;
   const lang = await guestLanguageFor(userId, ask.orgId);
   const c = guestGroupInviteCopy(lang);
-  // His one line. When both have said yes, the link (or "passed on") is
-  // already on its way from the state machine: nothing more from here.
+  // His one line, to the number the question went to. When both have said
+  // yes, the link (or "passed on") is already on its way: nothing more.
   const line = result === "waiting-club" ? c.reply_yes_waiting({ club: ask.club }) : result === "declined" ? c.reply_no({ club: ask.club }) : null;
-  if (line) await queuePlatformDm({ phone, purpose: "club-invite-reply", refId: ask.invitationId, text: line });
-  if (result === "waiting-club" || result === "link-sent" || result === "passed-on") return { handled: "guest-invite-yes", ...base };
-  if (result === "declined") return { handled: "guest-invite-no", ...base };
-  // Closed meanwhile, or already a member: answered, nothing to say.
-  return { handled: "guest-invite-answered", ...base };
+  if (line) await queuePlatformDm({ phone: ask.phone, purpose: "club-invite-reply", refId: ask.invitationId, text: line });
+  return { handled: result === "declined" ? "guest-invite-no" : "guest-invite-yes", invitationId: ask.invitationId, outcome: result };
 }
 
 async function actAsOrganiser(
   ask: Extract<Ask, { role: "organiser" }>,
   answer: "yes" | "no",
-  c: { userId: string; guestUserId: string; phone: string; language: string | null; now: Date; env: Env },
+  c: { userId: string; guestUserId: string; language: string | null; now: Date; env: Env },
 ): Promise<GuestInviteReplyResult | null> {
-  const reply = (text: string) => db.botJob.create({ data: { orgId: ask.orgId, kind: "dm", phone: c.phone, text, ...REPLY_PRIORITY } });
   if (answer === "yes") {
     // The admin group's YES, which is the card's own "Send the invite link".
     const r = await answerJoinRequestInHq({ orgId: ask.orgId, invitationId: ask.invitationId, actorId: c.userId, lang: c.language, now: c.now, env: c.env });
     if (!r) return null;
-    await reply(r.replyText);
+    await replyToOrganiser(ask.orgId, ask.phone, r.replyText);
     return { handled: "guest-invite-club-yes", invitationId: ask.invitationId, outcome: r.outcome };
   }
   const [waiting] = await invitationsAwaitingClub(ask.orgId, [ask.invitationId]);
   if (!waiting) return null;
   const r = await answerAsClub({ orgId: ask.orgId, userId: c.guestUserId, actorId: c.userId, answer: "no", now: c.now, env: c.env });
-  if (!r.ok) return { handled: "guest-invite-answered", invitationId: ask.invitationId, outcome: r.reason };
-  await reply(guestGroupInviteCopy(c.language).dm_no_ack({ name: waiting.name }));
+  if (!r.ok) return null;
+  await replyToOrganiser(ask.orgId, ask.phone, guestGroupInviteCopy(c.language).dm_no_ack({ name: waiting.name }));
   return { handled: "guest-invite-club-no", invitationId: ask.invitationId, outcome: "declined" };
 }

@@ -50,4 +50,23 @@ describe("the group invite reply in the DM order", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(src.slice(guard, mine())).not.toMatch(/\n  }\n/);
   });
+
+  it("a load failure of the step costs the step, never the DM", () => {
+    const i = mine();
+    const block = src.slice(src.lastIndexOf('await import("@/lib/pool/guest-invite-reply")', i), i + 400);
+    expect(block).toMatch(/\.catch\(/);
+  });
+});
+
+describe("the bench offer stands aside for the invite question (review of 4a579542, 2)", () => {
+  const guard = () => at("dmAnswersInviteQuestion({");
+  it("is checked once a bench claimant is found, before the offer is read", () => {
+    expect(guard()).toBeGreaterThan(at("let claimant:"));
+    expect(guard()).toBeLessThan(at("const matchOrg = await db.match.findUnique({"));
+  });
+  it("a yes for the invite drops the claimant, and a failed check never blocks the offer", () => {
+    const block = src.slice(guard(), guard() + 400);
+    expect(block).toMatch(/\.catch\(\(\) => false\)/);
+    expect(block).toMatch(/if \(forInvite\) claimant = null;/);
+  });
 });

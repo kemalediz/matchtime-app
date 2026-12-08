@@ -51,6 +51,10 @@ const MARKED: Record<string, number> = {
   "app/api/whatsapp/analyze/route.ts": 1,
   // "Thanks Akram, I've told Raihan..." (the FNF case).
   "lib/payment-claim.ts": 1,
+  // The answer to a typed yes or no to the group invite question by an
+  // organiser of a club without an admin group (one helper: the answer,
+  // the "no invite" ack, and the "which guest?" line), 2026-12-08.
+  "lib/pool/guest-invite-reply.ts": 1,
   // The collector's notice about a claim ("says they've paid you
   // directly"), from a "Paid" DM or the pay page's button.
   "lib/direct-payment.ts": 1,

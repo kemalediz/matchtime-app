@@ -20,7 +20,7 @@ const db = vi.hoisted(() => ({
   clubInvitation: { findMany: vi.fn(), findUnique: vi.fn() },
   platformJob: { findMany: vi.fn(), findFirst: vi.fn() },
   botJob: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-  sentNotification: { findFirst: vi.fn(), create: vi.fn() },
+  sentNotification: { findFirst: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   membership: { findFirst: vi.fn() },
   organisation: { findUnique: vi.fn() },
 }));
@@ -35,8 +35,9 @@ const jobs = vi.hoisted(() => ({ queuePlatformDm: vi.fn() }));
 vi.mock("../../platform-jobs", () => jobs);
 vi.mock("../guest-group-invite-notify", () => ({ guestLanguageFor: vi.fn(async () => "en") }));
 vi.mock("../../ai-budget", () => ({ withOrgAiBudget: (_org: string, fn: () => unknown) => fn() }));
+vi.mock("../links", () => ({ buildPoolInvitationsLink: vi.fn(async () => "https://mt.test/r/inv") }));
 
-import { answerGuestInviteReply } from "../guest-invite-reply";
+import { answerGuestInviteReply, dmAnswersInviteQuestion } from "../guest-invite-reply";
 
 const NOW = new Date("2026-12-09T12:00:00Z");
 const ON = { GUEST_GROUP_INVITE_ENABLED: "1" };
@@ -63,6 +64,8 @@ const guestDm = (text: string, over: Record<string, unknown> = {}) =>
 beforeEach(() => {
   vi.clearAllMocks();
   db.sentNotification.create.mockResolvedValue({});
+  db.sentNotification.deleteMany.mockResolvedValue({ count: 1 });
+  db.membership.findFirst.mockResolvedValue(null);
   db.clubInvitation.findMany.mockResolvedValue([]);
   db.platformJob.findMany.mockResolvedValue([]);
   db.botJob.findMany.mockResolvedValue([]);
@@ -114,12 +117,39 @@ describe("the guest answers in words", () => {
     expect(jobs.queuePlatformDm.mock.calls[0][0].text).toContain("No problem");
   });
 
-  it("a reply that is not clearly yes or no leaves the question open and falls through", async () => {
+  it("a reply that is not clearly yes or no leaves the question open and falls through (its read marker taken back)", async () => {
     guestWorld();
     reader.readInviteReply.mockResolvedValue(NEITHER);
     expect(await guestDm("how many are in the group?")).toBeNull();
     expect(inv.answerAsPlayer).not.toHaveBeenCalled();
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-reply:wa-in-1" } });
+  });
+
+  it.each(["closed", "member", "not-yours"])("answerAsPlayer says %s: not swallowed, the DM falls through", async (result) => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue(result);
+    expect(await guestDm("yes")).toBeNull();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(db.sentNotification.deleteMany).toHaveBeenCalled();
+  });
+
+  it("his line goes to the number the question was sent to, not the envelope's first phone", async () => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    await guestDm("yes", { phones: ["447700900999", "447700900111"] });
+    expect(jobs.queuePlatformDm.mock.calls[0][0].phone).toBe("447700900111");
+  });
+
+  it("two clubs' questions open and a plain yes: nothing is answered, he is asked which", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([guestInv, { id: "inv2", orgId: "o2", userId: "u1", org: { name: "Vets", language: "en" } }]);
+    db.platformJob.findMany.mockResolvedValue([askJob, { ...askJob, id: "pj2", refId: "inv2", sentAt: new Date("2026-12-09T09:00:00Z"), waMessageId: "wamid-ask2" }]);
+    reader.readInviteReply.mockResolvedValue(YES);
+    expect(await guestDm("yes")).toMatchObject({ handled: "guest-invite-which" });
+    expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toContain("more than one club");
   });
 
   it("a swipe-reply to the question is read even when MatchTime sent him something since", async () => {
@@ -172,16 +202,23 @@ describe("never capturing a reply meant for something else", () => {
     expect(reader.readInviteReply).not.toHaveBeenCalled();
   });
 
-  it("one delivery is read once", async () => {
+  it("a re-delivery of a DM handled here is answered duplicate (never passed on to the Q&A), with no read", async () => {
     guestWorld();
     db.sentNotification.create.mockRejectedValue(Object.assign(new Error("dupe"), { code: "P2002" }));
-    expect(await guestDm("yes")).toBeNull();
+    expect(await guestDm("yes")).toMatchObject({ handled: "guest-invite-duplicate", invitationId: "inv1" });
     expect(reader.readInviteReply).not.toHaveBeenCalled();
+  });
+
+  it("someone who is no owner or admin anywhere: the organisers' DM copies are never read", async () => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(NEITHER);
+    await guestDm("hello");
+    expect(db.botJob.findMany).not.toHaveBeenCalled();
   });
 });
 
 describe("an organiser asked by DM answers in words", () => {
-  const notice = { id: "bj1", aboutKey: "guest-join:inv1", sentAt: new Date("2026-12-09T10:30:00Z"), text: "🙋 Sidney B (a guest) played ...", orgId: "o1" };
+  const notice = { id: "bj1", aboutKey: "guest-join:inv1", sentAt: new Date("2026-12-09T10:30:00Z"), text: "🙋 Sidney B (a guest) played ...", orgId: "o1", phone: "447700900222" };
   const waiting = { id: "inv1", orgId: "o1", userId: "g1", status: "open", origin: "guest-after-game", playerYesAt: new Date("2026-12-09T10:20:00Z"), clubYesAt: null };
 
   function organiserWorld(over: { member?: unknown; inv?: unknown } = {}) {
@@ -231,11 +268,68 @@ describe("an organiser asked by DM answers in words", () => {
     expect(reader.readInviteReply).not.toHaveBeenCalled();
   });
 
+  it("BOTH-AGREE: two guests waiting and a plain 'yes for Sidney': nobody is approved, he is asked to swipe-reply or tap the card", async () => {
+    organiserWorld();
+    const ali = { ...notice, id: "bj2", aboutKey: "guest-join:inv2", sentAt: new Date("2026-12-09T11:00:00Z"), text: "🙋 Ali K (a guest) played ..." };
+    db.botJob.findMany.mockResolvedValue([notice, ali]);
+    db.clubInvitation.findUnique.mockResolvedValue({ ...waiting, id: "inv2" });
+    db.clubInvitation.findMany.mockResolvedValue([waiting, { ...waiting, id: "inv2" }]);
+    reader.readInviteReply.mockResolvedValue(YES);
+    const r = await orgDm("yes for Sidney");
+    expect(r).toMatchObject({ handled: "guest-invite-which" });
+    expect(hq.answerJoinRequestInHq).not.toHaveBeenCalled();
+    expect(inv.answerAsClub).not.toHaveBeenCalled();
+    const line = db.botJob.create.mock.calls[0][0].data;
+    expect(line).toMatchObject({ orgId: "o1", phone: "447700900222" });
+    expect(line.text).toContain("more than one guest");
+  });
+
+  it("two guests waiting, but he swipe-replied to Sidney's message: Sidney's is answered", async () => {
+    organiserWorld();
+    const ali = { ...notice, id: "bj2", aboutKey: "guest-join:inv2", sentAt: new Date("2026-12-09T11:00:00Z") };
+    db.botJob.findMany.mockResolvedValue([notice, ali]);
+    db.clubInvitation.findMany.mockResolvedValue([waiting, { ...waiting, id: "inv2" }]);
+    reader.readInviteReply.mockResolvedValue(YES);
+    hq.answerJoinRequestInHq.mockResolvedValue({ outcome: "hq-join-approved", replyText: "ok" });
+    expect(await orgDm("yes", { quote: { id: "x", text: null, botJobId: "bj1" } })).toMatchObject({ handled: "guest-invite-club-yes", invitationId: "inv1" });
+    expect(hq.answerJoinRequestInHq).toHaveBeenCalledWith(expect.objectContaining({ invitationId: "inv1" }));
+  });
+
+  it("one waiting, one already answered on the card: a plain yes is for the one still waiting", async () => {
+    organiserWorld();
+    const ali = { ...notice, id: "bj2", aboutKey: "guest-join:inv2", sentAt: new Date("2026-12-09T09:00:00Z") };
+    db.botJob.findMany.mockResolvedValue([notice, ali]);
+    db.clubInvitation.findMany.mockResolvedValue([waiting, { ...waiting, id: "inv2", clubYesAt: new Date() }]);
+    reader.readInviteReply.mockResolvedValue(YES);
+    hq.answerJoinRequestInHq.mockResolvedValue({ outcome: "hq-join-approved", replyText: "ok" });
+    expect(await orgDm("yes")).toMatchObject({ handled: "guest-invite-club-yes", invitationId: "inv1" });
+  });
+
   it("a swipe-reply finds the notice by its message", async () => {
     organiserWorld();
     db.botJob.findFirst.mockResolvedValue({ sentAt: new Date("2026-12-09T11:30:00Z") });
     reader.readInviteReply.mockResolvedValue(YES);
     hq.answerJoinRequestInHq.mockResolvedValue({ outcome: "hq-join-link-sent", replyText: "ok" });
     expect(await orgDm("yes", { quote: { id: "x", text: null, botJobId: "bj1" } })).toMatchObject({ handled: "guest-invite-club-yes" });
+  });
+});
+
+describe("the bench-offer guard: is this DM an answer to an invite question?", () => {
+  it("yes when the question is the newest DM to him", async () => {
+    guestWorld();
+    expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: ON })).toBe(true);
+  });
+  it("no once anything was sent to him since (the bench offer itself)", async () => {
+    guestWorld({ newerBotDm: new Date("2026-12-09T11:00:00Z") });
+    expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: ON })).toBe(false);
+  });
+  it("no with the flag off, without a read", async () => {
+    guestWorld();
+    expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: { GUEST_GROUP_INVITE_ENABLED: "0" } })).toBe(false);
+    expect(db.clubInvitation.findMany).not.toHaveBeenCalled();
+  });
+  it("no on a failed read (the bench offer carries on as before)", async () => {
+    db.clubInvitation.findMany.mockRejectedValue(new Error("db down"));
+    expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: ON })).toBe(false);
   });
 });

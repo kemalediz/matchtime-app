@@ -16,6 +16,8 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   inv_passed_on: "Tamam. Numaran organizatörlerine iletiliyor, seni gruba onlar ekleyecek.",
   reply_yes_waiting: (p) => `👍 Harika, *${p.club}* organizatörlerine sordum. Seni grupta görmek isterlerse buradan haber vereceğim.`,
   reply_no: (p) => `👍 Sorun değil. *${p.club}* ile oynadığın için tekrar teşekkürler.`,
+  reply_which_guest: (p) =>
+    `🙋 Sana birden fazla kulübü sordum. Lütfen kastettiğin kulüple ilgili mesajı kaydırarak yanıtla, ya da buradan yanıtla: ${p.link}`,
 
   // ── To the organisers ─────────────────────────────────────────────────
   wants_join_dm: (p) =>
@@ -26,6 +28,8 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   card_handed_over_toast: "Tamam. Gruba ekleyebilmeniz için numarasını size gönderiyorum.",
   hq_yes_ack: (p) => `✅ Teşekkürler, ${p.name} için grup davetini hallediyorum.`,
   dm_no_ack: (p) => `👍 Tamam, ${p.name} için davet yok. Kendisine bir şey söylenmeyecek.`,
+  reply_which_club: (p) =>
+    `🙋 Size birden fazla misafiri sordum. Lütfen kastettiğiniz kişiyle ilgili mesajı kaydırarak yanıtlayın ya da kartına dokunun: ${p.link}`,
   hand_over_notice: (p) =>
     `✅ ${p.name} gruba katılmak istiyor ve siz de evet dediniz, ama grubun davet bağlantısını kendim alamıyorum. Lütfen onu WhatsApp grubuna siz ekleyin: ${p.name}, ${p.phone}. MatchTime'ı grubun yöneticisi yaparsanız bir dahaki sefere bağlantıyı ben gönderebilirim.`,
 

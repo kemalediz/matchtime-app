@@ -120,6 +120,8 @@ import { NextResponse } from "next/server";
 import { REPLY_PRIORITY } from "@/lib/dm-reply-priority";
 import { db } from "@/lib/db";
 import { loadDmReplyContext, logDmQuote, parseDmQuote, quoteForClubs, quoteForMatch, type QuotedBotMessage } from "@/lib/reply-context";
+import { botJobIdOfKey } from "@/lib/dispatch-claim";
+import { guestGroupInviteEnvForRequest } from "@/lib/guest-group-invite-flag";
 import { normalisePhone } from "@/lib/phone";
 import { classifyRosterReply } from "@/lib/roster-survey-classifier";
 import { resolveBenchConfirmation } from "@/lib/bench-confirmation";
@@ -256,6 +258,13 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   // answer act only when it is their message (`dm-answering.ts`).
   const { answeringOnce } = await import("@/lib/dm-answering");
   const answering = answeringOnce(quoted?.text ?? parseDmQuote(body)?.text ?? null, [phone, senderAltPhone]);
+  // The quote as the guest group invite steps read it (step 1b, and the
+  // bench-offer guard that stands aside for it).
+  const inviteQuote = (() => {
+    const q = parseDmQuote(body);
+    return q || quoted?.key ? { id: q?.id ?? null, text: q?.text ?? null, botJobId: quoted?.key ? botJobIdOfKey(quoted.key) : null } : null;
+  })();
+  const inviteEnv = guestGroupInviteEnvForRequest(request);
 
   // ── THE ONE DM READ (2026-10-30, no string parsing) ───────────────────
   //   What the message asks MatchTime to do (`dm-intent.ts`): GO, stop or
@@ -450,6 +459,19 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
           if (fz.length === 1) pick = fz[0];
         }
         if (pick) claimant = { id: pick.user.id, matchId: pick.matchId };
+      }
+
+      // A bare yes to the guest group invite question (the newest DM to
+      // him, or the one he swipe-replied to) is not an answer to the
+      // offer: the bench step stands aside and step 1b reads it. Off with
+      // the guest invite flag, and no reads then.
+      if (claimant) {
+        const forInvite = await import("@/lib/pool/guest-invite-reply")
+          .then(({ dmAnswersInviteQuestion }) =>
+            dmAnswersInviteQuestion({ userId: claimant!.id, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv }),
+          )
+          .catch(() => false);
+        if (forInvite) claimant = null;
       }
 
       if (claimant) {
@@ -762,21 +784,20 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   //   keeps his plain reply away from here, and a reading that is not a
   //   clear yes or no carries on below untouched. A "stop messaging me" is
   //   "neither" here, so the subscription step below still takes it. The
-  //   coded partner ask owns its DM. For anybody with no question out: two
-  //   indexed reads, no model.
+  //   coded partner ask owns its DM. For anybody with no question out: the
+  //   flag check, then one indexed read of his open invitations, and a
+  //   membership read; the organisers' DM copies (a BotJob read by phone)
+  //   are read only for an owner or admin of a club. No model.
   if (!codedAsk) {
-    const { answerGuestInviteReply } = await import("@/lib/pool/guest-invite-reply");
-    const { guestGroupInviteEnvForRequest } = await import("@/lib/guest-group-invite-flag");
-    const { botJobIdOfKey } = await import("@/lib/dispatch-claim");
-    const q = parseDmQuote(body);
-    const invite = await answerGuestInviteReply({
-      userId: user.id,
-      text,
-      waMessageId,
-      phones: [phone, senderAltPhone],
-      quote: q || quoted?.key ? { id: q?.id ?? null, text: q?.text ?? null, botJobId: quoted?.key ? botJobIdOfKey(quoted.key) : null } : null,
-      env: guestGroupInviteEnvForRequest(request),
-    });
+    // A module that fails to load costs this step, never the DM.
+    const invite = await import("@/lib/pool/guest-invite-reply")
+      .then(({ answerGuestInviteReply }) =>
+        answerGuestInviteReply({ userId: user.id, text, waMessageId, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv }),
+      )
+      .catch((err) => {
+        console.error("[inbound-dm] guest invite reply step failed:", err instanceof Error ? err.message : "failed");
+        return null;
+      });
     if (invite) return NextResponse.json({ ok: true, ...invite });
   }
 

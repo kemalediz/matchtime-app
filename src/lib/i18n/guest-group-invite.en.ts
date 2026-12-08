@@ -29,6 +29,9 @@ export const guestGroupInviteEn = {
     `👍 Great, I've asked *${p.club}*'s organisers. If they'd like you in the group, I'll let you know here.`,
   /** His typed no. */
   reply_no: (p: { club: string }) => `👍 No problem. Thanks again for playing with *${p.club}*.`,
+  /** His typed answer while two clubs' questions are open: which one? */
+  reply_which_guest: (p: { link: string }) =>
+    `🙋 I've asked you about more than one club. Please swipe-reply to the message about the club you mean, or answer here: ${p.link}`,
 
   // ── To the organisers (the club's language) ───────────────────────────
   /** By DM (no admin group): a reply in words, or the card's button. */
@@ -45,6 +48,9 @@ export const guestGroupInviteEn = {
   hq_yes_ack: (p: { name: string }) => `✅ Thanks, sorting out ${p.name}'s invite to the group.`,
   /** An organiser's no by DM, one line back. The guest is never told. */
   dm_no_ack: (p: { name: string }) => `👍 OK, no invite for ${p.name}. They won't be told.`,
+  /** An organiser's typed answer while two guests wait: which one? Nothing is answered. */
+  reply_which_club: (p: { link: string }) =>
+    `🙋 I've asked you about more than one guest. Please swipe-reply to the message about the one you mean, or tap their card: ${p.link}`,
   /** Both said yes and MatchTime cannot get the group's link: the number. */
   hand_over_notice: (p: { name: string; phone: string }) =>
     `✅ ${p.name} would like to join and you said yes, but I can't get the group's invite link myself. Please add them to the WhatsApp group: ${p.name}, ${p.phone}. If you make MatchTime an admin of the group, I can send the link myself next time.`,
