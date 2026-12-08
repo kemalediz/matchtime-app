@@ -40,6 +40,14 @@
  *      lib/organiser-pick.ts, handleOrganiserPickDm)
  *   1. bench-slot offer reply           (an open BenchSlotOffer; yes or no
  *      read by the match-availability model since 2026-10-30)
+ *   1b. the group invite question answered in words (Kemal, 8 Dec 2026:
+ *      "yes please" from a guest who played, "yes" or "no" from an
+ *      organiser asked by DM; only while GUEST_GROUP_INVITE_ENABLED is on,
+ *      only for an open question that went to his number and is the
+ *      message he answers, the quoted one or MatchTime's newest DM on any
+ *      queue; read by a small yes/no reader; acts through My invitations'
+ *      and the guest card's own writers; anything not a clear yes or no
+ *      falls through. See lib/pool/guest-invite-reply.ts)
  *   2. DM subscription command          ("stop messaging me about ratings";
  *      the one DM read since 2026-10-30, see lib/dm-reader.ts)
  *   3. player payment claim             (2026-09-23: "Paid" from a player
@@ -731,6 +739,45 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
       console.log(`[dm-reply] sender ${user.id} belongs only to clubs that are still setting up; ignoring`);
     }
     return NextResponse.json({ ok: true, ...out });
+  }
+
+  // ── The group invite question, answered in words (Kemal, 8 Dec 2026) ───
+  //   "Would you like to join their WhatsApp group?" to a guest who played,
+  //   or "Shall I send them an invite?" to an organiser asked by DM (no
+  //   admin group): a reply in words ("yes please", "no thanks", "evet",
+  //   "şimdi değil") is read by a small reader against that question and
+  //   acts through the same writers as My invitations and the guest card
+  //   (`answerAsPlayer`, the admin group's YES, `answerAsClub`), so a
+  //   guest's yes is only his: the organisers must still agree.
+  //
+  //   PLACEMENT. Behind GUEST_GROUP_INVITE_ENABLED, and only for an open
+  //   question that went to this number AND is the message he answers: the
+  //   one he swipe-replied to, else MatchTime's newest DM to him on any
+  //   queue (`inviteQuestionAnswered`). That fact puts it ahead of every
+  //   handler that reads a yes or no without knowing which message it
+  //   answers: the guest card door (an organiser's "yes add him" is not a
+  //   guest for tonight), the tentative follow-up (a "yes" is not an IN),
+  //   the cold self-attendance, the pool's reader and the Q&A. Anything
+  //   sent to him after the question (a game DM, a bench or pool offer)
+  //   keeps his plain reply away from here, and a reading that is not a
+  //   clear yes or no carries on below untouched. A "stop messaging me" is
+  //   "neither" here, so the subscription step below still takes it. The
+  //   coded partner ask owns its DM. For anybody with no question out: two
+  //   indexed reads, no model.
+  if (!codedAsk) {
+    const { answerGuestInviteReply } = await import("@/lib/pool/guest-invite-reply");
+    const { guestGroupInviteEnvForRequest } = await import("@/lib/guest-group-invite-flag");
+    const { botJobIdOfKey } = await import("@/lib/dispatch-claim");
+    const q = parseDmQuote(body);
+    const invite = await answerGuestInviteReply({
+      userId: user.id,
+      text,
+      waMessageId,
+      phones: [phone, senderAltPhone],
+      quote: q || quoted?.key ? { id: q?.id ?? null, text: q?.text ?? null, botJobId: quoted?.key ? botJobIdOfKey(quoted.key) : null } : null,
+      env: guestGroupInviteEnvForRequest(request),
+    });
+    if (invite) return NextResponse.json({ ok: true, ...invite });
   }
 
   // ── Bringing a guest, and the guest's own DMs (2026-11-17) ─────────────

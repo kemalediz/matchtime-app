@@ -19,16 +19,21 @@ const guestOf = (from: string | null | undefined) => (from ? `guest from ${from}
 export const guestGroupInviteEn = {
   // ── To the guest (his language) ───────────────────────────────────────
   ask_dm: (p: { club: string; day: string; link: string }) =>
-    `⚽ Thanks for playing with *${p.club}* on ${p.day}, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Answer here: ${p.link}`,
+    `⚽ Thanks for playing with *${p.club}* on ${p.day}, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Just reply yes or no, or answer here: ${p.link}`,
   passed_on_dm: (p: { club: string }) =>
     `👍 Good news: *${p.club}* would like to have you in their group. I've passed your number to their organisers, who will add you.`,
   /** My invitations, after his Join tap, when his number went to the organisers. */
   inv_passed_on: "Done. Your number is going to their organisers, who will add you to the group.",
+  /** His typed yes, while the organisers have still to agree. */
+  reply_yes_waiting: (p: { club: string }) =>
+    `👍 Great, I've asked *${p.club}*'s organisers. If they'd like you in the group, I'll let you know here.`,
+  /** His typed no. */
+  reply_no: (p: { club: string }) => `👍 No problem. Thanks again for playing with *${p.club}*.`,
 
   // ── To the organisers (the club's language) ───────────────────────────
-  /** By DM (no admin group): the answer is the card's button. */
+  /** By DM (no admin group): a reply in words, or the card's button. */
   wants_join_dm: (p: { name: string; from?: string | null; day: string; link: string }) =>
-    `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Tap Send the invite link on their card, or Not now: ${p.link}`,
+    `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Just reply yes or no, or tap Send the invite link on their card: ${p.link}`,
   /** In the admin group: a YES there is the club's yes (the safe-YES rule). */
   wants_join_hq: (p: { name: string; from?: string | null; day: string; link: string }) =>
     `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Say *@Match Time YES* here, or tap Send the invite link on their card: ${p.link}`,
@@ -38,15 +43,17 @@ export const guestGroupInviteEn = {
   card_handed_over_toast: "Done. I'm sending you their number so you can add them to the group.",
   /** The admin group's YES, one line back. */
   hq_yes_ack: (p: { name: string }) => `✅ Thanks, sorting out ${p.name}'s invite to the group.`,
+  /** An organiser's no by DM, one line back. The guest is never told. */
+  dm_no_ack: (p: { name: string }) => `👍 OK, no invite for ${p.name}. They won't be told.`,
   /** Both said yes and MatchTime cannot get the group's link: the number. */
   hand_over_notice: (p: { name: string; phone: string }) =>
     `✅ ${p.name} would like to join and you said yes, but I can't get the group's invite link myself. Please add them to the WhatsApp group: ${p.name}, ${p.phone}. If you make MatchTime an admin of the group, I can send the link myself next time.`,
 
   // ── Help (@Match Time help partners, the web guide) ───────────────────
   help_admin:
-    "When a guest who played wants to join your WhatsApp group, MatchTime asks you first: say *@Match Time YES* in your admin group, or tap Send the invite link on their card. Only when you both say yes do they get the group's invite link. If MatchTime can't get the link, you get their number to add them yourselves.",
+    "When a guest who played wants to join your WhatsApp group, MatchTime asks you first: say *@Match Time YES* in your admin group, or reply yes or no if it asked you by DM, or tap Send the invite link on their card. Only when you both say yes do they get the group's invite link. If MatchTime can't get the link, you get their number to add them yourselves.",
   help_player:
-    "After you play for a club as a guest, MatchTime may ask you once whether you'd like to join that club's WhatsApp group. If you say yes and the club agrees, you get the invite.",
+    "After you play for a club as a guest, MatchTime may ask you once whether you'd like to join that club's WhatsApp group. Just reply yes or no to its message. If you say yes and the club agrees, you get the invite.",
 };
 
 export type GuestGroupInviteStrings = typeof guestGroupInviteEn;

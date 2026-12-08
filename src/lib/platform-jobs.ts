@@ -59,6 +59,10 @@
  *   club-invite-link,   played with the club (pool L8). Queued only by
  *   club-invite-closed  src/lib/pool/club-invitation.ts. The LINK goes only
  *                       to a guest the club and he both said yes to.
+ *   club-invite-reply   only the number whose own DM just answered the
+ *                       group invite question in words (8 Dec 2026): one
+ *                       line back. Queued only by
+ *                       src/lib/pool/guest-invite-reply.ts; never a link.
  *   pool-partner-invite only a number MatchTime already knows: a partner
  *                       club's player who played for another club through a
  *                       partner ask (2026-11-02), once ever. Queued only by
@@ -162,6 +166,8 @@ export const PLATFORM_DM_PURPOSES = [
   "club-invite-closed",
   // A guest's invite handed to the organisers (no link to send; Kemal, 8 Dec 2026).
   "club-invite-passed",
+  // His yes or no in words to the group invite question, one line back (8 Dec 2026).
+  "club-invite-reply",
   "pool-partner-invite",
   "friend-booked",
   "friend-not-booked",

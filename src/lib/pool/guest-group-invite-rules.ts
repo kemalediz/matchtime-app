@@ -138,3 +138,64 @@ export function guestCardInvite(
   if (!club.poolInvites) return { state: "hidden", linkReady: true };
   return { state, linkReady: club.poolLinkReady };
 }
+
+// ── The question answered in words (Kemal, 8 Dec 2026: "typed yes should
+//    be allowed") ─────────────────────────────────────────────────────────
+
+/** A reply in words is read for this long after the question went (the
+ *  club's own answer window, `CLUB_INVITE_RULES.clubAnswerDays`). After it,
+ *  his page and the card still take an answer. */
+export const GUEST_INVITE_REPLY_WINDOW_DAYS = 7;
+
+/**
+ * The DM copies of the organisers' "wants to join" question carry this as
+ * `BotJob.aboutKey` (as the pairing notice carries `pairing:`), so a reply,
+ * a swipe-reply above all, finds its invitation by the message, never by
+ * his words.
+ */
+export const GUEST_JOIN_ABOUT_PREFIX = "guest-join:";
+
+export function guestJoinAboutKey(invitationId: string): string {
+  return `${GUEST_JOIN_ABOUT_PREFIX}${invitationId}`;
+}
+
+export function parseGuestJoinAboutKey(key: string | null | undefined): string | null {
+  if (!key || !key.startsWith(GUEST_JOIN_ABOUT_PREFIX)) return null;
+  const id = key.slice(GUEST_JOIN_ABOUT_PREFIX.length);
+  return id ? id : null;
+}
+
+/**
+ * Which group invite question, if any, a DM may answer: a fact about the
+ * conversation, never a reading of his words (`dm-answering.ts`'s rule,
+ * widened to every MatchTime DM, the platform's included).
+ *
+ *   a swipe-reply: the question it quotes, else none (he is answering
+ *     something else);
+ *   a plain message: the newest question, only when nothing MatchTime sent
+ *     him since (a game reminder, a bench offer, a pool offer) can be what
+ *     he is answering.
+ *
+ * Each `asks` entry is one question that went to his number and is still
+ * open, with `quoted` set when his DM swipe-replies to it. Questions older
+ * than the reply window are never read. (pure)
+ */
+export function inviteQuestionAnswered(a: {
+  asks: ReadonlyArray<{ key: string; sentAt: Date; quoted: boolean }>;
+  /** His DM swipe-replies to some message (any). */
+  quotedSomething: boolean;
+  /** The newest DM MatchTime sent him that is not one of `asks`. */
+  newestOtherDmAt: Date | null;
+  now: Date;
+}): { key: string; quoted: boolean } | null {
+  const from = a.now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS;
+  const live = a.asks.filter((x) => x.sentAt.getTime() >= from && x.sentAt.getTime() <= a.now.getTime());
+  if (a.quotedSomething) {
+    const hit = live.find((x) => x.quoted);
+    return hit ? { key: hit.key, quoted: true } : null;
+  }
+  const newest = [...live].sort((x, y) => y.sentAt.getTime() - x.sentAt.getTime())[0];
+  if (!newest) return null;
+  if (a.newestOtherDmAt && a.newestOtherDmAt.getTime() > newest.sentAt.getTime()) return null;
+  return { key: newest.key, quoted: false };
+}

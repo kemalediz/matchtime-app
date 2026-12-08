@@ -520,7 +520,8 @@ export default async function AdminGuidePage() {
             he played, MatchTime asks him once whether he&apos;d like to join
             it. If he says yes, MatchTime asks you first, in your admin group
             or by DM: say <code>@Match Time YES</code>{" "}in the admin group, or
-            tap <strong>Send the invite link</strong>{" "}on his card on the{" "}
+            if it asked you by DM just reply yes or no, or tap{" "}
+            <strong>Send the invite link</strong>{" "}on his card on the{" "}
             <strong>Guests</strong>{" "}page (or <strong>Not now</strong>). Only
             when you both say yes does he get the group&apos;s invite link. If
             MatchTime isn&apos;t an admin of the group and no link is saved in

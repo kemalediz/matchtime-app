@@ -17,6 +17,8 @@ describe("organiser guide: a guest who played wants to join the group", () => {
     expect(block).toContain('id="guest-joins-group"');
     expect(block).toContain("<code>@Match Time YES</code>");
     expect(block).toContain("Send the invite link");
+    // Asked by DM, an organiser can just reply yes or no (Kemal, 8 Dec 2026).
+    expect(block).toMatch(/reply yes or no/);
     expect(block).toMatch(/both say yes/);
     expect(block).toMatch(/his number/);
     expect(block).toMatch(/isn&apos;t told anything/);
@@ -33,6 +35,8 @@ describe("player guide: played as a guest", () => {
     expect(block).toContain('id="guest-joins-group"');
     expect(block).toMatch(/once/);
     expect(block).toMatch(/the club agrees/);
+    // He can answer in words (Kemal, 8 Dec 2026: "typed yes should be allowed").
+    expect(block).toMatch(/reply yes or no/);
     expect(block).not.toMatch(/[–—]/);
   });
 });

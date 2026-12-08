@@ -27,7 +27,10 @@
  * then counts as asked before.
  *
  * His answer is the pool's My invitations page, Join or No thanks
- * (`answerAsPlayer`), linked signed from the DM. No model reads it.
+ * (`answerAsPlayer`), linked signed from the DM, or since 8 Dec 2026 a
+ * plain reply in words ("yes please", "no thanks"), read by a small yes/no
+ * reader and acted on through the same `answerAsPlayer`
+ * (`guest-invite-reply.ts`).
  */
 import { db } from "../db";
 import { isClubOperational } from "../club-approval-state";

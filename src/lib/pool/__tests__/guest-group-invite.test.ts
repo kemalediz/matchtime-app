@@ -130,7 +130,7 @@ describe("the question to the guest, the morning after", () => {
     const dm = jobs.queuePlatformDm.mock.calls[0][0];
     expect(dm).toMatchObject({ phone: "+447700900123", purpose: "club-invite-ask", refId: "inv9", sendAfter: null });
     expect(dm.text).toBe(
-      "⚽ Thanks for playing with *Tuesday FC* on Tue 8 Dec, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Answer here: https://mt.test/r/x",
+      "⚽ Thanks for playing with *Tuesday FC* on Tue 8 Dec, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Just reply yes or no, or answer here: https://mt.test/r/x",
     );
   });
 
@@ -212,11 +212,13 @@ describe("his yes: the organisers are asked", () => {
     expect(hqLog.recordMatchTimeQuestion).not.toHaveBeenCalled();
   });
 
-  it("by DM: the card's buttons, nothing logged", async () => {
+  it("by DM: a reply in words or the card's button, each DM copy tagged with the invitation, nothing logged", async () => {
     db.clubInvitation.findUnique.mockResolvedValue(GUEST);
     await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON });
     const req = notice.sendAdminNotice.mock.calls[0][0];
-    expect(req.text("https://mt.test/a", "dm")).toMatch(/Tap Send the invite link on their card, or Not now: https:\/\/mt\.test\/a$/);
+    expect(req.text("https://mt.test/a", "dm")).toMatch(/Just reply yes or no, or tap Send the invite link on their card: https:\/\/mt\.test\/a$/);
+    // A reply in words finds its invitation by the message (typed reply, Kemal 8 Dec).
+    expect(req.aboutKey).toBe("guest-join:inv1");
     expect(hqLog.recordMatchTimeQuestion).not.toHaveBeenCalled();
   });
 

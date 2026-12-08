@@ -106,6 +106,27 @@ describe("what each side reads", () => {
     });
   }
 
+  for (const [lang, table] of Object.entries(T)) {
+    it(`${lang}: both questions say a plain yes or no in words is enough (typed reply, Kemal 8 Dec)`, () => {
+      const yesNo = lang === "tr" ? /evet ya da hayır/i : /reply yes or no/i;
+      expect(table.ask_dm({ club: "FNF", day: "D", link: "L" })).toMatch(yesNo);
+      expect(table.wants_join_dm({ name: "N", from: null, day: "D", link: "L" })).toMatch(yesNo);
+      expect(table.help_player).toMatch(yesNo);
+      expect(table.help_admin).toMatch(yesNo);
+    });
+    it(`${lang}: his lines after a typed answer name the club only, and never say the club said no`, () => {
+      for (const s of [table.reply_yes_waiting({ club: "FNF" }), table.reply_no({ club: "FNF" })]) {
+        expect(s).toContain("*FNF*");
+        expect(s).not.toContain("Sidney");
+      }
+    });
+    it(`${lang}: an organiser's no by DM names the guest, never his number`, () => {
+      const s = table.dm_no_ack({ name: "Sidney B" });
+      expect(s).toContain("Sidney B");
+      expect(s).not.toMatch(/\d{6,}/);
+    });
+  }
+
   it("English, as Kemal wrote it", () => {
     expect(guestGroupInviteEn.wants_join_dm({ name: "Sidney B", from: "Monday night vets", day: "Tue 8 Dec", link: "L" })).toMatch(
       /^🙋 Sidney B \(guest from Monday night vets\) played on Tue 8 Dec and would like to join the group\. Shall I send them an invite\?/,

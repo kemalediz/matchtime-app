@@ -326,7 +326,8 @@ export default function PlayerGuidePage() {
           <p data-testid="guide-guest-joins-group">
             After you play for a club as a guest, MatchTime may DM you once,
             the morning after, to ask whether you&apos;d like to join that
-            club&apos;s WhatsApp group to hear about its games. If you say yes
+            club&apos;s WhatsApp group to hear about its games. Just
+            reply yes or no to that message (or tap the link in it). If you say yes
             and the club agrees, you get the group&apos;s invite link (or the
             organisers add you). It&apos;s up to you: you can keep playing as
             a guest without joining.

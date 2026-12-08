@@ -12,8 +12,10 @@
  *                            through a mute asks nothing yet), so an
  *                            organiser's tagged YES is the club's yes
  *                            through the existing safe-YES rule and HQ
- *                            pipeline (`pool-ask-words.ts`). Never his
- *                            number.
+ *                            pipeline (`pool-ask-words.ts`). By DM each
+ *                            copy is tagged `guest-join:<invitation>`, so
+ *                            a reply in words answers it
+ *                            (`guest-invite-reply.ts`). Never his number.
  *   handOverToOrganisers     both said yes and MatchTime cannot get the
  *                            group's link (it is not an admin of the group,
  *                            no link was pasted, or the Pi's read failed):
@@ -42,6 +44,7 @@ import { normaliseLang, type Lang } from "../i18n/lang";
 import { partnerHomeClubOf } from "../guest-membership";
 import { queuePlatformDm } from "../platform-jobs";
 import { messageHoursSendAfter, quietHoursOf, QUIET_HOURS_SELECT } from "../message-hours";
+import { guestJoinAboutKey } from "./guest-group-invite-rules";
 import { guestDisplayName } from "./guest-report";
 import { consentWithdrawn } from "./invitation-consent";
 
@@ -107,6 +110,9 @@ export async function tellClubGuestWantsJoin(inv: Inv, now: Date): Promise<void>
     excludeUserId: inv.userId,
     // Posted in the admin group, logged as MatchTime's question when claimed.
     hqAskRef: joinRequestRef(inv.id),
+    // Each DM copy names its invitation, so an organiser's reply in words
+    // finds it by the message (`guest-invite-reply.ts`, Kemal 8 Dec 2026).
+    aboutKey: guestJoinAboutKey(inv.id),
     text: (link, audience) => {
       const args = { name, from, day, link: link || appUrl(GUEST_HISTORY_PATH) };
       return audience === "group" ? c.wants_join_hq(args) : c.wants_join_dm(args);

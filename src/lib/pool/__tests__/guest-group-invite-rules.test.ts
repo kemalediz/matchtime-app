@@ -10,7 +10,12 @@ import {
   guestInviteAskWindow,
   guestCardInvite,
   guestInviteKickoffRange,
+  GUEST_INVITE_REPLY_WINDOW_DAYS,
+  GUEST_JOIN_ABOUT_PREFIX,
+  guestJoinAboutKey,
+  inviteQuestionAnswered,
   isGuestInviteOrigin,
+  parseGuestJoinAboutKey,
 } from "../guest-group-invite-rules";
 import { isGuestGroupInviteEnabled } from "../../guest-group-invite-flag";
 
@@ -151,5 +156,53 @@ describe("the guest card's button: never one that only fails (review of 2c0fab5a
     for (const st of ["hidden", "invited", "approved", "handed-over", "link-sent", "declined", "unavailable"] as const) {
       expect(guestCardInvite(st, null, off).state).toBe(st);
     }
+  });
+});
+
+describe("inviteQuestionAnswered: is his DM an answer to the group invite question? (typed reply, Kemal 8 Dec)", () => {
+  const NOW = new Date("2026-12-09T12:00:00Z");
+  const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000);
+  const ask = (key: string, hoursAgo: number, quoted = false) => ({ key, sentAt: ago(hoursAgo), quoted });
+
+  it("a plain reply answers the question when it is the newest message MatchTime sent him", () => {
+    expect(inviteQuestionAnswered({ asks: [ask("a", 2)], quotedSomething: false, newestOtherDmAt: ago(5), now: NOW })).toEqual({ key: "a", quoted: false });
+    expect(inviteQuestionAnswered({ asks: [ask("a", 2)], quotedSomething: false, newestOtherDmAt: null, now: NOW })).toEqual({ key: "a", quoted: false });
+  });
+
+  it("not when MatchTime sent him anything since (a game DM, a bench offer): that is what he may be answering", () => {
+    expect(inviteQuestionAnswered({ asks: [ask("a", 5)], quotedSomething: false, newestOtherDmAt: ago(1), now: NOW })).toBeNull();
+  });
+
+  it("a swipe-reply to the question answers it, whatever came since", () => {
+    expect(inviteQuestionAnswered({ asks: [ask("a", 30, true)], quotedSomething: true, newestOtherDmAt: ago(1), now: NOW })).toEqual({ key: "a", quoted: true });
+  });
+
+  it("a swipe-reply to anything else is never an answer", () => {
+    expect(inviteQuestionAnswered({ asks: [ask("a", 2)], quotedSomething: true, newestOtherDmAt: null, now: NOW })).toBeNull();
+  });
+
+  it("two questions out (two clubs): a plain reply is for the newest one only", () => {
+    expect(inviteQuestionAnswered({ asks: [ask("old", 20), ask("new", 3)], quotedSomething: false, newestOtherDmAt: ago(30), now: NOW })).toEqual({ key: "new", quoted: false });
+    expect(inviteQuestionAnswered({ asks: [ask("old", 20, true), ask("new", 3)], quotedSomething: true, newestOtherDmAt: null, now: NOW })).toEqual({ key: "old", quoted: true });
+  });
+
+  it("a question older than the reply window is not read from a plain reply, or from a swipe-reply", () => {
+    const days = GUEST_INVITE_REPLY_WINDOW_DAYS * 24;
+    expect(inviteQuestionAnswered({ asks: [ask("a", days + 1)], quotedSomething: false, newestOtherDmAt: null, now: NOW })).toBeNull();
+    expect(inviteQuestionAnswered({ asks: [ask("a", days + 1, true)], quotedSomething: true, newestOtherDmAt: null, now: NOW })).toBeNull();
+    expect(inviteQuestionAnswered({ asks: [ask("a", days - 1)], quotedSomething: false, newestOtherDmAt: null, now: NOW })).toEqual({ key: "a", quoted: false });
+  });
+
+  it("no question out: nothing", () => {
+    expect(inviteQuestionAnswered({ asks: [], quotedSomething: false, newestOtherDmAt: null, now: NOW })).toBeNull();
+  });
+});
+
+describe("guestJoinAboutKey: the organisers' DM copy names its invitation", () => {
+  it("round-trips, and nothing else parses", () => {
+    expect(parseGuestJoinAboutKey(guestJoinAboutKey("inv_1"))).toBe("inv_1");
+    expect(parseGuestJoinAboutKey("pairing:x:y")).toBeNull();
+    expect(parseGuestJoinAboutKey(null)).toBeNull();
+    expect(parseGuestJoinAboutKey(GUEST_JOIN_ABOUT_PREFIX)).toBeNull();
   });
 });

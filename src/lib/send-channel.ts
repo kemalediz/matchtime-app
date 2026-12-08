@@ -105,6 +105,8 @@ export const ANSWER_PURPOSES = [
   "pool-welcome",
   "pool-code-reply",
   "pool-reply",
+  // His yes or no in words to the group invite question (8 Dec 2026).
+  "club-invite-reply",
   "friend-booked",
   "friend-not-booked",
   "setup-reply",

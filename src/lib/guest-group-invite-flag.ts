@@ -20,3 +20,16 @@ export function isGuestGroupInviteEnabled(env: Env = process.env): boolean {
   const v = env[GUEST_GROUP_INVITE_ENV] ?? process.env[GUEST_GROUP_INVITE_ENV];
   return /^(1|true|on|yes)$/i.test((v ?? "").trim());
 }
+
+/** TEST-ONLY: per request, the e2e harness switches the flow with this
+ *  header ("1" or "0"), honoured only under MT_TEST_MODE=1 (as the pool's
+ *  `x-mt-test-pool-open`). Production never reads it. */
+export const GUEST_GROUP_INVITE_TEST_HEADER = "x-mt-test-guest-invite";
+
+/** The env a DM request runs the flow on: the process env, with the test
+ *  header's value under MT_TEST_MODE=1. */
+export function guestGroupInviteEnvForRequest(request: Request, env: Env = process.env): Env {
+  if (env.MT_TEST_MODE !== "1") return env;
+  const v = request.headers.get(GUEST_GROUP_INVITE_TEST_HEADER);
+  return v === "1" || v === "0" ? { ...env, [GUEST_GROUP_INVITE_ENV]: v } : env;
+}

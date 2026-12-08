@@ -105,8 +105,11 @@ const MODEL_CONTEXT_LOADERS = [
 
 /** Pool modules allowed to call the model. Slice L6: the offer reply
  *  reader, which reads only the person's own offers (links hidden) and his
+ *  reply. 8 Dec 2026: the group invite reply reader, which reads only the
+ *  question he was asked (the guest's own DM with links hidden, or for an
+ *  organiser a fixed wording that names nobody), the club's name and his
  *  reply. */
-const POOL_MODEL_READERS = new Set<string>(["lib/pool/reply-reader.ts"]);
+const POOL_MODEL_READERS = new Set<string>(["lib/pool/reply-reader.ts", "lib/pool/invite-reply-reader.ts"]);
 
 const CALLS_MODEL = /getAnthropic\s*\(|from\s+["']@anthropic-ai\/sdk["']|from\s+["'](?:@\/lib\/pipeline\/llm|(?:\.{1,2}\/)+(?:pipeline\/)?llm)["']/;
 
