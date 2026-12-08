@@ -270,6 +270,10 @@ export const tr: Strings = {
   teams_post_footer_after_replacement:
     "İtirazınız mı var? Admin benden takımları yeniden kurmamı isteyebilir.",
 
+  teams_unassigned_line: (p) => `Henüz bir takımda olmayanlar: ${p.names.join(", ")}`,
+  teams_unassigned_notice: (p) =>
+    `${joinList("tr", p.names)} henüz bir takımda değil. Organizatörler: ${p.names.length === 1 ? "onu" : "onları"} da eklemem için beni etiketleyip 'takımları yeniden kur' yazın.`,
+
   // ── row 43: buildSquadCompletePost ───────────────────────────────
 
   squad_complete_header: (p) =>

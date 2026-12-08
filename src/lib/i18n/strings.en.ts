@@ -260,6 +260,15 @@ export const en = {
   teams_post_footer_after_replacement:
     "Objections? An admin can ask me to regenerate the teams.",
 
+  // ── Confirmed after the teams were made, with no team slot (Sutton FC,
+  //    8 Dec 2026: two joined after 6 v 6 was made and "what is the list
+  //    now?" listed only the teams). Every squad or team post says who is
+  //    in but on no team; the group hears the remake line once per joiner.
+  //    Teams are remade only on a tag (Kemal, 2026-10-30), never by itself.
+  teams_unassigned_line: (p: { names: string[] }): string => `Not on a team yet: ${p.names.join(", ")}`,
+  teams_unassigned_notice: (p: { names: string[] }): string =>
+    `${joinList("en", p.names)} ${p.names.length === 1 ? "isn't" : "aren't"} on a team yet. Organisers: tag me with 'remake the teams' to include them.`,
+
   // ── row 43: buildSquadCompletePost (group-copy.ts) ───────────────
 
   squad_complete_header: (p: { maxPlayers: number; activityName: string; kickoffLabel: string }): string =>

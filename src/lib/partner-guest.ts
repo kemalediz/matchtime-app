@@ -47,6 +47,7 @@ import { REPLY_PRIORITY } from "./dm-reply-priority";
 import { registerAttendance, cancelAttendance } from "./attendance";
 import { tellClubAboutGuest } from "./guest-notice";
 import { partnerGuestGroupNotice, type PartnerGuestNoticeKind } from "./partner-guest-notice-copy";
+import { confirmedOnNoTeam, withUnassignedLine } from "./unassigned-joiner";
 import { shortDisplayName } from "./pool/offer-copy";
 import { dayCommaTimeLabel, timeLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
@@ -134,16 +135,21 @@ async function tellAskingClub(a: {
   partner: string;
   day: string;
   kind: PartnerGuestNoticeKind;
+  /** The guest, for the "not on a team yet" line (8 Dec 2026). */
+  userId?: string;
 }): Promise<void> {
   try {
+    // In after the teams were made, with no slot: both notices say so once.
+    const noTeam = a.kind === "in" && !!a.userId && (await confirmedOnNoTeam(db, a.matchId, a.userId));
+    const told = (text: string) => withUnassignedLine(text, a.askerLang, shortDisplayName(a.name), noTeam);
     await tellClubAboutGuest({
       orgId: a.askerOrgId,
       matchId: a.matchId,
       key: a.key,
       kind: "xask-volunteer",
       now: a.now,
-      hqText: a.hqText,
-      groupText: partnerGuestGroupNotice(a.askerLang, { name: shortDisplayName(a.name), partner: a.partner, day: a.day, kind: a.kind, organiserPicks: a.organiserPicks }),
+      hqText: told(a.hqText),
+      groupText: told(partnerGuestGroupNotice(a.askerLang, { name: shortDisplayName(a.name), partner: a.partner, day: a.day, kind: a.kind, organiserPicks: a.organiserPicks })),
     });
   } catch (err) {
     console.error(`[partner-guest] club ${a.askerOrgId}: guest notice ${a.key} not sent:`, err instanceof Error ? err.message : "failed");
@@ -327,6 +333,7 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
       partner: partner.name,
       day,
       kind,
+      userId,
     });
 
   try {

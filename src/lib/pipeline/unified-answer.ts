@@ -48,7 +48,7 @@ import { lastMomContextLines, type LastMom } from "./last-mom";
 import { MR_RELIABLE_MIN_AVG, MR_RELIABLE_MIN_GAMES } from "../mr-reliable";
 import { dayLabel } from "../i18n/dates";
 import { t } from "../i18n/t";
-import { namesByStatus, printedNames, safeName } from "./compose";
+import { namesByStatus, printedNames, safeName, unassignedConfirmedIds } from "./compose";
 import { chatLines, scrubAuthor, scrubPhones } from "./answer-chat";
 import { renderGroupReplyContext, type QuotedGroupMessage } from "../reply-context";
 import { activityFeeText } from "../activity-fee";
@@ -702,9 +702,13 @@ export function buildUnifiedContext(input: UnifiedAnswerInput): { text: string; 
       const playing = new Set(state.rows.filter((r) => r.status === "CONFIRMED").map((r) => r.userId));
       const side = (team: "RED" | "YELLOW") =>
         state.teams.filter((x) => x.team === team && playing.has(x.userId)).map((x) => print(x.userId));
+      // Confirmed after the teams were made, on neither side (Sutton FC,
+      // 8 Dec 2026): the same rule every team post reads (`compose.ts`).
+      const unassigned = unassignedConfirmedIds(state).map(print);
       L.push(
         state.teams.length > 0
-          ? `TEAMS (made): ${state.teamLabels[0]}: ${side("RED").join(", ")}. ${state.teamLabels[1]}: ${side("YELLOW").join(", ")}.`
+          ? `TEAMS (made): ${state.teamLabels[0]}: ${side("RED").join(", ")}. ${state.teamLabels[1]}: ${side("YELLOW").join(", ")}.` +
+              (unassigned.length ? ` Not on a team yet (confirmed, on neither side): ${unassigned.join(", ")}.` : "")
           : "TEAMS: not made yet.",
       );
       const dropped = state.rows.filter((r) => r.status === "DROPPED").sort((a, b) => a.position - b.position).map((r) => print(r.userId));

@@ -862,7 +862,11 @@ export default async function AdminGuidePage() {
         If someone drops after the teams are out, whoever replaces them (a
         bench player who claims the spot, or &quot;Sam is replacing
         Joe&quot;) goes straight into the same team, so you don&apos;t have to
-        redo them.
+        redo them. Someone who joins after the teams are out with no place
+        to take is listed under &quot;Not on a team yet&quot; wherever the
+        teams are shown, and the group is told once. MatchTime doesn&apos;t
+        remake the teams by itself: tag it with{" "}
+        <code>@Match Time remake the teams</code> to include them.
       </p>
       <p>
         On match day after kickoff, a team change you tag MatchTime with in

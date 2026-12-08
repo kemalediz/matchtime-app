@@ -15,6 +15,7 @@ import { positionLabel } from "@/lib/organiser-pick-rules";
 import { findCarryOverSource } from "@/lib/rolling-squad";
 import { dayLabel } from "@/lib/i18n/dates";
 import { TeamDisplay } from "@/components/match/team-display";
+import { unassignedConfirmedIds } from "@/lib/pipeline/compose";
 import { isOrgAdmin } from "@/lib/org";
 import { resolveTeamLabels } from "@/lib/team-labels";
 import { format } from "date-fns";
@@ -275,6 +276,14 @@ export default async function MatchDetailPage({
     .filter((a) => a.team === "YELLOW")
     .map((a) => ({ ...a.user, positions: positionsFor(a.user) }));
 
+  // Confirmed, on neither side (Sutton FC, 8 Dec 2026): the same rule as
+  // every team post (`unassignedConfirmedIds`).
+  const unassignedIds = unassignedConfirmedIds({
+    rows: match.attendances.map((a) => ({ userId: a.userId, status: a.status, position: a.position })),
+    teams: match.teamAssignments.map((a) => ({ userId: a.userId, team: a.team as "RED" | "YELLOW" })),
+  });
+  const unassignedNames = unassignedIds.map((id) => match.attendances.find((a) => a.userId === id)?.user.name ?? t(match.activity.org.language).unnamed);
+
   const ratingWindowEnd = new Date(
     match.date.getTime() + match.activity.ratingWindowHours * 60 * 60 * 1000,
   );
@@ -483,6 +492,11 @@ export default async function MatchDetailPage({
             redLabel={redLabel}
             yellowLabel={yellowLabel}
           />
+          {unassignedNames.length > 0 && (
+            <p className="mt-3 text-sm text-slate-600" data-testid="teams-unassigned">
+              {t(match.activity.org.language).teams_unassigned_line({ names: unassignedNames })}
+            </p>
+          )}
         </section>
       )}
 

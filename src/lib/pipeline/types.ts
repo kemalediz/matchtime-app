@@ -1772,6 +1772,13 @@ export type SpeechIntent =
   | { kind: "answer_open"; messageId: string }
   | { kind: "teams_post"; messageId: string }
   /**
+   * Confirmed in THIS batch, after the teams were made, with no slot to
+   * inherit (Sutton FC, 8 Dec 2026). The group is told once, with how an
+   * organiser remakes the teams; nothing is remade. `names`: full names,
+   * in squad order.
+   */
+  | { kind: "unassigned_joiners"; messageId: string; names: string[] }
+  /**
    * Asked to show the teams when none have been generated.
    *
    * `formatTeamsPost` over two empty arrays renders a team sheet with

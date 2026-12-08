@@ -70,7 +70,7 @@ const DEFAULT_JOIN_RATING = 6;
 import { findStatedReplacement, type StatedReplacement } from "./replacement";
 import { isRawDigitName, resolvePerson } from "./identity";
 import { refKey } from "../person-ref-key";
-import { renderAttendanceAsk } from "./compose";
+import { renderAttendanceAsk, unassignedConfirmedIds } from "./compose";
 import {
   isScoreAnswer,
   isScoreAskOpen,
@@ -3391,6 +3391,35 @@ export function decide(input: EngineInput): EngineResult {
     // acknowledgement — or the squad did not move, and each question is
     // answered on its own message exactly as before.
     speech.push(...deferredSquadQuestions);
+  }
+
+  // ── JOINED AFTER THE TEAMS, WITH NO SLOT TO INHERIT (8 Dec 2026) ────
+  //
+  // Sutton FC: teams made at 12 (6 v 6), then two more confirmed with no
+  // dropped slot to take. Each got his tick and nothing else, so the
+  // group never learned that 14 were in and 12 were on the sheet.
+  //
+  // AN EDGE, NOT A LEVEL: only players who were not CONFIRMED when this
+  // batch began, and are now, with no slot after the inherits and joins
+  // above. A second IN from the same man finds him already confirmed and
+  // says nothing, so each joiner is announced once. A replacement who took
+  // a dropped slot has a slot and is never named here. Nothing is remade:
+  // remaking the teams needs an organiser's tag (Kemal, 2026-10-30).
+  //
+  // Not an arm of the chain above and does not return: it is a line that
+  // rides the batch's team post in compose when there is one.
+  if (rideOn && w.teams.length > 0) {
+    const wasConfirmed = new Set(state.rows.filter((r) => r.status === "CONFIRMED").map((r) => r.userId));
+    const fresh = unassignedConfirmedIds({
+      rows: [...w.rows.values()].map((r) => ({ userId: r.userId, status: r.status, position: r.position })),
+      teams: w.teams,
+    }).filter((id) => !wasConfirmed.has(id));
+    if (fresh.length > 0) {
+      speech.push({ kind: "unassigned_joiners", messageId: rideOn, names: fresh.map((id) => nameOf(w, id)) });
+      outcomes
+        .find((o) => o.messageId === rideOn)
+        ?.reasons.push(`${fresh.map((id) => nameOf(w, id)).join(", ")} confirmed after the teams, on no team: told once`);
+    }
   }
 
   assertCoverage(messages, outcomes);

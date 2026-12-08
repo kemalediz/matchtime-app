@@ -132,6 +132,13 @@ export function formatTeamsPost(args: {
    * no second place that decides which language the footer is in.
    */
   footer?: string;
+  /**
+   * Confirmed players who are on NEITHER side (Sutton FC, 8 Dec 2026: two
+   * joined after 6 v 6 was made and the list listed only the teams). Their
+   * names print under "Not on a team yet: ..." above the footer. Empty or
+   * absent: the post is byte for byte what it was.
+   */
+  unassigned?: string[];
 }): string {
   const s = t(args.lang);
   // `note` renders as a trailing parenthetical on the player's own line
@@ -147,6 +154,7 @@ export function formatTeamsPost(args: {
     `${s.teams_post_header({ kickoff: args.kickoff, venue: args.venue })}\n\n` +
     `*${args.redLabel}*:\n${listFor(args.red)}\n\n` +
     `*${args.yellowLabel}*:\n${listFor(args.yellow)}\n\n` +
+    (args.unassigned && args.unassigned.length > 0 ? `${s.teams_unassigned_line({ names: args.unassigned })}\n\n` : "") +
     (args.footer ?? s.teams_post_footer)
   );
 }
@@ -274,6 +282,9 @@ export interface SquadTruth {
     labels: [string, string];
     kickoff: string;
     venue: string;
+    /** Confirmed players on neither side, printed names in squad order
+     *  (8 Dec 2026). Absent or empty: the post reads as before. */
+    unassigned?: string[];
   } | null;
   /** The match the squad is for, "Fri 30 Oct, 20:30" (2026-10-23, FNF).
    *  Absent: the post reads as it always has. */
@@ -572,6 +583,7 @@ function composeSquadTruthPost(truth: SquadTruth, lang?: Lang | string | null): 
         kickoff: sheet.kickoff,
         venue: sheet.venue,
         lang,
+        unassigned: sheet.unassigned,
       }),
       truth.cancelledDayLabel,
       lang,

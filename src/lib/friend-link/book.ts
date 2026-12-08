@@ -25,6 +25,7 @@ import { db } from "../db";
 import { normaliseLang } from "../i18n/lang";
 import { GUEST_DOOR_SELECT, guestDoorShut } from "../guest-door-rules";
 import { tellClubAboutGuest } from "../guest-notice";
+import { confirmedOnNoTeam, withUnassignedLine } from "../unassigned-joiner";
 import { placeFriendGuest } from "../partner-guest";
 import { buildPoolManageLink, buildSignedPoolLink } from "../pool/links";
 import { friendLinkPath } from "./token";
@@ -124,7 +125,15 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
   const member = issuer?.name ?? "";
   const organiserPicks = normaliseBenchPickMode(facts.benchPickMode) === "organiser";
   const clubLang = normaliseLang(facts.language);
-  const line = friendGroupLine(clubLang, { displayName: profile.displayName ?? "", member, kickoff: facts.kickoff, status: placed.kind, organiserPicks });
+  // In after the teams were made, with no slot (Sutton FC, 8 Dec 2026): the
+  // one notice says so, with how an organiser remakes the teams.
+  const noTeam = placed.kind === "in" && (await confirmedOnNoTeam(db, link.matchId, a.userId));
+  const line = withUnassignedLine(
+    friendGroupLine(clubLang, { displayName: profile.displayName ?? "", member, kickoff: facts.kickoff, status: placed.kind, organiserPicks }),
+    clubLang,
+    profile.displayName ?? "",
+    noTeam,
+  );
   // The group and he are told independently, each once (review of #488, 7).
   await safely(`group notice for link ${link.id}`, () =>
     tellClubAboutGuest({ orgId: link.orgId, matchId: link.matchId, key: `friend-link:${link.id}:placed`, kind: FRIEND_GUEST_NOTICE_KIND, now, hqText: line, groupText: line, prefer: "players-group-first" }),

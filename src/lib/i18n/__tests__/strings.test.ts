@@ -71,6 +71,8 @@ const SAMPLES: SampleArgs = {
     swaps: [{ inName: "Shahrokh", outName: "Wasim", teamLabel: "Yellow" }],
   },
   teams_post_footer_after_replacement: null,
+  teams_unassigned_line: { names: ["Liam K", "Eren"] },
+  teams_unassigned_notice: { names: ["Liam", "Eren"] },
   squad_complete_header: { maxPlayers: 14, activityName: "Tuesday 7-a-side", kickoffLabel: "Tue 22 Sept 21:30" },
   squad_complete_signoff: null,
   bench_promotion_how: null,

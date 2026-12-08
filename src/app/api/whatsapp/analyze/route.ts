@@ -152,6 +152,7 @@ import { SCORE_HANDLED_BY } from "@/lib/score-engine";
 import { runAdminOpsBatch, type AdminOpsMessageOutcome } from "@/lib/admin-ops-engine-batch";
 import { actionsNotDoneLine, benchBlock, notDoneLine, partsNotDone } from "@/lib/multi-instruction-reply";
 import type { Route } from "@/lib/pipeline/types";
+import { unassignedConfirmedIds } from "@/lib/pipeline/compose";
 import { isAttendanceRoute, matchChangesFirst } from "@/lib/pipeline/multi-route";
 import { squadLockHold, withExitTasks, type AtExit } from "@/lib/squad-lock-hold";
 import { ADMIN_OPS_HANDLED_BY } from "@/lib/admin-ops-engine";
@@ -4157,6 +4158,12 @@ async function handleAnalyzeRequest(request: Request, atExit: AtExit = () => und
                   labels: [teamLabels[0], teamLabels[1]],
                   kickoff: kickoffLabel(org.language, sheetMatch.date),
                   venue: sheetMatch.activity.venue,
+                  // Confirmed, on neither side (Sutton FC, 8 Dec 2026): the
+                  // same rule as the pipeline's posts (`unassignedConfirmedIds`).
+                  unassigned: unassignedConfirmedIds({
+                    rows: confirmedAtt.map((a, i) => ({ userId: a.userId, status: "CONFIRMED" as const, position: i })),
+                    teams: sheetRows.map((r) => ({ userId: r.userId, team: r.team as "RED" | "YELLOW" })),
+                  }).map((id) => shownName(id, confirmedAtt.find((a) => a.userId === id)?.user.name ?? null)),
                 }
               : null,
         };

@@ -139,6 +139,24 @@ export function namesByStatus(state: SquadState, status: "CONFIRMED" | "BENCH", 
     .map((r) => safeName(byId.get(r.userId) ?? "", fallback));
 }
 
+/**
+ * CONFIRMED, BUT ON NEITHER SIDE (Sutton FC, 8 Dec 2026).
+ *
+ * Teams made at 12 (6 v 6), then two more joined with no slot to inherit:
+ * 14 confirmed, 12 on the sheet, and "what is the list now?" listed only
+ * the sheet. The one rule every squad and team surface reads: once a sheet
+ * exists, the confirmed rows with no team row, in squad order. Before the
+ * teams are made: nobody (the roster lists everyone).
+ */
+export function unassignedConfirmedIds(state: Pick<SquadState, "rows" | "teams">): string[] {
+  if (state.teams.length === 0) return [];
+  const seated = new Set(state.teams.map((x) => x.userId));
+  return state.rows
+    .filter((r) => r.status === "CONFIRMED" && !seated.has(r.userId))
+    .sort((a, b) => a.position - b.position)
+    .map((r) => r.userId);
+}
+
 export function compose(result: EngineResult): ComposedOutput {
   const state = result.nextState;
   const utterances: Utterance[] = [];
@@ -170,6 +188,11 @@ export function compose(result: EngineResult): ComposedOutput {
   const rosterName = printedNames(state);
   const sheetName = (userId: string) =>
     playingIds.has(userId) ? name(rosterName.get(userId) ?? "") : s.team_sheet_open_slot;
+  /** Confirmed, on neither side (8 Dec 2026): printed under every sheet. */
+  const unassigned = unassignedConfirmedIds(state).map((id) => name(rosterName.get(id) ?? ""));
+  /** The utterance in this output that carries a team sheet, so a
+   *  "not on a team yet" notice rides it rather than a second post. */
+  let sheetUtterance: Utterance | null = null;
 
   /** Names on each side of the sheet, in sheet order, or null when the
    *  teams have not been generated. */
@@ -225,6 +248,7 @@ export function compose(result: EngineResult): ComposedOutput {
         kickoff: state.kickoffLabel,
         venue: state.venue,
         lang,
+        unassigned,
       }),
       cancelledDayLabel,
       lang,
@@ -272,6 +296,7 @@ export function compose(result: EngineResult): ComposedOutput {
         // 2026-09-15 it defers to the line-ups once there are any. See
         // `squadStatePost`.
         utterances.push({ messageId: null, text: squadStatePost() });
+        if (sheet()) sheetUtterance = utterances[utterances.length - 1];
         break;
 
       case "replacement_teams_post": {
@@ -354,8 +379,10 @@ export function compose(result: EngineResult): ComposedOutput {
               venue: state.venue,
               lang,
               footer: s.teams_post_footer_after_replacement,
+              unassigned,
             }),
         });
+        sheetUtterance = utterances[utterances.length - 1];
         break;
       }
 
@@ -379,6 +406,7 @@ export function compose(result: EngineResult): ComposedOutput {
         // when the post does not already carry it. The players' group's
         // answer is unchanged.
         utterances.push({ messageId: sp.messageId, text: state.forOrganisers ? organisersList() : squadStatePost() });
+        if (sheet()) sheetUtterance = utterances[utterances.length - 1];
         break;
 
       case "answer_open": {
@@ -410,8 +438,30 @@ export function compose(result: EngineResult): ComposedOutput {
             kickoff: state.kickoffLabel,
             venue: state.venue,
             lang,
+            unassigned,
           }),
         });
+        sheetUtterance = utterances[utterances.length - 1];
+        break;
+      }
+
+      case "unassigned_joiners": {
+        // JOINED AFTER THE TEAMS, WITH NO SLOT (8 Dec 2026). Said once, on
+        // the batch that confirmed them (`decide` emits it on the edge). It
+        // never remakes the teams: that needs an organiser's tag (Kemal,
+        // 2026-10-30). Rides the batch's team sheet when there is one, so
+        // the group gets one post; otherwise its own line.
+        if (sp.names.length === 0) break;
+        const notice = s.teams_unassigned_notice({ names: sp.names.map(first) });
+        if (organisersAnnounce) {
+          adminNotices.push(notice);
+          break;
+        }
+        if (sheetUtterance) {
+          sheetUtterance.text = `${sheetUtterance.text}\n\n${notice}`;
+          break;
+        }
+        utterances.push({ messageId: sp.messageId, text: notice });
         break;
       }
 

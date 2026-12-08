@@ -591,6 +591,8 @@ describe("the answers are composed from state, never authored", () => {
         yellow: [{ name: fullName("sait") }, { name: fullName("mustafa") }],
         kickoff: "Tue 21:30",
         venue: "Goals North Cheam",
+        // The seven confirmed on neither side (8 Dec 2026).
+        unassigned: ELEVEN.slice(4).map(fullName),
       }),
     );
     // A team post reacts 👀, exactly as `route.ts:3746` does today.
