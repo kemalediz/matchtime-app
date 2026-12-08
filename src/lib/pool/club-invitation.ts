@@ -9,7 +9,8 @@
  *                          (an hour after the game),
  *                          invitations the club never answered, and invite
  *                          code jobs that never came back.
- *   answerAsPlayer         Join / No thanks on My invitations.
+ *   answerAsPlayer         Join / No thanks (and, on a guest's question,
+ *                          Not now) on My invitations.
  *   answerAsClub           the organisers' tap on the guest card (Invite to
  *                          club, Send the invite link, Not now).
  *   onInviteCodeReported   the Pi read the group's invite code (or could not).
@@ -73,7 +74,14 @@ import { INVITE_LINK_SETTINGS_PATH, groupInviteLinkFromCode, inviteLinkSource, i
 import { buildPoolInvitationsLink } from "./links";
 import { isPoolOffersEnabled, poolOffersOpenForClub } from "./flags";
 import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
-import { GUEST_INVITE_ORIGIN, isGuestInviteOrigin } from "./guest-group-invite-rules";
+import {
+  GUEST_INVITE_LATER_KIND,
+  GUEST_INVITE_MAX_ASKS,
+  GUEST_INVITE_ORIGIN,
+  guestAsksSoFar,
+  guestInviteLaterKey,
+  isGuestInviteOrigin,
+} from "./guest-group-invite-rules";
 import { handOverToOrganisers, handedOver, tellClubGuestWantsJoin } from "./guest-group-invite-notify";
 import { consentWithdrawn } from "./invitation-consent";
 
@@ -173,13 +181,26 @@ export async function guestInviteState(orgId: string, userId: string, now: Date)
  * then the effects. Returns false when the step refused or the race was
  * lost.
  */
-async function step(inv: InvitationRow, ev: InvitationEvent, now: Date, env: Env): Promise<{ ok: boolean; effects: InvitationEffect[] }> {
+async function step(
+  inv: InvitationRow,
+  ev: InvitationEvent,
+  now: Date,
+  env: Env,
+  /** A marker written in the same transaction as the patch (a guest's
+   *  "not now", `guestInviteLaterKey`): both or neither. */
+  marker?: { key: string; kind: string },
+): Promise<{ ok: boolean; effects: InvitationEffect[] }> {
   const s = invitationStep(inv, ev);
   if (!s.ok) return { ok: false, effects: [] };
-  const { count } = await db.clubInvitation.updateMany({
-    where: { id: inv.id, status: "open", clubYesAt: inv.clubYesAt, playerYesAt: inv.playerYesAt },
-    data: s.patch,
-  });
+  const where = { id: inv.id, status: "open", clubYesAt: inv.clubYesAt, playerYesAt: inv.playerYesAt };
+  const count = marker
+    ? await db.$transaction(async (tx) => {
+        const r = await tx.clubInvitation.updateMany({ where, data: s.patch });
+        if (r.count !== 1) return r.count;
+        await tx.sentNotification.create({ data: { key: marker.key, kind: marker.kind, targetUser: inv.userId } });
+        return 1;
+      })
+    : (await db.clubInvitation.updateMany({ where, data: s.patch })).count;
   if (count !== 1) return { ok: false, effects: [] };
   const next: InvitationRow = { ...inv, ...s.patch } as InvitationRow;
   for (const effect of s.effects) {
@@ -201,10 +222,19 @@ async function step(inv: InvitationRow, ev: InvitationEvent, now: Date, env: Env
 // ── The guest's answer (My invitations) ────────────────────────────────
 
 /** passed-on: a guest's invitation with no link to send; his number went
- *  to the organisers, who add him (review of 2c0fab5a, 4). */
-export type PlayerAnswerResult = "waiting-club" | "link-sent" | "passed-on" | "declined" | "closed" | "member" | "not-yours";
+ *  to the organisers, who add him (review of 2c0fab5a, 4).
+ *  later / later-last: a guest's "not now" (Kemal, 8 Dec 2026): closed like
+ *  a no, asked again after his next game; "later-last" when that was the
+ *  last ask this club may make (`GUEST_INVITE_MAX_ASKS`). */
+export type PlayerAnswerResult = "waiting-club" | "link-sent" | "passed-on" | "declined" | "later" | "later-last" | "closed" | "member" | "not-yours";
 
-export async function answerAsPlayer(args: { invitationId: string; userId: string; answer: "join" | "no"; now?: Date; env?: Env }): Promise<PlayerAnswerResult> {
+/**
+ * "later" (Not now) is a guest's own question only: closed exactly as his
+ * "No thanks" (the organisers' side sees a no), plus the marker that lets
+ * the next game he plays ask again (`guestAskBlocked`). On any other
+ * question it is a plain no.
+ */
+export async function answerAsPlayer(args: { invitationId: string; userId: string; answer: "join" | "no" | "later"; now?: Date; env?: Env }): Promise<PlayerAnswerResult> {
   const now = args.now ?? new Date();
   const env = args.env ?? process.env;
   const inv = (await db.clubInvitation.findUnique({ where: { id: args.invitationId }, select: INVITATION_SELECT })) as InvitationRow | null;
@@ -213,9 +243,17 @@ export async function answerAsPlayer(args: { invitationId: string; userId: strin
   // GUEST: with its switch off a guest's invitation takes no answer.
   if (isGuestInviteOrigin(inv.origin) && !isGuestGroupInviteEnabled(env)) return "closed";
   if (args.answer === "join" && (await isMemberOf(inv.orgId, inv.userId))) return "member";
-  const done = await step(inv, args.answer === "join" ? { kind: "player-yes", at: now } : { kind: "player-no", at: now }, now, env);
+  const later = args.answer === "later" && isGuestInviteOrigin(inv.origin);
+  const done = await step(
+    inv,
+    args.answer === "join" ? { kind: "player-yes", at: now } : { kind: "player-no", at: now },
+    now,
+    env,
+    later ? { key: guestInviteLaterKey(inv.id), kind: GUEST_INVITE_LATER_KIND } : undefined,
+  );
   if (!done.ok) return "closed";
-  if (args.answer === "no") return "declined";
+  if (later) return (await asksSoFar(inv.orgId, inv.userId)) >= GUEST_INVITE_MAX_ASKS ? "later-last" : "later";
+  if (args.answer !== "join") return "declined";
   // GUEST: only what really happened (review of 2c0fab5a, 4): the link
   // queued or the Pi asked for it ("on its way"), his number passed to the
   // organisers, or neither yet (no admin channel to hand over to).
@@ -223,6 +261,18 @@ export async function answerAsPlayer(args: { invitationId: string; userId: strin
   // With the platform switch off the link is held (`deliverInviteLink`): he
   // is still waiting, and the sweep sends it once the pool is on again.
   return done.effects.includes("send-link") && flowOn(inv.origin, env) ? "link-sent" : "waiting-club";
+}
+
+/** How many times this club has asked him (this ask included). */
+async function asksSoFar(orgId: string, userId: string): Promise<number> {
+  const rows = await db.clubInvitation.findMany({ where: { orgId, userId }, select: { status: true, origin: true, matchId: true } });
+  const withdrawnFor = [...new Set(rows.filter((r) => r.status === "withdrawn" && r.matchId).map((r) => r.matchId as string))];
+  const notPlayed = new Set(
+    withdrawnFor.length
+      ? (await db.sentNotification.findMany({ where: { key: { in: withdrawnFor.map(notPlayedKey) } }, select: { matchId: true } })).map((r) => r.matchId as string)
+      : [],
+  );
+  return guestAsksSoFar(rows, notPlayed);
 }
 
 async function guestLinkOutcome(invitationId: string): Promise<"link-sent" | "passed-on" | "waiting-club"> {

@@ -29,6 +29,16 @@ export const guestGroupInviteEn = {
     `👍 Great, I've asked *${p.club}*'s organisers. If they'd like you in the group, I'll let you know here.`,
   /** His typed no. */
   reply_no: (p: { club: string }) => `👍 No problem. Thanks again for playing with *${p.club}*.`,
+  /** His typed "not now" (Kemal, 8 Dec 2026): asked again after his next game. */
+  reply_later: (p: { club: string }) => `👍 No problem, I'll ask again after your next game with *${p.club}*.`,
+  /** His "not now" on the last ask this club may make: nothing more is promised. */
+  reply_later_last: (p: { club: string }) => `👍 No problem, I won't ask again. Thanks for playing with *${p.club}*.`,
+  /** My invitations: the third button on a guest's question, next to Join and No thanks. */
+  inv_not_now: "Not now",
+  /** My invitations, after his Not now tap. */
+  inv_later: "No problem. We'll ask again after your next game with them.",
+  /** My invitations, after his Not now tap on the last ask. */
+  inv_later_last: "No problem. We won't ask again.",
   /** His typed answer while two clubs' questions are open: which one? */
   reply_which_guest: (p: { link: string }) =>
     `🙋 I've asked you about more than one club. Please swipe-reply to the message about the club you mean, or answer here: ${p.link}`,
@@ -59,7 +69,7 @@ export const guestGroupInviteEn = {
   help_admin:
     "When a guest who played wants to join your WhatsApp group, MatchTime asks you first: say *@Match Time YES* in your admin group, or reply yes or no if it asked you by DM, or tap Send the invite link on their card. Only when you both say yes do they get the group's invite link. If MatchTime can't get the link, you get their number to add them yourselves.",
   help_player:
-    "After you play for a club as a guest, MatchTime may ask you once whether you'd like to join that club's WhatsApp group. Just reply yes or no to its message. If you say yes and the club agrees, you get the invite.",
+    "After you play for a club as a guest, MatchTime may ask whether you'd like to join that club's WhatsApp group. Just reply yes, no or not now to its message. If you say yes and the club agrees, you get the invite. No means it won't ask again for that club; not now means it asks again after your next game there, three times at most.",
 };
 
 export type GuestGroupInviteStrings = typeof guestGroupInviteEn;

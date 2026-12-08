@@ -206,3 +206,69 @@ describe("guestJoinAboutKey: the organisers' DM copy names its invitation", () =
     expect(parseGuestJoinAboutKey(GUEST_JOIN_ABOUT_PREFIX)).toBeNull();
   });
 });
+
+// ── "Not now" (Kemal, 8 Dec 2026): asked again after his next game ──────
+import { GUEST_INVITE_MAX_ASKS, guestAskBlocked, guestInviteLaterKey, guestAsksSoFar, type PastGuestInvitation } from "../guest-group-invite-rules";
+
+describe("not now: asked again after his next game, at most three asks per club", () => {
+  const SAID_LATER = new Date("2026-12-09T11:00:00Z");
+  const later = (over: Partial<PastGuestInvitation> = {}): PastGuestInvitation => ({
+    status: "declined",
+    origin: "guest-after-game",
+    matchId: "m1",
+    declinedBy: "player",
+    closedAt: SAID_LATER,
+    later: true,
+    ...over,
+  });
+  const NEXT = new Date("2026-12-15T20:00:00Z");
+  const none = new Set<string>();
+
+  it("the marker key names the invitation", () => {
+    expect(guestInviteLaterKey("inv1")).toBe("guest-invite-later:inv1");
+  });
+
+  it("three asks at most", () => {
+    expect(GUEST_INVITE_MAX_ASKS).toBe(3);
+  });
+
+  it("nothing before: not blocked", () => {
+    expect(guestAskBlocked([], none, NEXT)).toBe(false);
+  });
+
+  it("a not now does not block a game played after he said it", () => {
+    expect(guestAskBlocked([later()], none, NEXT)).toBe(false);
+  });
+
+  it("a not now still blocks the game it was about, and any game before he said it", () => {
+    expect(guestAskBlocked([later()], none, new Date("2026-12-08T20:00:00Z"))).toBe(true);
+    expect(guestAskBlocked([later()], none, new Date("2026-12-09T10:30:00Z"))).toBe(true);
+  });
+
+  it("a firm no, an open question, an accepted or withdrawn one: never again", () => {
+    expect(guestAskBlocked([later({ later: false })], none, NEXT)).toBe(true);
+    expect(guestAskBlocked([later({ status: "open", declinedBy: null, closedAt: null, later: false })], none, NEXT)).toBe(true);
+    expect(guestAskBlocked([later({ status: "accepted", declinedBy: null })], none, NEXT)).toBe(true);
+    expect(guestAskBlocked([later({ status: "withdrawn", declinedBy: null })], none, NEXT)).toBe(true);
+  });
+
+  it("a club's no, or a not now on another origin's question, never reopens", () => {
+    expect(guestAskBlocked([later({ declinedBy: "club" })], none, NEXT)).toBe(true);
+    expect(guestAskBlocked([later({ origin: "after-game" })], none, NEXT)).toBe(true);
+  });
+
+  it("two not nows: the third ask goes, and it is the last", () => {
+    const two = [later({ matchId: "m1", closedAt: new Date("2026-12-02T11:00:00Z") }), later({ matchId: "m2" })];
+    expect(guestAskBlocked(two, none, NEXT)).toBe(false);
+    expect(guestAsksSoFar(two, none)).toBe(2);
+    const three = [...two, later({ matchId: "m3", closedAt: new Date("2026-12-16T11:00:00Z") })];
+    expect(guestAskBlocked(three, none, new Date("2026-12-22T20:00:00Z"))).toBe(true);
+  });
+
+  it("a question withdrawn because its game was not played is not counted", () => {
+    const withdrawn = { status: "withdrawn", origin: "guest-after-game", matchId: "mx", declinedBy: null, closedAt: SAID_LATER, later: false };
+    const two = [later({ matchId: "m1", closedAt: new Date("2026-12-02T11:00:00Z") }), later({ matchId: "m2" })];
+    expect(guestAsksSoFar([...two, withdrawn], new Set(["mx"]))).toBe(2);
+    expect(guestAskBlocked([...two, withdrawn], new Set(["mx"]), NEXT)).toBe(false);
+  });
+});

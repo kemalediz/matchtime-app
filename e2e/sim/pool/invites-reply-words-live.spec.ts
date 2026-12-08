@@ -13,7 +13,10 @@
  * this request's (`x-mt-test-guest-invite`, MT_TEST_MODE only).
  *
  *   the guest      "yes please, sounds good" is HIS yes only: the organisers
- *                  are asked, no link goes; "yok sağ ol" (TR) closes it;
+ *                  are asked, no link goes; "yok sağ ol, bana göre değil"
+ *                  (TR) closes it for good; "not now, maybe after
+ *                  Christmas" closes it as a later (asked again after his
+ *                  next game, Kemal 8 Dec 2026);
  *                  "I'm out for Thursday" is left alone, the question open
  *   the organiser  of a club with no admin group, asked by DM: "yes go
  *                  ahead" is the club's yes, and the link goes to him
@@ -66,15 +69,34 @@ scenarios("the group invite question answered in words (live model)", () => {
     expect(hq?.n).toBe(1);
   });
 
-  scenario("guest, TR: 'yok sağ ol, şimdilik gerek yok' closes it, one kind line", async ({ pool }) => {
+  scenario("guest, TR: 'yok sağ ol, bana göre değil' closes it for good, one kind line", async ({ pool }) => {
     liveOnly();
     const gs = await openClub(pool, "gs", { name: "Galata FC", hq: true });
     const can = await playedGuest(pool, gs, "can", { name: "Can Demir", lang: "tr" });
     await asked(pool, gs, can, "tr");
-    const ex = await can.dm("yok sağ ol, şimdilik gerek yok", { headers: ON });
+    const ex = await can.dm("yok sağ ol, bana göre değil", { headers: ON });
     expect(ex.json).toMatchObject({ handled: "guest-invite-no", outcome: "declined" });
     expect(await invitationsOf(pool, gs, can)).toMatchObject([{ status: "declined", declinedBy: "player" }]);
     expect(ex.sent.find((m) => m.to === "can" && m.purpose === "club-invite-reply")?.text).toBe("👍 Sorun değil. *Galata FC* ile oynadığın için tekrar teşekkürler.");
+    // A firm no leaves no "not now" marker: never asked again.
+    const marker = await pool.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM "SentNotification" WHERE key LIKE 'guest-invite-later:%' AND "targetUser" = $1`, [can.userId]);
+    expect(marker?.n).toBe(0);
+  });
+
+  scenario("guest, EN: 'not now mate, maybe after Christmas' closes it as a later: marked, one line saying he will be asked after his next game", async ({ pool }) => {
+    liveOnly();
+    const fnf = await openClub(pool, "fnf3", { name: "FNF", hq: true });
+    const tom = await playedGuest(pool, fnf, "tom", { name: "Tom Fry" });
+    const id = await asked(pool, fnf, tom);
+    const ex = await tom.dm("not now mate, maybe after Christmas", { headers: ON });
+    expect(ex.json).toMatchObject({ handled: "guest-invite-later", outcome: "later", invitationId: id });
+    expect(await invitationsOf(pool, fnf, tom)).toMatchObject([{ status: "declined", declinedBy: "player", playerYesAt: null }]);
+    const marker = await pool.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM "SentNotification" WHERE key = $1`, [`guest-invite-later:${id}`]);
+    expect(marker?.n).toBe(1);
+    expect(ex.sent.find((m) => m.to === "tom" && m.purpose === "club-invite-reply")?.text).toBe("👍 No problem, I'll ask again after your next game with *FNF*.");
+    // The organisers are not asked about someone who said not now.
+    const hq = await pool.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM "BotJob" WHERE "orgId" = $1 AND kind = 'admin-group' AND "aboutKey" LIKE 'hq-ask:join-request:%'`, [fnf.group.orgId]);
+    expect(hq?.n).toBe(0);
   });
 
   scenario("guest: 'I'm out for Thursday' is not an answer: the question stays open and the DM carries on", async ({ pool }) => {

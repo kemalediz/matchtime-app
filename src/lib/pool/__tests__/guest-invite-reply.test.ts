@@ -48,6 +48,7 @@ const guestInv = { id: "inv1", orgId: "o1", userId: "u1", org: { name: "FNF", la
 const YES = { answer: "yes", confidence: 0.97, reasoning: "yes" };
 const NO = { answer: "no", confidence: 0.95, reasoning: "no" };
 const NEITHER = { answer: "neither", confidence: 0, reasoning: "x" };
+const LATER = { answer: "later", confidence: 0.92, reasoning: "not now" };
 
 function guestWorld(opts: { newerBotDm?: Date; newerPlatformDm?: Date; newerScheduledDm?: Date } = {}) {
   db.clubInvitation.findMany.mockResolvedValue([guestInv]);
@@ -115,6 +116,27 @@ describe("the guest answers in words", () => {
     expect(await guestDm("no thanks")).toMatchObject({ handled: "guest-invite-no", outcome: "declined" });
     expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ answer: "no" }));
     expect(jobs.queuePlatformDm.mock.calls[0][0].text).toContain("No problem");
+  });
+
+  it("'not now' closes it as a later: asked again after his next game, one line saying so (Kemal, 8 Dec)", async () => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(LATER);
+    inv.answerAsPlayer.mockResolvedValue("later");
+    expect(await guestDm("not now")).toMatchObject({ handled: "guest-invite-later", outcome: "later" });
+    expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ answer: "later" }));
+    expect(jobs.queuePlatformDm.mock.calls[0][0]).toMatchObject({ purpose: "club-invite-reply", refId: "inv1" });
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toMatch(/^👍 No problem, I'll ask again after your next game with \*.+\*\.$/);
+    expect(db.sentNotification.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("'not now' on the last ask: the line promises nothing more", async () => {
+    guestWorld();
+    reader.readInviteReply.mockResolvedValue(LATER);
+    inv.answerAsPlayer.mockResolvedValue("later-last");
+    expect(await guestDm("maybe later")).toMatchObject({ handled: "guest-invite-later", outcome: "later-last" });
+    const text = jobs.queuePlatformDm.mock.calls[0][0].text as string;
+    expect(text).toContain("won't ask again");
+    expect(text).not.toContain("ask again after");
   });
 
   it("a reply that is not clearly yes or no leaves the question open and falls through (its read marker taken back)", async () => {

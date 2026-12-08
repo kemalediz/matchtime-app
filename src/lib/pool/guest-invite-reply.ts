@@ -11,7 +11,9 @@
  *                  on My invitations: HIS yes only. The organisers are then
  *                  asked as before and must still agree; the link goes only
  *                  through the existing compare-and-set (`invitationStep`).
- *                  His no is "No thanks".
+ *                  His no is "No thanks"; his "not now" (Kemal, 8 Dec
+ *                  2026) is the page's Not now: closed like a no, asked
+ *                  again after his next game with the club.
  *   an organiser   of a club with no admin group (or one MatchTime cannot
  *                  post in), asked by DM (`tellClubGuestWantsJoin`, each DM
  *                  copy tagged `guest-join:<invitation>`). His yes is the
@@ -63,6 +65,7 @@ type Env = Record<string, string | undefined>;
 export type GuestInviteReplyHandled =
   | "guest-invite-yes"
   | "guest-invite-no"
+  | "guest-invite-later"
   | "guest-invite-which"
   | "guest-invite-duplicate"
   | "guest-invite-club-yes"
@@ -316,23 +319,34 @@ async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Pro
   return times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null;
 }
 
-async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no", userId: string, now: Date, env: Env): Promise<GuestInviteReplyResult | null> {
-  const result = await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : "no", now, env });
+async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no" | "later", userId: string, now: Date, env: Env): Promise<GuestInviteReplyResult | null> {
+  const result = await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : answer, now, env });
   // Closed meanwhile, already a member, not his: not an answer to anything
   // open, so the DM goes on to the other handlers (review of 4a579542, 6).
-  if (result !== "waiting-club" && result !== "link-sent" && result !== "passed-on" && result !== "declined") return null;
+  if (result !== "waiting-club" && result !== "link-sent" && result !== "passed-on" && result !== "declined" && result !== "later" && result !== "later-last") return null;
   const lang = await guestLanguageFor(userId, ask.orgId);
   const c = guestGroupInviteCopy(lang);
   // His one line, to the number the question went to. When both have said
   // yes, the link (or "passed on") is already on its way: nothing more.
-  const line = result === "waiting-club" ? c.reply_yes_waiting({ club: ask.club }) : result === "declined" ? c.reply_no({ club: ask.club }) : null;
+  const line =
+    result === "waiting-club"
+      ? c.reply_yes_waiting({ club: ask.club })
+      : result === "declined"
+        ? c.reply_no({ club: ask.club })
+        : result === "later"
+          ? c.reply_later({ club: ask.club })
+          : result === "later-last"
+            ? c.reply_later_last({ club: ask.club })
+            : null;
   if (line) await queuePlatformDm({ phone: ask.phone, purpose: "club-invite-reply", refId: ask.invitationId, text: line });
-  return { handled: result === "declined" ? "guest-invite-no" : "guest-invite-yes", invitationId: ask.invitationId, outcome: result };
+  const handled: GuestInviteReplyHandled = result === "declined" ? "guest-invite-no" : result === "later" || result === "later-last" ? "guest-invite-later" : "guest-invite-yes";
+  return { handled, invitationId: ask.invitationId, outcome: result };
 }
 
 async function actAsOrganiser(
   ask: Extract<Ask, { role: "organiser" }>,
-  answer: "yes" | "no",
+  /** The reader never gives an organiser "later" (his "not now" is a no). */
+  answer: "yes" | "no" | "later",
   c: { userId: string; guestUserId: string; language: string | null; now: Date; env: Env },
 ): Promise<GuestInviteReplyResult | null> {
   if (answer === "yes") {

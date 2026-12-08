@@ -4,8 +4,10 @@
  * shaped like `reply-reader.ts` and `pairing-reply.ts`. One plain task:
  * MatchTime asked one yes-or-no question about a club's WhatsApp group (to
  * a guest who played: would he like to join it; to an organiser: shall the
- * guest be sent the invite), and this is his private reply. Yes, no, or
- * neither, with a confidence.
+ * guest be sent the invite), and this is his private reply. Yes, no,
+ * later (a guest's "not now", Kemal 8 Dec 2026: asked again after his next
+ * game) or neither, with a confidence. An organiser cannot answer later:
+ * his "not now" is a no, as it always was.
  *
  * It decides nothing. `guest-invite-reply.ts` decides whether the DM may be
  * an answer at all (an open question, the message he answers) and acts
@@ -30,10 +32,10 @@ import { formatLondon } from "../london-time";
 import { anthropicModel, extractJson, HAIKU_CALL, type ModelCall, type PipelineModel } from "../pipeline/llm";
 import { HAIKU_SHORT_ANSWER_MAX_TOKENS } from "../models";
 
-export type InviteReplyAnswer = "yes" | "no" | "neither";
-export const INVITE_REPLY_ANSWERS: readonly InviteReplyAnswer[] = ["yes", "no", "neither"];
+export type InviteReplyAnswer = "yes" | "no" | "later" | "neither";
+export const INVITE_REPLY_ANSWERS: readonly InviteReplyAnswer[] = ["yes", "no", "later", "neither"];
 
-/** Below this a yes or a no changes nothing (the house floor). */
+/** Below this a yes, a no or a later changes nothing (the house floor). */
 export const INVITE_REPLY_MIN_CONFIDENCE = 0.8;
 
 /** The model and thinking posture, pinned. Exported for the paid check. */
@@ -41,31 +43,34 @@ export const INVITE_REPLY_CALL: ModelCall = HAIKU_CALL;
 const LABEL = "guest-invite-reply";
 const REPLY_HEADER = "HIS REPLY:";
 
-export const INVITE_REPLY_SYSTEM_PROMPT = `Someone sent MatchTime, a WhatsApp bot that runs football clubs' games, the private message under "${REPLY_HEADER}". Shortly before, MatchTime had asked him one yes-or-no question about a club's WhatsApp group. It is one of two questions:
+export const INVITE_REPLY_SYSTEM_PROMPT = `Someone sent MatchTime, a WhatsApp bot that runs football clubs' games, the private message under "${REPLY_HEADER}". Shortly before, MatchTime had asked him one question about a club's WhatsApp group. It is one of two questions:
 - to a guest who played a game with the club: would he like to join the club's WhatsApp group, to hear about its future games?
 - to an organiser of the club: a guest who played would like to join the group; shall MatchTime send them the invite?
 
 Above his message you get the time now, who was asked, the club, the question with when it was sent, and whether he swipe-replied to it.
 
-Say whether his message answers that question. Pick one:
+Say what his message answers to that question. Pick one:
 - "yes": he says yes. Yes, sure, go on, please do, ok, a thumbs up, or a yes with thanks or a question ("yes please, how often do you play?").
-- "no": he says no. No thanks, not now, I'm fine, I'll pass, not for me.
-- "neither": anything else. Thanks on its own, a greeting, a question with no answer in it, maybe or later, a message about a game (I'm in, I'm out, can't make Thursday), a request to stop MatchTime's messages, or anything about something else.
+- "no": he says no and leaves it there. No thanks, I'm fine, I'll pass, not for me, not interested. From an organiser, "not now" and "not this one" are a no too.
+- "later": a guest says not now but leaves the door open. Not now, maybe later, not at the moment, not yet, ask me another time, after Christmas. Only the guest can answer "later": from an organiser it is "no".
+- "neither": anything else. Thanks on its own, a greeting, a question with no answer in it, a "maybe" or "let me think" that is still deciding, a message about a game (I'm in, I'm out, can't make Thursday), a request to stop MatchTime's messages, or anything about something else.
 
 How to read it:
 - Read the message as a whole. Typos and slang count ("ye go on", "nah ur alright"). Sarcasm is not a yes.
+- "later" is about when, "no" is about whether. "Not now, thanks" is later; "no thanks" is no; "no thanks, maybe another time" is later, because he leaves it open. A "maybe" with no time in it is still deciding: neither.
 - A swipe-reply to the question is about it. A plain message is about it unless its words are plainly about something else: MatchTime checked that the question is the newest message it sent him.
-- A no to a game ("can't make it Thursday", "I'm out") is not a no to the group: "neither". "No worries" and "no problem" are thanks, not a no.
+- A no to a game ("can't make it Thursday", "I'm out") is not an answer about the group: neither. "No worries" and "no problem" are thanks, not a no.
 - Turkish is as common as English: read it the same way.
 
 Examples (English | Turkish):
 yes: "yes" | "evet"; "yes please" | "evet lütfen"; "sure, add me" | "olur, ekle beni"; "go on then 👍" | "tamam"; "yeah why not" | "neden olmasın"; "yes, send it" (an organiser) | "evet, gönder"
-no: "no thanks" | "hayır, sağ ol"; "not now" | "şimdi değil"; "I'm ok thanks" | "gerek yok, teşekkürler"; "no, leave it" (an organiser) | "yok, gönderme"
-neither: "thanks" | "teşekkürler"; "how many are in the group?" | "grupta kaç kişi var?"; "maybe later" | "belki sonra"; "I'm out on Thursday" | "perşembe yokum"; "no worries" | "sorun değil"; "stop messaging me" | "bana mesaj atmayın"; "who is this?" | "kimsin?"
+no: "no thanks" | "hayır, sağ ol"; "I'm ok thanks" | "gerek yok, teşekkürler"; "not for me" | "bana göre değil"; "I'll pass" | "istemiyorum, sağ ol"; "no, leave it" (an organiser) | "yok, gönderme"; "not now" (an organiser) | "şimdi değil" (an organiser)
+later: "not now" | "şimdi değil"; "maybe later" | "belki sonra"; "not at the moment, thanks" | "şu an değil, sağ ol"; "no thanks, maybe another time" | "şimdilik hayır, belki ileride"
+neither: "thanks" | "teşekkürler"; "how many are in the group?" | "grupta kaç kişi var?"; "maybe, let me think" | "bakarım, düşüneyim"; "I'm out on Thursday" | "perşembe yokum"; "no worries" | "sorun değil"; "stop messaging me" | "bana mesaj atmayın"; "who is this?" | "kimsin?"
 
-Confidence is how sure you are, from 0 to 1. Below 0.8 MatchTime does nothing with it. A wrong "yes" passes on an agreement nobody gave (the other side must still agree before any invite goes), a wrong "no" closes the question for good, and a wrong "neither" only leaves it open, the cheapest mistake.
+Confidence is how sure you are, from 0 to 1. Below 0.8 MatchTime does nothing with it. What a mistake costs: a wrong "yes" passes on an agreement nobody gave (the other side must still agree before any invite goes); a wrong "no" closes the question for good; a wrong "later" closes it until his next game; a wrong "neither" only leaves it open, the cheapest. Between "no" and "later", when unsure, pick "later": being asked once more costs less than never.
 
-Answer with the JSON object only: {"answer": "yes", "no" or "neither", "confidence": a number from 0 to 1, "reasoning": at most 100 characters}.`;
+Answer with the JSON object only: {"answer": "yes", "no", "later" or "neither", "confidence": a number from 0 to 1, "reasoning": at most 100 characters}.`;
 
 /** Structured output (`output_config.format`). */
 export const INVITE_REPLY_SCHEMA: Record<string, unknown> = {
@@ -164,7 +169,9 @@ export async function readInviteReply(text: string, ctx: InviteReplyContext, dep
       schema: INVITE_REPLY_SCHEMA,
       label: LABEL,
     });
-    return parseInviteReply(resp.text);
+    const reading = parseInviteReply(resp.text);
+    // The organiser side is unchanged: his "not now" was and stays a no.
+    return ctx.role === "organiser" && reading.answer === "later" ? { ...reading, answer: "no" } : reading;
   } catch (err) {
     // FAIL SAFE: nothing answered, the question stays open.
     console.error(`[${LABEL}] model call failed:`, err instanceof Error ? err.message : "failed");

@@ -12,7 +12,8 @@ export const metadata: Metadata = { title: "MatchTime", robots: { index: false, 
 
 /**
  * MY INVITATIONS (local player pool L8): the player's own page. His open
- * club invitations, each with Join / No thanks, and his open game offers.
+ * club invitations, each with Join / No thanks (a guest's own question
+ * also Not now, Kemal 8 Dec 2026), and his open game offers.
  * Every DM about an invitation links here, signed (`buildPoolInvitationsLink`).
  * His session only: signed out, the login page brings him back. Full-bleed,
  * like every /play page (a pool player may belong to no club).
@@ -52,7 +53,7 @@ export default async function MyInvitationsPage() {
                     {i.about && <li>{i.about}</li>}
                     {i.gamesHere > 0 && <li data-testid="my-invitation-games">{c.inv_games_here({ n: i.gamesHere })}</li>}
                   </ul>
-                  <InvitationAnswer invitationId={i.id} state={i.state} language={view.lang} />
+                  <InvitationAnswer invitationId={i.id} state={i.state} canSayLater={i.canSayLater} language={view.lang} />
                 </li>
               ))}
             </ul>

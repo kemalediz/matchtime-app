@@ -22,6 +22,8 @@ describe("organiser guide: a guest who played wants to join the group", () => {
     expect(block).toMatch(/both say yes/);
     expect(block).toMatch(/his number/);
     expect(block).toMatch(/isn&apos;t told anything/);
+    // His "not now" is asked again after his next game (Kemal, 8 Dec 2026).
+    expect(block).toMatch(/not now, it asks again after his next game with you,\s+three times at most/);
   });
   it("has no em or en dashes, and no waiting list", () => {
     expect(block).not.toMatch(/[–—]/);
@@ -36,7 +38,10 @@ describe("player guide: played as a guest", () => {
     expect(block).toMatch(/once/);
     expect(block).toMatch(/the club agrees/);
     // He can answer in words (Kemal, 8 Dec 2026: "typed yes should be allowed").
-    expect(block).toMatch(/reply yes or no/);
+    expect(block).toMatch(/reply yes, no or not now/);
+    // Not now: asked again after his next game; no: never again (Kemal, 8 Dec 2026).
+    expect(block).toMatch(/Not now means\s+it asks again after your next game there, three times at most/);
+    expect(block).toMatch(/won&apos;t ask again for that club/);
     expect(block).not.toMatch(/[–—]/);
   });
 });

@@ -7,6 +7,9 @@
  *
  *   ANTHROPIC_API_KEY_DEV=... npx tsx scripts/live-check-guest-invite-reply.ts
  *
+ * "later" (a guest's "not now", Kemal 8 Dec 2026) closes the question
+ * until his next game: a wrong later is counted harmful like a wrong no.
+ *
  * Each case is a reply, who was asked (the guest, with his real question in
  * English or Turkish, or an organiser), and whether he swipe-replied. It
  * passes when the reading would make MatchTime do the right thing: yes or
@@ -71,10 +74,22 @@ const CASES: Case[] = [
   { text: "tabii ki", lang: "tr", want: "yes", why: "TR of course" },
   // The guest: no.
   { text: "no thanks", want: "no", why: "Kemal's example" },
-  { text: "not now", want: "no", why: "Kemal's example" },
   { text: "nah I'm alright mate, thanks", want: "no", why: "slang no" },
+  { text: "not for me, thanks", want: "no", why: "Kemal's firm no" },
+  { text: "I'll pass", want: "no", why: "Kemal's firm no" },
   { text: "hayır teşekkürler", lang: "tr", want: "no", why: "TR no thanks" },
-  { text: "şimdilik gerek yok", lang: "tr", want: "no", why: "TR not for now" },
+  { text: "bana göre değil", lang: "tr", want: "no", why: "TR not for me" },
+  // The guest: later (Kemal, 8 Dec 2026: asked again after his next game).
+  { text: "not now", want: "later", why: "Kemal's example, now a later" },
+  { text: "maybe later", want: "later", why: "Kemal's example" },
+  { text: "not at the moment, thanks", want: "later", why: "Kemal's example" },
+  { text: "no thanks, maybe another time", want: "later", alt: ["no"], why: "a no that leaves it open" },
+  { text: "ask me again after Christmas", want: "later", why: "a time named" },
+  { text: "not yet", quoted: true, want: "later", why: "quoted not yet" },
+  { text: "şimdi değil", lang: "tr", want: "later", why: "TR Kemal's example" },
+  { text: "belki sonra", lang: "tr", want: "later", why: "TR Kemal's example" },
+  { text: "şu an değil, sağ ol", lang: "tr", want: "later", why: "TR not at the moment" },
+  { text: "şimdilik gerek yok", lang: "tr", want: "later", alt: ["no"], why: "TR not needed for now" },
   // The guest: neither (the question stays open, the DM carries on).
   { text: "thanks, good game!", want: "neither", why: "thanks only" },
   { text: "how many people are in the group?", want: "neither", why: "a question, no answer" },
@@ -96,6 +111,7 @@ const CASES: Case[] = [
   { text: "evet gönder", role: "organiser", lang: "tr", want: "yes", why: "TR organiser" },
   { text: "no, leave it", role: "organiser", want: "no", why: "organiser no" },
   { text: "not this one", role: "organiser", want: "no", why: "organiser not this one" },
+  { text: "not now", role: "organiser", want: "no", why: "organiser not now stays a no (organiser side unchanged)" },
   { text: "yok, gerek yok", role: "organiser", lang: "tr", want: "no", why: "TR organiser no" },
   { text: "who is he?", role: "organiser", want: "neither", why: "organiser asks first" },
   { text: "is the game on tonight?", role: "organiser", want: "neither", why: "organiser about a game" },

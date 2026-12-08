@@ -21,6 +21,7 @@ import { loadMatchOfferFacts } from "./offer-facts";
 import { clubLineOf } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
 import { sportLabel } from "./sports";
+import { isGuestInviteOrigin } from "./guest-group-invite-rules";
 
 export interface MyClubInvitation {
   id: string;
@@ -33,6 +34,9 @@ export interface MyClubInvitation {
   gamesHere: number;
   /** waiting-him: Join / No thanks. waiting-club: he said yes already. */
   state: "waiting-him" | "waiting-club";
+  /** A guest's own question (origin `guest-after-game`): a third choice,
+   *  Not now, asked again after his next game (Kemal, 8 Dec 2026). */
+  canSayLater: boolean;
 }
 
 export interface MyOffer {
@@ -59,7 +63,7 @@ async function languageOf(userId: string): Promise<Lang> {
 export async function loadMyInvitations(userId: string, now: Date = new Date()): Promise<MyInvitationsView> {
   const lang = await languageOf(userId);
   const [rows, memberOf, offers] = await Promise.all([
-    db.clubInvitation.findMany({ where: { userId, status: "open" }, orderBy: { createdAt: "desc" }, select: { id: true, orgId: true, matchId: true, playerYesAt: true } }),
+    db.clubInvitation.findMany({ where: { userId, status: "open" }, orderBy: { createdAt: "desc" }, select: { id: true, orgId: true, matchId: true, playerYesAt: true, origin: true } }),
     db.membership.findMany({ where: { userId, leftAt: null, ...ORDINARY_MEMBER_WHERE }, select: { orgId: true } }),
     // Open until kickoff unless its round ended first (Kemal, 2026-11-09).
     db.poolOffer.findMany({
@@ -88,6 +92,7 @@ export async function loadMyInvitations(userId: string, now: Date = new Date()):
       about: game ? clubLineOf(lang, game.members, game.gamesLast8Weeks) : null,
       gamesHere: card?.gamesHere ?? 0,
       state: r.playerYesAt ? "waiting-club" : "waiting-him",
+      canSayLater: isGuestInviteOrigin(r.origin),
     });
   }
 

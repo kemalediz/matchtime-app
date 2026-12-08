@@ -158,6 +158,40 @@ describe("the question to the guest, the morning after", () => {
     expect(db.clubInvitation.create).not.toHaveBeenCalled();
   });
 
+  it("not now, then a later game: asked again (Kemal, 8 Dec)", async () => {
+    const earlier = { id: "inv0", orgId: "o1", userId: "u1", status: "declined", origin: "guest-after-game", matchId: "m0", declinedBy: "player", closedAt: new Date("2026-12-02T11:00:00Z") };
+    db.clubInvitation.findMany.mockResolvedValue([earlier]);
+    db.sentNotification.findMany.mockImplementation(async ({ where }: { where: { key: { in: string[] } } }) =>
+      where.key.in.includes("guest-invite-later:inv0") ? [{ key: "guest-invite-later:inv0" }] : [],
+    );
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
+    expect(db.sentNotification.findMany).toHaveBeenCalledWith({ where: { key: { in: ["guest-invite-later:inv0"] } }, select: { key: true } });
+  });
+
+  it("a firm no (no marker) stays never-again, and a not now said after this game does not reopen it", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([
+      { id: "inv0", orgId: "o1", userId: "u1", status: "declined", origin: "guest-after-game", matchId: "m0", declinedBy: "player", closedAt: new Date("2026-12-02T11:00:00Z") },
+    ]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    db.clubInvitation.findMany.mockResolvedValue([
+      { id: "inv0", orgId: "o1", userId: "u1", status: "declined", origin: "guest-after-game", matchId: "m0", declinedBy: "player", closedAt: new Date("2026-12-08T21:00:00Z") },
+    ]);
+    db.sentNotification.findMany.mockResolvedValue([{ key: "guest-invite-later:inv0" }]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+
+  it("three asks at most: after three not nows, never again", async () => {
+    const said = (id: string, day: string) => ({ id, orgId: "o1", userId: "u1", status: "declined", origin: "guest-after-game", matchId: `m-${id}`, declinedBy: "player", closedAt: new Date(`2026-${day}T11:00:00Z`) });
+    db.clubInvitation.findMany.mockResolvedValue([said("a", "11-18"), said("b", "11-25"), said("c", "12-02")]);
+    db.sentNotification.findMany.mockImplementation(async ({ where }: { where: { key: { in: string[] } } }) =>
+      where.key.in.filter((k) => k.startsWith("guest-invite-later:")).map((key) => ({ key })),
+    );
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    db.clubInvitation.findMany.mockResolvedValue([said("a", "11-18"), said("b", "11-25")]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
+  });
+
   it("skips a member of the club's group already", async () => {
     facts.people = [{ userId: "u1", name: "Sidney Brown", member: true, pool: "none", poolSports: [], invitation: "none" }];
     expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
@@ -227,6 +261,40 @@ describe("his yes: the organisers are asked", () => {
     expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "no", now: MORNING, env: ON })).toBe("declined");
     expect(notice.sendAdminNotice).not.toHaveBeenCalled();
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("his not now: closed like a no, marked in the same transaction, nobody told (Kemal, 8 Dec)", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    db.clubInvitation.findMany.mockResolvedValue([{ ...GUEST, status: "declined", declinedBy: "player", closedAt: MORNING }]);
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "later", now: MORNING, env: ON })).toBe("later");
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "open", clubYesAt: null, playerYesAt: null },
+      data: { status: "declined", declinedBy: "player", closedAt: MORNING },
+    });
+    expect(db.sentNotification.create).toHaveBeenCalledWith({ data: { key: "guest-invite-later:inv1", kind: "guest-invite-later", targetUser: "u1" } });
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("his not now on the third ask is the last: never asked again", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    const closed = (id: string) => ({ ...GUEST, id, matchId: `m-${id}`, status: "declined", declinedBy: "player", closedAt: MORNING });
+    db.clubInvitation.findMany.mockResolvedValue([closed("a"), closed("b"), closed("inv1")]);
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "later", now: MORNING, env: ON })).toBe("later-last");
+  });
+
+  it("a race lost: no marker, closed", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    db.clubInvitation.updateMany.mockResolvedValue({ count: 0 });
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "later", now: MORNING, env: ON })).toBe("closed");
+    expect(db.sentNotification.create).not.toHaveBeenCalled();
+  });
+
+  it("not now on a pool question (not a guest's) is a plain no", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue({ ...GUEST, origin: "after-game" });
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "later", now: MORNING, env: { ...ON, MT_POOL_OPEN: "1" } })).toBe("declined");
+    expect(db.sentNotification.create).not.toHaveBeenCalled();
   });
 
   it("with the flag off his answer is not taken", async () => {

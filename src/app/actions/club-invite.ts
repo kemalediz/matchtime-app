@@ -51,10 +51,11 @@ export async function setInviteLink(orgId: string, input: unknown): Promise<Save
   return r;
 }
 
-export async function answerMyInvitation(invitationId: string, answer: "join" | "no"): Promise<PlayerAnswerResult> {
+export async function answerMyInvitation(invitationId: string, answer: "join" | "no" | "later"): Promise<PlayerAnswerResult> {
   const userId = await sessionUserId();
   if (!userId || typeof invitationId !== "string") return "not-yours";
   // No revalidate: the card shows his answer in place; a reload lists only
   // what is still open.
-  return answerAsPlayer({ invitationId, userId, answer: answer === "join" ? "join" : "no", env: await poolEnvForRequest() });
+  // "later" is Not now on a guest's own question; on any other it is a no.
+  return answerAsPlayer({ invitationId, userId, answer: answer === "join" ? "join" : answer === "later" ? "later" : "no", env: await poolEnvForRequest() });
 }

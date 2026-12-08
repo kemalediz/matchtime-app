@@ -16,6 +16,11 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   inv_passed_on: "Tamam. Numaran organizatörlerine iletiliyor, seni gruba onlar ekleyecek.",
   reply_yes_waiting: (p) => `👍 Harika, *${p.club}* organizatörlerine sordum. Seni grupta görmek isterlerse buradan haber vereceğim.`,
   reply_no: (p) => `👍 Sorun değil. *${p.club}* ile oynadığın için tekrar teşekkürler.`,
+  reply_later: (p) => `👍 Sorun değil, *${p.club}* ile bir sonraki maçından sonra tekrar soracağım.`,
+  reply_later_last: (p) => `👍 Sorun değil, bir daha sormayacağım. *${p.club}* ile oynadığın için teşekkürler.`,
+  inv_not_now: "Şimdi değil",
+  inv_later: "Sorun değil. Onlarla bir sonraki maçından sonra tekrar soracağız.",
+  inv_later_last: "Sorun değil. Bir daha sormayacağız.",
   reply_which_guest: (p) =>
     `🙋 Sana birden fazla kulübü sordum. Lütfen kastettiğin kulüple ilgili mesajı kaydırarak yanıtla, ya da buradan yanıtla: ${p.link}`,
 
@@ -37,5 +42,5 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   help_admin:
     "Oynamış bir misafir WhatsApp grubunuza katılmak isterse MatchTime önce size sorar: yönetici grubunuzda *@Match Time EVET* yazın, size özelden sorduysa evet ya da hayır diye yanıtlayın, ya da kartındaki Davet bağlantısını gönder düğmesine dokunun. Davet bağlantısı yalnızca ikiniz de evet deyince gider. MatchTime bağlantıyı alamazsa, onu sizin eklemeniz için numarası size verilir.",
   help_player:
-    "Bir kulüpte misafir olarak oynadıktan sonra MatchTime sana bir kez o kulübün WhatsApp grubuna katılmak isteyip istemediğini sorabilir. Mesajına evet ya da hayır yazman yeterli. Evet dersen ve kulüp de kabul ederse davet sana gelir.",
+    "Bir kulüpte misafir olarak oynadıktan sonra MatchTime sana o kulübün WhatsApp grubuna katılmak isteyip istemediğini sorabilir. Mesajına evet, hayır ya da şimdi değil yazman yeterli. Evet dersen ve kulüp de kabul ederse davet sana gelir. Hayır dersen o kulüp için bir daha sormaz; şimdi değil dersen oradaki bir sonraki maçından sonra tekrar sorar, en fazla üç kez.",
 };

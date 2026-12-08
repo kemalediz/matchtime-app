@@ -44,10 +44,12 @@ describe("the prompt", () => {
     expect(estimateTokens(INVITE_REPLY_SYSTEM_PROMPT)).toBeGreaterThanOrEqual(MIN_CACHEABLE_TOKENS[HAIKU_MODEL]);
   });
   it("defines each answer once, has no em or en dash, and English and Turkish examples", () => {
-    for (const a of ["yes", "no", "neither"]) expect(INVITE_REPLY_SYSTEM_PROMPT.split(`- "${a}":`).length - 1).toBe(1);
+    for (const a of ["yes", "no", "later", "neither"]) expect(INVITE_REPLY_SYSTEM_PROMPT.split(`- "${a}":`).length - 1).toBe(1);
     expect(INVITE_REPLY_SYSTEM_PROMPT).not.toMatch(/[–—]/);
     expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"evet"');
     expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"hayır, sağ ol"');
+    expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"şimdi değil"');
+    expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"belki sonra"');
   });
 });
 
@@ -77,6 +79,13 @@ describe("parseInviteReply", () => {
     expect(parseInviteReply('{"answer":"yes","confidence":0.95,"reasoning":"yes"}')).toMatchObject({ answer: "yes", confidence: 0.95 });
     expect(parseInviteReply('{"answer":"no","confidence":0.9,"reasoning":"no"}')).toMatchObject({ answer: "no" });
   });
+  it("reads a confident later (Not now, Kemal 8 Dec), and the schema offers it", () => {
+    expect(parseInviteReply('{"answer":"later","confidence":0.9,"reasoning":"not now"}')).toMatchObject({ answer: "later", confidence: 0.9 });
+    expect((INVITE_REPLY_SCHEMA as { properties: { answer: { enum: string[] } } }).properties.answer.enum).toEqual(["yes", "no", "later", "neither"]);
+  });
+  it("a later under the floor is neither", () => {
+    expect(parseInviteReply('{"answer":"later","confidence":0.6,"reasoning":"?"}')).toMatchObject({ answer: "neither", confidence: 0.6 });
+  });
   it("a yes or no under the floor is neither", () => {
     expect(INVITE_REPLY_MIN_CONFIDENCE).toBe(0.8);
     expect(parseInviteReply('{"answer":"yes","confidence":0.7,"reasoning":"?"}')).toMatchObject({ answer: "neither", confidence: 0.7 });
@@ -97,6 +106,12 @@ describe("readInviteReply", () => {
     const r = await readInviteReply("yes please", CTX, { model: fakeModel('{"answer":"yes","confidence":0.97,"reasoning":"yes"}', seen) });
     expect(r.answer).toBe("yes");
     expect(seen[0]).toMatchObject({ model: HAIKU_MODEL, system: INVITE_REPLY_SYSTEM_PROMPT, schema: INVITE_REPLY_SCHEMA, label: "guest-invite-reply" });
+  });
+  it("an organiser cannot say later: his not now stays a no (the organiser side unchanged)", async () => {
+    const r = await readInviteReply("not now", { ...CTX, role: "organiser" }, { model: fakeModel('{"answer":"later","confidence":0.9,"reasoning":"not now"}') });
+    expect(r.answer).toBe("no");
+    const g = await readInviteReply("not now", CTX, { model: fakeModel('{"answer":"later","confidence":0.9,"reasoning":"not now"}') });
+    expect(g.answer).toBe("later");
   });
   it("an empty reply asks nobody", async () => {
     const seen: ModelRequest[] = [];

@@ -21,7 +21,9 @@
  * with a stopped or deleted pool profile or blocked by the club, one with
  * no number, a guest of a club with no WhatsApp group, and anyone this club
  * asked before (any invitation, any origin, whatever he answered: "never
- * re-ask"), and a partner guest who got the partner pool invite (one ask
+ * re-ask"; except his own "not now", Kemal 8 Dec 2026: asked again after
+ * the next game he plays after saying it, at most three asks per club,
+ * `guestAskBlocked`), and a partner guest who got the partner pool invite (one ask
  * per person, review of 2c0fab5a, 8). A pool club's pool guests are asked
  * by the pool an hour after the game (`club-invitation.ts`), which this
  * then counts as asked before.
@@ -41,8 +43,17 @@ import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
 import { notPlayedKey } from "../match-cancel-keys";
 import { inMessageHours, quietHoursOf, QUIET_HOURS_SELECT } from "../message-hours";
 import { queuePlatformDm, type PlatformDmClient } from "../platform-jobs";
-import { blocksAfterGameAsk } from "./club-invitation-rules";
-import { GUEST_INVITE_ORIGIN, guestInviteAskDue, guestInviteAskWindow, guestInviteKickoffRange } from "./guest-group-invite-rules";
+import {
+  GUEST_INVITE_LATER_PREFIX,
+  GUEST_INVITE_ORIGIN,
+  guestAskBlocked,
+  guestInviteAskDue,
+  guestInviteAskWindow,
+  guestInviteKickoffRange,
+  guestInviteLaterKey,
+  isGuestInviteOrigin,
+  type PastGuestInvitation,
+} from "./guest-group-invite-rules";
 import { guestLanguageFor } from "./guest-group-invite-notify";
 import { loadGuestFacts } from "./guest-report-loader";
 import { settleGuestResult } from "./guest-report";
@@ -89,7 +100,7 @@ export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): 
   const [existing, orgs, homeRows, partnerInvited] = await Promise.all([
     db.clubInvitation.findMany({
       where: { OR: guests.map((g) => ({ orgId: g.orgId, userId: g.userId })) },
-      select: { orgId: true, userId: true, status: true, origin: true, matchId: true },
+      select: { id: true, orgId: true, userId: true, status: true, origin: true, matchId: true, declinedBy: true, closedAt: true },
     }),
     db.organisation.findMany({
       where: { id: { in: orgIds } },
@@ -112,7 +123,26 @@ export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): 
       ? (await db.sentNotification.findMany({ where: { key: { in: withdrawnFor.map(notPlayedKey) } }, select: { matchId: true } })).map((r) => r.matchId as string)
       : [],
   );
-  const asked = new Set(existing.filter((i) => blocksAfterGameAsk(i, notPlayed)).map((i) => `${i.orgId}:${i.userId}`));
+  // His "not now" answers (Kemal, 8 Dec 2026): a guest's own decline with
+  // the marker may be asked again after a later game.
+  const maybeLater = existing.filter((i) => i.status === "declined" && i.declinedBy === "player" && isGuestInviteOrigin(i.origin));
+  const laterIds = new Set(
+    maybeLater.length
+      ? (await db.sentNotification.findMany({ where: { key: { in: maybeLater.map((i) => guestInviteLaterKey(i.id)) } }, select: { key: true } })).map((r) =>
+          r.key.slice(GUEST_INVITE_LATER_PREFIX.length),
+        )
+      : [],
+  );
+  const pastOf = new Map<string, PastGuestInvitation[]>();
+  for (const i of existing) {
+    const k = `${i.orgId}:${i.userId}`;
+    pastOf.set(k, [...(pastOf.get(k) ?? []), { ...i, later: laterIds.has(i.id) }]);
+  }
+  // Every invitation counts as asked before, but a "not now" only for games
+  // up to when he said it, and never past three asks (`guestAskBlocked`).
+  const askedBefore = (g: { orgId: string; userId: string; guestMatchId: string | null }) =>
+    guestAskBlocked(pastOf.get(`${g.orgId}:${g.userId}`) ?? [], notPlayed, matchOf.get(g.guestMatchId as string)!.date);
+  const asked = new Set<string>();
   const gotPartnerInvite = new Set(partnerInvited.map((r) => r.key));
   const homeOptedOut = new Set(homeRows.filter((r) => r.subMatchInviteDm === false).map((r) => `${r.userId}:${r.orgId}`));
   const orgOf = new Map(orgs.map((o) => [o.id, o]));
@@ -124,7 +154,7 @@ export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): 
     if (!org || !isClubOperational(org)) continue;
     // The club's own quiet hours, inside the 10:00 to 21:00 window.
     if (!inMessageHours(now, quietHoursOf(org))) continue;
-    const list = guests.filter((g) => g.orgId === orgId && !asked.has(`${orgId}:${g.userId}`) && !gotPartnerInvite.has(partnerInviteKey(g.userId)));
+    const list = guests.filter((g) => g.orgId === orgId && !asked.has(`${orgId}:${g.userId}`) && !askedBefore(g) && !gotPartnerInvite.has(partnerInviteKey(g.userId)));
     if (list.length === 0) continue;
     const facts = await loadGuestFacts(orgId, { userIds: list.map((l) => l.userId), now });
     const people = new Map(facts.people.map((p) => [p.userId, p]));
@@ -140,7 +170,7 @@ export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): 
         member: person?.member === true,
         pool: person?.pool ?? "none",
         hasPhone: !!phone,
-        askedBefore: asked.has(`${orgId}:${g.userId}`),
+        askedBefore: asked.has(`${orgId}:${g.userId}`) || askedBefore(g),
         blocked: person?.clubBlocked === true,
         optedOut: g.subMatchInviteDm === false || homeOptedOut.has(`${g.userId}:${partnerHomeClubOf(g)}`),
         hasGroup: !!orgOf.get(orgId)?.whatsappGroupId && orgOf.get(orgId)?.whatsappBotEnabled === true,

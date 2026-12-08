@@ -517,8 +517,9 @@ export default async function AdminGuidePage() {
           <h3 id="guest-joins-group">A guest who played wants to join your group</h3>
           <p data-testid="guide-guest-joins-group">
             A guest isn&apos;t in your WhatsApp group. The morning after a game
-            he played, MatchTime asks him once whether he&apos;d like to join
-            it. If he says yes, MatchTime asks you first, in your admin group
+            he played, MatchTime asks him whether he&apos;d like to join it
+            (if he says not now, it asks again after his next game with you,
+            three times at most). If he says yes, MatchTime asks you first, in your admin group
             or by DM: say <code>@Match Time YES</code>{" "}in the admin group, or
             if it asked you by DM just reply yes or no, or tap{" "}
             <strong>Send the invite link</strong>{" "}on his card on the{" "}

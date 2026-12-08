@@ -111,11 +111,12 @@ describe("what each side reads", () => {
       const yesNo = lang === "tr" ? /evet ya da hayır/i : /reply yes or no/i;
       expect(table.ask_dm({ club: "FNF", day: "D", link: "L" })).toMatch(yesNo);
       expect(table.wants_join_dm({ name: "N", from: null, day: "D", link: "L" })).toMatch(yesNo);
-      expect(table.help_player).toMatch(yesNo);
+      // The player's help names the third answer too (Not now, Kemal 8 Dec).
+      expect(table.help_player).toMatch(lang === "tr" ? /evet, hayır ya da şimdi değil/i : /reply yes, no or not now/i);
       expect(table.help_admin).toMatch(yesNo);
     });
     it(`${lang}: his lines after a typed answer name the club only, and never say the club said no`, () => {
-      for (const s of [table.reply_yes_waiting({ club: "FNF" }), table.reply_no({ club: "FNF" })]) {
+      for (const s of [table.reply_yes_waiting({ club: "FNF" }), table.reply_no({ club: "FNF" }), table.reply_later({ club: "FNF" }), table.reply_later_last({ club: "FNF" })]) {
         expect(s).toContain("*FNF*");
         expect(s).not.toContain("Sidney");
       }

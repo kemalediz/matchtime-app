@@ -32,6 +32,7 @@
  * joins (`adoptInvitedGuest`, group-join).
  */
 import { formatLondon, londonDateTimeToUtc } from "../london-time";
+import { blocksAfterGameAsk } from "./club-invitation-rules";
 import type { InviteToClubState } from "./club-invite";
 import type { ClubInvitationOrigin } from "./vocab";
 
@@ -198,4 +199,68 @@ export function inviteQuestionAnswered(a: {
   if (!newest) return null;
   if (a.newestOtherDmAt && a.newestOtherDmAt.getTime() > newest.sentAt.getTime()) return null;
   return { key: newest.key, quoted: false };
+}
+
+// ── "Not now" (Kemal, 8 Dec 2026: a guest who says "not now" should be
+//    asked again after his next game; a firm no stays never-again) ───────
+
+/**
+ * His "not now" closes the invitation as a decline (`declinedBy` "player",
+ * so the organisers' card and every other reader see exactly what a no
+ * shows) and leaves this marker, a `SentNotification` key, written in the
+ * same transaction as the decline. The marker is what tells "not now" from
+ * a firm no; no column changes.
+ */
+export const GUEST_INVITE_LATER_PREFIX = "guest-invite-later:";
+export const GUEST_INVITE_LATER_KIND = "guest-invite-later";
+
+export function guestInviteLaterKey(invitationId: string): string {
+  return `${GUEST_INVITE_LATER_PREFIX}${invitationId}`;
+}
+
+/** At most this many asks per person per club, whatever he answered: after
+ *  two "not now" answers the third ask is the last. */
+export const GUEST_INVITE_MAX_ASKS = 3;
+
+/** One earlier invitation of this club for him, with its "not now" marker. */
+export interface PastGuestInvitation {
+  status: string;
+  origin: string;
+  matchId: string | null;
+  declinedBy: string | null;
+  closedAt: Date | null;
+  /** His answer was "not now" (`guestInviteLaterKey` exists). */
+  later: boolean;
+}
+
+/** The asks that count: every invitation that stops an after-game ask
+ *  (`blocksAfterGameAsk`: all but one withdrawn for a game not played). (pure) */
+export function guestAsksSoFar(past: ReadonlyArray<{ status: string; origin: string; matchId: string | null }>, notPlayedMatchIds: ReadonlySet<string>): number {
+  return past.filter((i) => blocksAfterGameAsk(i, notPlayedMatchIds)).length;
+}
+
+/** A guest's own "not now", which a game played after he said it reopens. */
+function reopenedBy(i: PastGuestInvitation, kickoff: Date): boolean {
+  return (
+    i.later &&
+    i.status === "declined" &&
+    i.declinedBy === "player" &&
+    isGuestInviteOrigin(i.origin) &&
+    !!i.closedAt &&
+    kickoff.getTime() > i.closedAt.getTime()
+  );
+}
+
+/**
+ * Does the club's history with him stop the guest question after a game
+ * kicking off at `kickoff`? Never asked again after a firm no, an open or
+ * answered question, or anything else; a "not now" stops it only for games
+ * up to the moment he said it (so the next game he plays after that asks
+ * again, a later game than the one the question was about); and never more
+ * than `GUEST_INVITE_MAX_ASKS` asks in all. (pure)
+ */
+export function guestAskBlocked(past: readonly PastGuestInvitation[], notPlayedMatchIds: ReadonlySet<string>, kickoff: Date): boolean {
+  const counted = past.filter((i) => blocksAfterGameAsk(i, notPlayedMatchIds));
+  if (counted.length >= GUEST_INVITE_MAX_ASKS) return true;
+  return counted.some((i) => !reopenedBy(i, kickoff));
 }

@@ -327,10 +327,14 @@ export default function PlayerGuidePage() {
             After you play for a club as a guest, MatchTime may DM you once,
             the morning after, to ask whether you&apos;d like to join that
             club&apos;s WhatsApp group to hear about its games. Just
-            reply yes or no to that message (or tap the link in it). If you say yes
-            and the club agrees, you get the group&apos;s invite link (or the
-            organisers add you). It&apos;s up to you: you can keep playing as
-            a guest without joining.
+            reply yes, no or not now to that message (or tap the link in it
+            for <strong>Join</strong>, <strong>No thanks</strong> or{" "}
+            <strong>Not now</strong>). If you say yes and the club agrees, you
+            get the group&apos;s invite link (or the organisers add you). No
+            means MatchTime won&apos;t ask again for that club. Not now means
+            it asks again after your next game there, three times at most.
+            It&apos;s up to you: you can keep playing as a guest without
+            joining.
           </p>
         </>
       )}
