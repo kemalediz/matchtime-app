@@ -28,6 +28,7 @@ import { resolveDmSelfAttendance } from "./dm-self-attendance";
 import { loadMatchAvailabilityFacts } from "./match-availability-context";
 import { quoteForMatch, type QuotedBotMessage, type ReplyContext } from "./reply-context";
 import { findDmRegistrationTarget } from "./dm-registration-target";
+import { livePartnerGuestPlaces } from "./guest-dm-out-route";
 import { applyOutOfBandSelfAttendance } from "./out-of-band-self-attendance";
 import { handlePartnerVolunteer, withdrawGuest } from "./partner-guest";
 import { matchtimeWaNumber } from "./club-connect";
@@ -40,7 +41,6 @@ import { readVolunteerNameReply, volunteerNameFromReply, type VolunteerNameReply
 
 export { volunteerNameFromReply };
 
-const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"];
 /** How long the "which game?" question waits for its answer. */
 export const GUEST_DM_WHICH_TTL_MS = 30 * 60 * 1000;
 
@@ -60,26 +60,16 @@ interface LiveGuestPlace {
   date: Date;
 }
 
-/** His live place as a guest, or null. */
+/** His live place as a partner guest, or null: the first of
+ *  `livePartnerGuestPlaces` whose clubs still exist. */
 async function findLiveGuestPlace(userId: string): Promise<LiveGuestPlace | null> {
-  const mems = await db.membership.findMany({
-    where: { userId, leftAt: null, guestFromOrgId: { not: null } },
-    select: { orgId: true, guestFromOrgId: true, guestMatchId: true },
-  });
-  for (const m of mems) {
-    if (!m.guestMatchId || !m.guestFromOrgId) continue;
-    const [row, match] = await Promise.all([
-      db.attendance.findUnique({ where: { matchId_userId: { matchId: m.guestMatchId, userId } }, select: { status: true } }),
-      db.match.findUnique({ where: { id: m.guestMatchId }, select: { id: true, date: true, status: true } }),
-    ]);
-    if (!row || (row.status !== "CONFIRMED" && row.status !== "BENCH")) continue;
-    if (!match || !LIVE.includes(match.status)) continue;
+  for (const p of await livePartnerGuestPlaces(userId)) {
     const [asker, from] = await Promise.all([
-      db.organisation.findUnique({ where: { id: m.orgId }, select: { name: true } }),
-      db.organisation.findUnique({ where: { id: m.guestFromOrgId }, select: { name: true, language: true } }),
+      db.organisation.findUnique({ where: { id: p.orgId }, select: { name: true } }),
+      db.organisation.findUnique({ where: { id: p.fromOrgId }, select: { name: true, language: true } }),
     ]);
     if (!asker || !from) continue;
-    return { askerOrgId: m.orgId, askerName: asker.name, fromOrgId: m.guestFromOrgId, fromName: from.name, lang: from.language, matchId: match.id, date: match.date };
+    return { askerOrgId: p.orgId, askerName: asker.name, fromOrgId: p.fromOrgId, fromName: from.name, lang: from.language, matchId: p.matchId, date: p.date };
   }
   return null;
 }

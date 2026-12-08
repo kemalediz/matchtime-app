@@ -12,7 +12,7 @@ vi.mock("../db", () => ({ db: dbMock }));
 const weekMock = vi.hoisted(() => ({ loadMonthlyWeek: vi.fn() }));
 vi.mock("../monthly-week", () => weekMock);
 
-import { askPlacesOpen, guestPaygPence } from "../monthly-week-asks";
+import { askPlacesOpen, guestFeeLabel, guestPaygPence } from "../monthly-week-asks";
 
 const reg = (userId: string, slot: number) => ({ userId, name: userId, kind: "regular", slot, paid: "confirmed", absent: false, paygDated: false });
 const WEEK = {
@@ -113,5 +113,39 @@ describe("askRequestPlaces: an organiser's explicit request (Vets, 28 Nov 2026)"
     const { askRequestPlaces } = await import("../monthly-week-asks");
     dbMock.match.findUnique.mockResolvedValue(null);
     expect(await askRequestPlaces("gone")).toEqual({ room: 0, ask: 0, openSquad: false });
+  });
+});
+
+describe("guestFeeLabel: the fee as the guest reads it (review of af4b312f)", () => {
+  const match = (over: { feePerPlayer?: number | null; activityFee?: number | null; split?: boolean } = {}) => ({
+    id: "m1",
+    feePerPlayer: over.feePerPlayer ?? null,
+    activity: { feePerPlayer: over.activityFee ?? null, feeSplitTotal: over.split ?? false },
+  });
+
+  it("a match fee wins outright, and the month is never read", async () => {
+    expect(await guestFeeLabel(match({ feePerPlayer: 8, activityFee: 5 }))).toBe("£8");
+    expect(await guestFeeLabel(match({ feePerPlayer: 7.5 }))).toBe("£7.50");
+    expect(dbMock.match.findUnique).not.toHaveBeenCalled();
+    expect(weekMock.loadMonthlyWeek).not.toHaveBeenCalled();
+  });
+
+  it("a week of a running month: the club's PAYG price", async () => {
+    expect(await guestFeeLabel(match({ activityFee: 5 }))).toBe("£8");
+  });
+
+  it("a weekly club with no match fee: the activity's per-player fee", async () => {
+    dbMock.match.findUnique.mockResolvedValue({ maxPlayers: 14, activity: { org: { squadMode: "weekly" } } });
+    expect(await guestFeeLabel(match({ activityFee: 6 }))).toBe("£6");
+  });
+
+  it("a split total is not a per-player fee: no price", async () => {
+    dbMock.match.findUnique.mockResolvedValue({ maxPlayers: 14, activity: { org: { squadMode: "weekly" } } });
+    expect(await guestFeeLabel(match({ activityFee: 90, split: true }))).toBeNull();
+  });
+
+  it("no fee anywhere: no price", async () => {
+    dbMock.match.findUnique.mockResolvedValue({ maxPlayers: 14, activity: { org: { squadMode: "weekly" } } });
+    expect(await guestFeeLabel(match())).toBeNull();
   });
 });

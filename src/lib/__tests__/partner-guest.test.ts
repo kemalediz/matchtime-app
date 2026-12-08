@@ -31,6 +31,9 @@ vi.mock("../partner-guest-standing", () => standing);
 // else its players' group, else the admins' DMs): partner-guest-club-notice.test.ts.
 const guestNotice = vi.hoisted(() => ({ tellClubAboutGuest: vi.fn() }));
 vi.mock("../guest-notice", () => guestNotice);
+// Review of af4b312f: the OUT line only where his DM OUT reaches this match.
+const outRoute = vi.hoisted(() => ({ dmOutReachesGuestMatch: vi.fn() }));
+vi.mock("../guest-dm-out-route", () => outRoute);
 
 import { handlePartnerVolunteer } from "../partner-guest";
 
@@ -74,6 +77,7 @@ beforeEach(() => {
   dbMock.botJob.create.mockResolvedValue({ id: "dm1" });
   standing.loadGuestStandings.mockResolvedValue(new Map([["ali", { club: "Sutton FC", band: "top", rating: null }]]));
   guestNotice.tellClubAboutGuest.mockResolvedValue("admin-channel");
+  outRoute.dmOutReachesGuestMatch.mockResolvedValue(true);
 });
 
 /** The organisers' words of the asking club's notice. */
@@ -111,12 +115,53 @@ describe("handlePartnerVolunteer", () => {
   it("7 Dec 2026 (Sidney): a first-come IN's DM names the venue, the fee with the pay link, and how to drop out", async () => {
     att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
     dbMock.organisation.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
-      Promise.resolve(where.id === "fnf" ? { id: "fnf", name: "FNF", language: "en" } : { id: "sutton", name: "Sutton FC", language: "en" }),
+      Promise.resolve(
+        where.id === "fnf"
+          ? { id: "fnf", name: "FNF", language: "en", paymentCollectionEnabled: true, paymentHolderId: "collector" }
+          : { id: "sutton", name: "Sutton FC", language: "en" },
+      ),
     );
     dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, feePerPlayer: 8 } });
     const r = await handlePartnerVolunteer(write(), NOW);
     expect(r.outcome).toBe("registered-in");
-    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\. £8, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\. £8 a game, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+    expect(outRoute.dmOutReachesGuestMatch).toHaveBeenCalledWith("ali", "m-fnf", NOW);
+  });
+
+  it("review of af4b312f: the asking club does not collect through MatchTime: the fee, never a pay link", async () => {
+    att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
+    dbMock.organisation.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(
+        where.id === "fnf"
+          ? { id: "fnf", name: "FNF", language: "en", paymentCollectionEnabled: true, paymentHolderId: null }
+          : { id: "sutton", name: "Sutton FC", language: "en" },
+      ),
+    );
+    dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, feePerPlayer: 8 } });
+    const r = await handlePartnerVolunteer(write(), NOW);
+    expect(r.dmText).toContain("at Goals Sutton. £8 a game. Can't make it after all?");
+    expect(r.dmText).not.toContain("pay link");
+  });
+
+  it("review of af4b312f: a member of both clubs (not a guest): no OUT line, his DM OUT would land on his soonest game", async () => {
+    att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
+    dbMock.organisation.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === "fnf" ? { id: "fnf", name: "FNF", language: "en" } : { id: "sutton", name: "Sutton FC", language: "en" }),
+    );
+    dbMock.membership.findUnique.mockResolvedValue({ id: "mem", leftAt: null, guestFromOrgId: null });
+    const r = await handlePartnerVolunteer(write(), NOW);
+    expect(r.outcome).toBe("registered-in");
+    expect(dbMock.membership.upsert).not.toHaveBeenCalled();
+    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\.$/);
+    expect(outRoute.dmOutReachesGuestMatch).not.toHaveBeenCalled();
+  });
+
+  it("review of af4b312f: a guest whose DM OUT would not reach this match (another live guest place): no OUT line", async () => {
+    att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
+    outRoute.dmOutReachesGuestMatch.mockResolvedValue(false);
+    const r = await handlePartnerVolunteer(write(), NOW);
+    expect(r.dmText).not.toContain("YOKUM");
+    expect(r.dmText).not.toContain("OUT");
   });
 
   it("a first-come IN with no fee known and no venue set: neither is invented", async () => {

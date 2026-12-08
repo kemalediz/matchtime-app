@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  guestFeePounds,
-  monthlyPlacesOpen,
-} from "../monthly-week-asks-rules";
+import { guestFeePounds, monthlyPlacesOpen, paysThroughMatchTime } from "../monthly-week-asks-rules";
 import type { WeekMember, WeekRow } from "../monthly-week-rules";
 
 const reg = (userId: string, slot: number, extra: Partial<WeekMember> = {}): WeekMember => ({
@@ -72,5 +69,14 @@ describe("guestFeePounds: what a pool or partner guest is told he pays", () => {
   it("a weekly club, or a monthly week with no PAYG price: exactly as before", () => {
     expect(guestFeePounds({ matchFee: null, activityFee: 6, feeSplitTotal: false, monthlyPaygPence: null })).toBe(6);
     expect(guestFeePounds({ matchFee: null, activityFee: 6, feeSplitTotal: true, monthlyPaygPence: null })).toBeNull();
+  });
+});
+
+describe("paysThroughMatchTime: a guest is promised a pay link only when one is sent (review of af4b312f)", () => {
+  it("only with collection on AND a money collector (bot-scheduler.ts 6a)", () => {
+    expect(paysThroughMatchTime({ paymentCollectionEnabled: true, paymentHolderId: "kemal" })).toBe(true);
+    expect(paysThroughMatchTime({ paymentCollectionEnabled: true, paymentHolderId: null })).toBe(false);
+    expect(paysThroughMatchTime({ paymentCollectionEnabled: false, paymentHolderId: "kemal" })).toBe(false);
+    expect(paysThroughMatchTime(null)).toBe(false);
   });
 });

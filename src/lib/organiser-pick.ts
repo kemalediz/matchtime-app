@@ -80,6 +80,8 @@ import { usableName } from "./player-display-name";
 import { loadOrganiserNames } from "./organiser-names";
 import { readPickReply, type PickReaderContext, type PickReaderInput, type PickReaderPerson } from "./organiser-pick-reader";
 import { guestFeeLabel } from "./monthly-week-asks";
+import { paysThroughMatchTime } from "./monthly-week-asks-rules";
+import { dmOutReachesGuestMatch } from "./guest-dm-out-route";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
 const CLUB_RATING_WINDOW = 60;
@@ -743,7 +745,7 @@ export async function announcePickToGroupAndPlayers(matchId: string, result: App
    *  club he plays for, in HIS club's language (D9). A pool guest (L5a) has
    *  no home club: the same DM, in the match club's language (plan 5.4
    *  step 5). Anyone else: as before. */
-  const pickDmText = async (mem: GuestMarks | undefined, member: () => string): Promise<string> => {
+  const pickDmText = async (userId: string, mem: GuestMarks | undefined, member: () => string): Promise<string> => {
     const source = guestSourceOf(mem);
     if (!source || !m) return member();
     const home = partnerHomeClubOf(mem);
@@ -754,13 +756,22 @@ export async function announcePickToGroupAndPlayers(matchId: string, result: App
       venue: m.activity.venue,
       // What he pays, as the ask told it (plan 3.7); unreadable, no price.
       fee: await guestFeeLabel(m).catch(() => null),
+      // A pay link only when the club collects through MatchTime, and the
+      // OUT line only when his DM OUT reaches this match (review of af4b312f).
+      payLink: paysThroughMatchTime(m.activity.org),
+      out: await dmOutReachesGuestMatch(userId, matchId, new Date()).catch(() => false),
     });
   };
   if (result.applied.length === 0) return;
   const m = await db.match.findUnique({
     where: { id: matchId },
     include: {
-      activity: { include: { sport: true, org: { select: { id: true, name: true, teamLabels: true, language: true, listAnnouncer: true } } } },
+      activity: {
+        include: {
+          sport: true,
+          org: { select: { id: true, name: true, teamLabels: true, language: true, listAnnouncer: true, paymentCollectionEnabled: true, paymentHolderId: true } },
+        },
+      },
     },
   });
   if (!m) return;
@@ -804,7 +815,7 @@ export async function announcePickToGroupAndPlayers(matchId: string, result: App
           orgId: org.id,
           kind: "dm",
           phone: bare(u.phoneNumber),
-          text: await pickDmText(u.memberships[0], () =>
+          text: await pickDmText(u.id, u.memberships[0], () =>
             s.pick_player_dm({ dayTime: weekdayTimeLabel(org.language, m.date), venue: m.activity.venue }),
           ),
         },

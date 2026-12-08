@@ -28,6 +28,9 @@ const loadGuestStandings = vi.hoisted(() => vi.fn(async () => new Map()));
 vi.mock("../partner-guest-standing", () => ({ loadGuestStandings }));
 vi.mock("@/lib/org-features", () => ({ getOrgFeatures: vi.fn() }));
 vi.mock("@/lib/admin-channel", () => ({ sendAdminNotice: vi.fn(), loadAdminChannel: vi.fn() }));
+// Review of af4b312f: the OUT line only where his DM OUT reaches this match.
+const outRoute = vi.hoisted(() => ({ dmOutReachesGuestMatch: vi.fn() }));
+vi.mock("../guest-dm-out-route", () => outRoute);
 
 import { findOrgAdminsWithPhone, getUserOrg, isOrgAdmin } from "../org";
 import { loadGuestUserIds } from "../ranked-table-activity";
@@ -38,6 +41,7 @@ const POOL = { guestVia: "pool", guestFromOrgId: null, guestMatchId: "m1", leftA
 beforeEach(() => {
   vi.clearAllMocks();
   dbMock.user.findUnique.mockResolvedValue({ isSuperadmin: false });
+  outRoute.dmOutReachesGuestMatch.mockResolvedValue(true);
 });
 
 describe("club access (org.ts)", () => {
@@ -122,20 +126,22 @@ describe("the organisers' pick list (organiser-pick.ts)", () => {
 });
 
 describe("the picked guest's DM carries the fee only when one is known (7 Dec 2026)", () => {
-  it("a match fee: the DM names it with the pay link; the venue is there", async () => {
-    dbMock.match.findUnique.mockResolvedValue({
-      id: "m1",
-      maxPlayers: 18,
-      date: new Date("2026-10-16T19:30:00Z"),
+  const match = (org: { paymentCollectionEnabled: boolean; paymentHolderId: string | null }) => ({
+    id: "m1",
+    maxPlayers: 18,
+    date: new Date("2026-10-16T19:30:00Z"),
+    feePerPlayer: 8,
+    teamLabels: [],
+    activity: {
+      venue: "Powerleague",
       feePerPlayer: 8,
-      teamLabels: [],
-      activity: { venue: "Powerleague", feePerPlayer: 8, feeSplitTotal: false, sport: { teamLabels: [] }, org: { id: "club", name: "FNF", teamLabels: [], language: "en", listAnnouncer: "organisers" } },
-    });
-    dbMock.attendance.count.mockResolvedValue(17);
-    dbMock.user.findMany.mockResolvedValue([
-      { id: "ali", phoneNumber: "+447700900123", memberships: [{ subMatchInviteDm: true, guestFromOrgId: null, guestMatchId: "m1" }] },
-    ]);
-    await announcePickToGroupAndPlayers("m1", {
+      feeSplitTotal: false,
+      sport: { teamLabels: [] },
+      org: { id: "club", name: "FNF", teamLabels: [], language: "en", listAnnouncer: "organisers", ...org },
+    },
+  });
+  const pick = () =>
+    announcePickToGroupAndPlayers("m1", {
       applied: [{ userId: "ali", name: "Ali K", team: null, replacedName: null }],
       alreadyIn: [],
       notOnWaitingList: [],
@@ -144,8 +150,34 @@ describe("the picked guest's DM carries the fee only when one is known (7 Dec 20
       maxPlayers: 18,
       filled: false,
     } as never);
-    const dm = dbMock.botJob.create.mock.calls.map((c) => c[0].data).find((d) => d.kind === "dm");
-    expect(dm.text).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+  const dmText = () => dbMock.botJob.create.mock.calls.map((c) => c[0].data).find((d) => d.kind === "dm")?.text as string;
+
+  beforeEach(() => {
+    dbMock.attendance.count.mockResolvedValue(17);
+    dbMock.user.findMany.mockResolvedValue([
+      { id: "ali", phoneNumber: "+447700900123", memberships: [{ subMatchInviteDm: true, guestFromOrgId: null, guestMatchId: "m1" }] },
+    ]);
+  });
+
+  it("a match fee and the club collects through MatchTime: the fee a game with the pay link; the venue; OUT", async () => {
+    dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: true, paymentHolderId: "kemal" }));
+    await pick();
+    expect(dmText()).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8 a game, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+    expect(outRoute.dmOutReachesGuestMatch).toHaveBeenCalledWith("ali", "m1", expect.any(Date));
+  });
+
+  it("review of af4b312f: the club does not collect through MatchTime: the fee, never a pay link", async () => {
+    dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: false, paymentHolderId: "kemal" }));
+    await pick();
+    expect(dmText()).toContain("at Powerleague. £8 a game. Can't make it after all?");
+    expect(dmText()).not.toContain("pay link");
+  });
+
+  it("review of af4b312f: his DM OUT would not reach this match (a pool guest who is a member elsewhere): no OUT line", async () => {
+    dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: true, paymentHolderId: "kemal" }));
+    outRoute.dmOutReachesGuestMatch.mockResolvedValue(false);
+    await pick();
+    expect(dmText()).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8 a game, pay link after the game\.$/);
   });
 });
 

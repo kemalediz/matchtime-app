@@ -143,6 +143,18 @@ function recruitInviteHeadEn(p: RecruitInviteDetails & { firstName: string | nul
   return [...game, ...facts];
 }
 
+/** The tail of a guest's DMs (plan 3.7): what he pays, as the ask post
+ *  says it ("£8 a game"), only when a fee is known; "pay link after the
+ *  game" only when the club collects through MatchTime (a pay link is then
+ *  really sent, bot-scheduler.ts 6a); and the way out by DM only when his
+ *  DM OUT reaches this match (`guest-dm-out-route.ts`). */
+function guestTailEn(p: { fee: string | null; payLink: boolean; out: boolean }): string {
+  const fee = p.fee ? ` ${p.fee} a game${p.payLink ? ", pay link after the game" : ""}.` : "";
+  return `${fee}${p.out ? " Can't make it after all? Reply *OUT* here." : ""}`;
+}
+/** " at Goals Sutton", or nothing for a blank venue. */
+const guestVenueEn = (v: string | null | undefined): string => (v?.trim() ? ` at ${v.trim()}` : "");
+
 /** How to make a real tag (#482, #487, 2026-10-31), the one sentence the
  *  HQ notices end with. */
 const en_tagHow ="To tag me, type *@* and pick *Match Time* from the list.";
@@ -6055,9 +6067,9 @@ export const en = {
   /** The first-come guest's "you're in" (plan 3.7, 7 Dec 2026): he is not
    *  in the asking club's group, so this DM is where he learns where to go.
    *  `venue` the activity's venue (blank: left out); `fee` what a guest pays
-   *  (`feeLabel`), only when known, else null: no price, no pay link. */
-  xask_vol_in: (p: { name: string; asker: string; day: string; venue: string | null; fee: string | null }) =>
-    `✅ Thanks ${p.name}, you're in for *${p.asker}*: ${p.day}${p.venue?.trim() ? ` at ${p.venue.trim()}` : ""}.${p.fee ? ` ${p.fee}, pay link after the game.` : ""} Can't make it after all? Reply *OUT* here.`,
+   *  (`guestFeeLabel`), else null; `payLink` and `out` as `guestTailEn`. */
+  xask_vol_in: (p: { name: string; asker: string; day: string; venue: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
+    `✅ Thanks ${p.name}, you're in for *${p.asker}*: ${p.day}${guestVenueEn(p.venue)}.${guestTailEn(p)}`,
   xask_vol_out: (p: { asker: string }) => `OK, I've taken you off *${p.asker}*'s list.`,
   xask_vol_not_on: (p: { asker: string }) => `You weren't on *${p.asker}*'s list, so there's nothing to change.`,
   xask_vol_closed: (p: { asker: string }) => `*${p.asker}*'s place has gone now, thanks for offering.`,
@@ -6206,9 +6218,15 @@ export const en = {
   xaskw_not_sure: "I wasn't sure you wanted me to ask your partner clubs. Tell me which club, or say all of them.",
   xaskw_ambiguous: (p: { ref: string; choice: string }) =>
     `"${p.ref}" could be ${p.choice}. Tell me which one, or ask all your partner clubs.`,
-  /** The picked guest's DM (plan 3.7): `venue` and `fee` as `xask_vol_in`. */
-  xask_picked_dm: (p: { asker: string; day: string; venue: string | null; fee: string | null }) =>
-    `✅ You're playing for *${p.asker}*: ${p.day}${p.venue?.trim() ? ` at ${p.venue.trim()}` : ""}.${p.fee ? ` ${p.fee}, pay link after the game.` : ""} Can't make it after all? Reply *OUT* here.`,
+  /** The picked guest's DM (plan 3.7): the fields as `xask_vol_in`. */
+  xask_picked_dm: (p: { asker: string; day: string; venue: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
+    `✅ You're playing for *${p.asker}*: ${p.day}${guestVenueEn(p.venue)}.${guestTailEn(p)}`,
+  /** The guest's match-day reminder (8 Dec 2026, guest-matchday.ts): he is
+   *  not in the club's group, so he never sees its match-day posts. The
+   *  fields as `xask_vol_in`; `team` his side's name once the teams are
+   *  published, else null. */
+  guest_matchday_dm: (p: { club: string; day: string; venue: string | null; team: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
+    `⚽ Reminder: you're playing for *${p.club}*: ${p.day}${guestVenueEn(p.venue)}.${p.team ? ` You're on *${p.team}*.` : ""}${guestTailEn(p)}`,
   xask_guests_title: "Guests on this game",
   xask_guest_row: (p: { name: string; club: string }) => `${p.name}, guest from ${p.club}`,
   xask_keep_button: (p: { club: string }) => `Add to ${p.club}`,

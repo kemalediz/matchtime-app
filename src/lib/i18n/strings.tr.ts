@@ -145,6 +145,15 @@ function boldNamesTr(names: string[]): string {
   return b.length <= 1 ? (b[0] ?? "") : `${b.slice(0, -1).join(", ")} ve ${b[b.length - 1]}`;
 }
 
+/** A guest DM's tail (plan 3.7), as `guestTailEn`: "Maç başı £8" as the
+ *  ask post says it, the pay link only when the club collects through
+ *  MatchTime, the way out only when his DM OUT reaches this match. */
+function guestTailTr(p: { fee: string | null; payLink: boolean; out: boolean }): string {
+  const fee = p.fee ? ` Maç başı ${p.fee}${p.payLink ? ", ödeme bağlantısı maçtan sonra gelecek" : ""}.` : "";
+  return `${fee}${p.out ? " Gelemeyeceksen buraya *YOKUM* yaz." : ""}`;
+}
+const guestVenueTr = (v: string | null | undefined): string => (v?.trim() ? `, ${v.trim()}` : "");
+
 /** The call-out's ask, shared by `group_ask_organiser` and `oa_space_answer`. */
 const ORGANISER_ASK_TAIL_TR = "Gelebiliyorsanız *VARIM* yazın, yeri kimin alacağını organizatörler onaylayacak.";
 
@@ -4355,8 +4364,7 @@ export const tr: Strings = {
   xask_offer_line: (p) => `🤝 ${p.partners} kulübünden oyuncu isteyeyim mi? Maç sayfasını açın: ${p.link}`,
   // ─── Partner kulüp isteğine gönüllüler (slice S3) ───────────────────
   xask_vol_bench: (p) => `Teşekkürler ${p.name}, *${p.asker}* yedek listesindesin. Organizatörleri seçecek, ben de sana her durumda yazacağım.`,
-  xask_vol_in: (p) =>
-    `✅ Teşekkürler ${p.name}, *${p.asker}* için kadrodasın: ${p.day}${p.venue?.trim() ? `, ${p.venue.trim()}` : ""}.${p.fee ? ` Maç ücreti ${p.fee}, ödeme bağlantısı maçtan sonra gelecek.` : ""} Gelemeyeceksen buraya *YOKUM* yaz.`,
+  xask_vol_in: (p) => `✅ Teşekkürler ${p.name}, *${p.asker}* için kadrodasın: ${p.day}${guestVenueTr(p.venue)}.${guestTailTr(p)}`,
   xask_vol_out: (p) => `Tamam, seni *${p.asker}* listesinden çıkardım.`,
   xask_vol_not_on: (p) => `*${p.asker}* listesinde değildin, değiştirecek bir şey yok.`,
   xask_vol_closed: (p) => `*${p.asker}* için yer artık doldu, teklifin için teşekkürler.`,
@@ -4464,8 +4472,9 @@ export const tr: Strings = {
   xaskw_no_match: (p) => `"${p.ref}" adında bir partner kulübünüz yok. Partner kulüpleriniz: ${p.partners}.`,
   xaskw_not_sure: "Partner kulüplerinize sormamı isteyip istemediğinizden emin olamadım. Hangi kulüp olduğunu yazın ya da hepsine sor deyin.",
   xaskw_ambiguous: (p) => `"${p.ref}" ${p.choice} olabilir. Hangisi olduğunu yazın ya da tüm partner kulüplerinize sorun.`,
-  xask_picked_dm: (p) =>
-    `✅ *${p.asker}* için oynuyorsun: ${p.day}${p.venue?.trim() ? `, ${p.venue.trim()}` : ""}.${p.fee ? ` Maç ücreti ${p.fee}, ödeme bağlantısı maçtan sonra gelecek.` : ""} Gelemeyeceksen buraya *YOKUM* yaz.`,
+  xask_picked_dm: (p) => `✅ *${p.asker}* için oynuyorsun: ${p.day}${guestVenueTr(p.venue)}.${guestTailTr(p)}`,
+  guest_matchday_dm: (p) =>
+    `⚽ Hatırlatma: *${p.club}* için oynuyorsun: ${p.day}${guestVenueTr(p.venue)}.${p.team ? ` Takımın: *${p.team}*.` : ""}${guestTailTr(p)}`,
   xask_guests_title: "Bu maçtaki misafirler",
   xask_guest_row: (p) => `${p.name}, misafir: ${p.club}`,
   xask_keep_button: (p) => `${p.club} kulübüne ekle`,

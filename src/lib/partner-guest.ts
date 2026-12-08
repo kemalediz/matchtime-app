@@ -63,6 +63,8 @@ import { holdsAPlace } from "./match-cancel-guests-rules";
 import { loadGuestStandings } from "./partner-guest-standing";
 import { standingPhrase } from "./partner-guest-standing-rules";
 import { guestFeeLabel } from "./monthly-week-asks";
+import { paysThroughMatchTime } from "./monthly-week-asks-rules";
+import { dmOutReachesGuestMatch } from "./guest-dm-out-route";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
 
@@ -249,7 +251,10 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
   });
   if (!ask) return { ok: false, outcome: "failed", dmText: null, partnerOrgId: null };
   const [asker, partner] = await Promise.all([
-    db.organisation.findUnique({ where: { id: ask.askerOrgId }, select: { id: true, name: true, language: true, benchPickMode: true } }),
+    db.organisation.findUnique({
+      where: { id: ask.askerOrgId },
+      select: { id: true, name: true, language: true, benchPickMode: true, paymentCollectionEnabled: true, paymentHolderId: true },
+    }),
     db.organisation.findUnique({ where: { id: ask.partnerOrgId }, select: { id: true, name: true, language: true } }),
   ]);
   if (!asker || !partner) return { ok: false, outcome: "failed", dmText: null, partnerOrgId: null };
@@ -433,14 +438,27 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
     console.log(`[partner-guest] ask ${ask.id}: ${userId} on match ${ask.matchId} as ${result.status}${decision.asGuest ? " (guest)" : ""}`);
     // He is not in the asking club's group, so his "you're in" says where
     // to go and what he pays (plan 3.7, 7 Dec 2026). The fee as the ask
-    // post told it; unreadable, no price (never a guess).
+    // post told it; unreadable, no price (never a guess). A pay link is
+    // promised only when the asking club collects through MatchTime, and
+    // the OUT line only when his DM OUT reaches this match: never for a
+    // member of both clubs, whose DM OUT lands on his soonest game (review
+    // of af4b312f).
     const fee = bench ? null : await guestFeeLabel(ask.match).catch(() => null);
+    const out = !bench && decision.asGuest && (await dmOutReachesGuestMatch(userId, ask.matchId, now).catch(() => false));
     return {
       ok: true,
       outcome: bench ? "registered-bench" : "registered-in",
       dmText: bench
         ? ps.xask_vol_bench({ name, asker: asker.name })
-        : ps.xask_vol_in({ name, asker: asker.name, day: dayCommaTimeLabel(partner.language, ask.match.date), venue: ask.match.activity.venue, fee }),
+        : ps.xask_vol_in({
+            name,
+            asker: asker.name,
+            day: dayCommaTimeLabel(partner.language, ask.match.date),
+            venue: ask.match.activity.venue,
+            fee,
+            payLink: paysThroughMatchTime(asker),
+            out,
+          }),
       partnerOrgId: partner.id,
     };
   } catch (err) {

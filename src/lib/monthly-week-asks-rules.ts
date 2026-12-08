@@ -70,3 +70,11 @@ export function feeLabel(pounds: number | null | undefined): string | null {
   if (pounds == null || !Number.isFinite(pounds) || pounds <= 0) return null;
   return Number.isInteger(pounds) ? `£${pounds}` : `£${pounds.toFixed(2)}`;
 }
+
+/** The club collects its fees through MatchTime, so a guest really gets a
+ *  pay link after the game: the same two fields that gate the pay links
+ *  and the collector's fee question (bot-scheduler.ts 6a-bis). Otherwise a
+ *  guest is told the fee but never promised a link (review of af4b312f). */
+export function paysThroughMatchTime(org: { paymentCollectionEnabled: boolean | null; paymentHolderId: string | null } | null | undefined): boolean {
+  return !!org?.paymentCollectionEnabled && !!org.paymentHolderId;
+}
