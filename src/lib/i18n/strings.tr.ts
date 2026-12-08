@@ -1102,14 +1102,14 @@ export const tr: Strings = {
   onbHelpPartners: (p) => {
     const head = `🤝 *Partner kulüpler nasıl çalışır*`;
     if (p.audience === "admin") {
-      const body = `Partner kulüpler birbirine oyuncu verir. Eşleştikten sonra bir organizatör, partner kulüplerinizden ve oyuncu havuzundan birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından oyuncu isteyebilir. Yanıt veren oyuncular yedek listenize misafir olarak girer. Sizin oyuncularınız da onların isteklerine yanıt verebilir.`;
+      const body = `Partner kulüpler birbirine oyuncu verir. Eşleştikten sonra bir organizatör, partner kulüplerinizden ve oyuncu havuzundan birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından oyuncu isteyebilir. Yanıt veren oyuncular yedek listenize misafir olarak girer. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire maçtan önce saati, sahayı ve ücreti özelden gönderir. Sizin oyuncularınız da onların isteklerine yanıt verebilir.`;
       const status =
         p.active === 0
           ? `❌ Kulübünün henüz partner kulübü yok. Yakınındaki kulüpleri bul ve ayarlar sayfasından istek gönder:\n${p.url}`
           : `✅ Açık: kulübünün ${p.active} partner kulübü var. Kulübünün WhatsApp grubunda benden iste (örneğin *@Match Time perşembe için partner kulüplerden oyuncu bul*) ya da maç sayfasında onları işaretle. Partner kulüplerin burada:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Kulübümüz yakındaki kulüplerle birbirine oyuncu vermek için eşleşebilir. Bir partner kulübün bir oyuncusu eksik olduğunda isteği buraya gelebilir: oynamak istersen o mesajı yanıtlayıp VARIM yaz ya da bağlantısına dokun, MatchTime sana özelden döner. İsteğe yanıt olmayan bir VARIM bizim kendi maçımız içindir. Biz eksik kalınca da onların oyuncuları yedek listemize misafir olarak girebilir. Bir partner kulüpte oynadıktan sonra MatchTime sana bir kez, daha çok maç istersen oyuncu havuzuna katılman için bir bağlantı gönderir.`;
+    const body = `Kulübümüz yakındaki kulüplerle birbirine oyuncu vermek için eşleşebilir. Bir partner kulübün bir oyuncusu eksik olduğunda isteği buraya gelebilir: oynamak istersen o mesajı yanıtlayıp VARIM yaz ya da bağlantısına dokun, MatchTime sana özelden döner. İsteğe yanıt olmayan bir VARIM bizim kendi maçımız içindir. Biz eksik kalınca da onların oyuncuları yedek listemize misafir olarak girebilir. Bir partner kulüpte mi oynuyorsun? Onların grubunda olmadığın için MatchTime maçtan önce saati, sahayı ve ücreti sana özelden gönderir. Bir partner kulüpte oynadıktan sonra MatchTime sana bir kez, daha çok maç istersen oyuncu havuzuna katılman için bir bağlantı gönderir.`;
     const status =
       p.active === 0
         ? `❌ Bu kulübün henüz partner kulübü yok.` + (p.audience === "group" ? ` Bir yönetici yakındaki kulüpleri ayarlar sayfasında bulabilir:\n${p.url}` : ``)
@@ -1121,7 +1121,7 @@ export const tr: Strings = {
     const head = `🌍 *MatchTime oyuncu havuzu nasıl çalışır*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar.`;
+      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire maçtan önce saati, sahayı ve ücreti özelden gönderir.`;
       const status = !p.platformOpen
         ? `⏳ Havuz henüz açılmadı. Açılınca kulübün için ayarlardan açabilirsin.`
         : !p.clubFlag

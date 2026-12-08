@@ -303,7 +303,9 @@ export default function PlayerGuidePage() {
         <code>IN</code>{" "}to that post, or tap its link, and MatchTime confirms
         with you by DM. Your number isn&apos;t shared with the other club. An{" "}
         <code>IN</code>{" "}that isn&apos;t a reply to the ask is for your own
-        club&apos;s game, as always.
+        club&apos;s game, as always. Once you&apos;re in, you&apos;re not in the
+        other club&apos;s group, so MatchTime DMs you a reminder before the
+        game (17:00 on match day, or the evening before for a game before 18:00) with the time, the venue and the fee.
       </p>
 
       <h3>Played for a partner club?</h3>

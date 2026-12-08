@@ -53,6 +53,7 @@ import {
 } from "./recruit-chase";
 import { composeChaseText, type ChaseKind } from "./message-analyzer";
 import { resolveTeamLabels } from "./team-labels";
+import { guestMatchdayDms } from "./guest-matchday";
 import {
   buildDirectPayCollectorNudge,
   buildFeeAskDm,
@@ -1346,6 +1347,8 @@ async function getMatchesForScheduler(orgId: string, windowStart: Date, now: Dat
           // match-end "how much per player?" DM (gated below).
           org: {
             select: {
+              // The club's name, for the guests' match-day DM (block 5c).
+              name: true,
               paymentCollectionEnabled: true,
               paymentHolderId: true,
               // The daily pay chase names only the ways the club can
@@ -3326,6 +3329,17 @@ async function computeForMatch(
       });
     }
   }
+
+  // ── 5c. The guests' match-day DM (Kemal, 8 Dec 2026) ─────────────────
+  //       A guest (a live guest membership for this match: partner, pool,
+  //       friend link or an organiser's guest) is not in the club's group,
+  //       so he never sees the match-day posts or the team sheet. Each
+  //       CONFIRMED guest gets ONE DM, `<matchId>:guest-matchday:<userId>`,
+  //       at 17:00 London on match day (the evening before for a kickoff
+  //       before 18:00), outside quiet hours, until kickoff. Not the bench,
+  //       not a dropped guest, not a member. All of it in guest-matchday.ts;
+  //       the window is checked before any read, so most polls cost nothing.
+  out.push(...(await guestMatchdayDms(m, { now, sentKeys, quiet: features.quietHours })));
 
   // ── 5b. Ask for the score 1h after the match ends ────────────────────
   //       Fires whether status is already COMPLETED (auto-completed by

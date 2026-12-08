@@ -23,7 +23,7 @@
  * Reads only. Logs nothing.
  */
 import { db } from "./db";
-import { ORDINARY_MEMBER_WHERE } from "./guest-membership";
+import { ORDINARY_MEMBER_WHERE, partnerHomeClubOf } from "./guest-membership";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"];
 
@@ -46,14 +46,15 @@ export async function livePartnerGuestPlaces(userId: string): Promise<LivePartne
   });
   const out: LivePartnerGuestPlace[] = [];
   for (const m of mems) {
-    if (!m.guestMatchId || !m.guestFromOrgId) continue;
+    const home = partnerHomeClubOf(m);
+    if (!m.guestMatchId || home === null) continue;
     const [row, match] = await Promise.all([
       db.attendance.findUnique({ where: { matchId_userId: { matchId: m.guestMatchId, userId } }, select: { status: true } }),
       db.match.findUnique({ where: { id: m.guestMatchId }, select: { id: true, date: true, status: true } }),
     ]);
     if (!row || (row.status !== "CONFIRMED" && row.status !== "BENCH")) continue;
     if (!match || !LIVE.includes(match.status)) continue;
-    out.push({ orgId: m.orgId, fromOrgId: m.guestFromOrgId, matchId: match.id, date: match.date });
+    out.push({ orgId: m.orgId, fromOrgId: home, matchId: match.id, date: match.date });
   }
   return out;
 }
@@ -64,7 +65,7 @@ export async function dmOutReachesGuestMatch(userId: string, matchId: string, no
   // Not a live guest of this match: a member of the club (a member of both
   // clubs volunteering) or a past guest. His OUT goes to his own soonest game.
   if (!mem) return false;
-  if (mem.guestFromOrgId) {
+  if (partnerHomeClubOf(mem) !== null) {
     const places = await livePartnerGuestPlaces(userId);
     return places.length === 1 && places[0].matchId === matchId;
   }

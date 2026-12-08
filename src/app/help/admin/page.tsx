@@ -569,7 +569,10 @@ export default async function AdminGuidePage() {
         separately, on WhatsApp (for example{" "}
         <code>@Match Time find players from partner clubs for Thursday</code>)
         or on the match page. MatchTime never asks by itself. Players who
-        answer go on your bench as guests. When a partner club is short, its
+        answer go on your bench as guests. A guest isn&apos;t in your group, so
+        he doesn&apos;t see your match-day posts: MatchTime DMs each guest who
+        is in a reminder before the game (17:00 on match day, or the evening before for a game before 18:00) with the time,
+        the venue, his team once the teams are out, and the fee. When a partner club is short, its
         ask can be posted in your group, and your players can answer it by
         replying <code>IN</code>{" "}to that post or tapping its link. MatchTime
         confirms with them by DM, so your group stays quiet. An{" "}
@@ -585,7 +588,7 @@ export default async function AdminGuidePage() {
         MatchTime (for example{" "}
         <code>@Match Time ask the player pool for 2 players</code>), with
         your partner clubs or on its own. Pool players decide each time and
-        play as guests. Your own players can join the pool too, to get games
+        play as guests, and get the same match-day reminder by DM. Your own players can join the pool too, to get games
         elsewhere.
       </p>
 

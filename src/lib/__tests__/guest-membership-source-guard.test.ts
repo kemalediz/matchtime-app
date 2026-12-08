@@ -46,6 +46,10 @@ const ALLOWED = new Set([
   // his home club's name and language. A pool guest has no ask there and
   // is skipped (`continue`), never treated as a member.
   "src/lib/partner-guest-dm.ts",
+  // A partner guest's live places (moved here from partner-guest-dm.ts,
+  // review of af4b312f): the rows WITH a home club, which handleGuestDmOut
+  // acts on. "Is he a guest of this match?" is read by guestMatchId.
+  "src/lib/guest-dm-out-route.ts",
 ]);
 
 /**

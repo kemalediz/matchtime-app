@@ -1314,14 +1314,14 @@ export const en = {
     const head = `🤝 *Partner clubs: how it works*`;
     const n = p.active === 1 ? `1 partner club` : `${p.active} partner clubs`;
     if (p.audience === "admin") {
-      const body = `Partner clubs lend each other players. Once you're paired, an organiser can ask your partner clubs and the player pool for players, together or separately, on WhatsApp or on the match page. Their players who answer go on your bench as guests. Your players can answer their asks too.`;
+      const body = `Partner clubs lend each other players. Once you're paired, an organiser can ask your partner clubs and the player pool for players, together or separately, on WhatsApp or on the match page. Their players who answer go on your bench as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder before the game with the time, the venue and the fee. Your players can answer their asks too.`;
       const status =
         p.active === 0
           ? `❌ Your club has no partner clubs yet. Find clubs near you and send a request on your settings page:\n${p.url}`
           : `✅ It's on: your club has ${n}. Ask me in your club's WhatsApp group (for example *@Match Time find players from partner clubs for Thursday*), or tick them on the match page. Your partner clubs are here:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Your club can team up with nearby clubs to lend each other players. When a partner club is a player short, its ask may be posted here: if you fancy a game, reply IN to that post or tap its link, and MatchTime confirms with you by DM. An IN that isn't a reply to the ask is for our own game. When we're short, their players may join our bench as guests. After you play for a partner club, MatchTime DMs you once with a link to join the player pool, if you'd like more games.`;
+    const body = `Your club can team up with nearby clubs to lend each other players. When a partner club is a player short, its ask may be posted here: if you fancy a game, reply IN to that post or tap its link, and MatchTime confirms with you by DM. An IN that isn't a reply to the ask is for our own game. When we're short, their players may join our bench as guests. Playing for a partner club? You're not in their group, so before the game MatchTime DMs you a reminder with the time, the venue and the fee. After you play for a partner club, MatchTime DMs you once with a link to join the player pool, if you'd like more games.`;
     const status =
       p.active === 0
         ? `❌ This club has no partner clubs yet.` + (p.audience === "group" ? ` An admin can find clubs nearby on the settings page:\n${p.url}` : ``)
@@ -1345,7 +1345,7 @@ export const en = {
     const head = `🌍 *The MatchTime player pool: how it works*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests.`;
+      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder before the game with the time, the venue and the fee.`;
       const status = !p.platformOpen
         ? `⏳ The pool isn't open yet. Once it opens, you can switch it on for your club in your settings.`
         : !p.clubFlag

@@ -379,6 +379,27 @@ picked player), with the guest copy chosen when the membership has a guest marke
 `OutOfBandSource` gains `"partner"`, the line names the club ("Ali K from Sutton FC is in").
 In organisers mode that line goes to the organisers, as the other squad lines already do.
 
+**Update, 8 Dec 2026 (built): what the guest's DMs say, and the match-day DM.**
+- The first-come "you're in" (`xask_vol_in`) and the picked DM (`xask_picked_dm`) name the venue
+  when one is set and the fee when one is known, as the ask post says it ("£8 a game",
+  `guestFeeLabel`). "Pay link after the game" is added only when the asking club collects through
+  MatchTime (`paymentCollectionEnabled` and `paymentHolderId`, `paysThroughMatchTime`), because
+  only then is a pay link sent.
+- "Can't make it after all? Reply OUT here." only where his DM OUT really reaches this match
+  (`dmOutReachesGuestMatch`, `src/lib/guest-dm-out-route.ts`): a partner guest with this as his
+  only live partner place, an organiser's guest with no club whose soonest such game it is, a pool
+  or friend-link guest with no club and a pool profile. Never a member of both clubs (his DM OUT
+  goes to `findDmRegistrationTarget`, his soonest own game).
+- **Match-day DM** (Kemal, 8 Dec 2026; `src/lib/guest-matchday.ts`, scheduler block 5c): each
+  CONFIRMED guest of a live match (live guest membership for it, any kind) gets ONE DM, key
+  `<matchId>:guest-matchday:<userId>`, at 17:00 London on match day (the club's own match-day
+  post time), or 17:00 the evening before when kickoff is before 18:00 London (so a game just after
+  midnight is never reminded after it). Due until kickoff, outside quiet hours. It names the club,
+  day and time, venue, his team once the teams are published, the fee (pay link as above) and the
+  OUT line as above. Language by D9: his own club's for a partner guest, else the match club's.
+  Not sent to the bench (a separate case, not built), a dropped guest, an opted-out guest
+  (`subMatchInviteDm` false on the guest row or his home club's row), or for a cancelled game.
+
 ### 3.8 Payments (D15, decided: nothing special)
 
 - The guest pays the **asking** club's fee to the **asking** club's collector, exactly like a
