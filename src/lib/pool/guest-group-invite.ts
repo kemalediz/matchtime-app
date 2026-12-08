@@ -1,0 +1,163 @@
+/**
+ * BRINGING A GUEST WHO PLAYED INTO THE CLUB'S GROUP: THE QUESTION TO HIM
+ * (Kemal, 8 Dec 2026). Thin I/O around `guest-group-invite-rules.ts`.
+ *
+ * On every platform poll (`platform-sweeps.ts`), with
+ * GUEST_GROUP_INVITE_ENABLED on: every guest (a guest membership for the
+ * match, `guestMatchId` set: partner, pool, friend or organiser's guest)
+ * who PLAYED a game of a club with a WhatsApp group (`settleGuestResult`,
+ * the guest report's own reading: a confirmed place on a game that ended)
+ * gets ONE question, the morning after, 10:00 to 21:00 London (and outside
+ * the club's own quiet hours, when it set later ones): would he
+ * like to join the club's group? Written as one `ClubInvitation` (origin
+ * `guest-after-game`) and its DM (purpose `club-invite-ask`, the pool
+ * question's purpose) in one transaction, so a question exists exactly when
+ * its DM was queued. The partial unique index (one open invitation per club
+ * and person) stops two pollers asking twice.
+ *
+ * Never asked: a member of the club, a guest who switched off match DMs
+ * (`subMatchInviteDm` false on his guest row or his home club's row), one
+ * with a stopped or deleted pool profile or blocked by the club, one with
+ * no number, a guest of a club with no WhatsApp group, and anyone this club
+ * asked before (any invitation, any origin, whatever he answered: "never
+ * re-ask"). A pool club's pool guests are asked by the pool an hour after
+ * the game (`club-invitation.ts`), which this then counts as asked before.
+ *
+ * His answer is the pool's My invitations page, Join or No thanks
+ * (`answerAsPlayer`), linked signed from the DM. No model reads it.
+ */
+import { db } from "../db";
+import { dayLabel } from "../i18n/dates";
+import { guestGroupInviteCopy } from "../i18n/guest-group-invite";
+import { GUEST_MEMBER_WHERE, partnerHomeClubOf } from "../guest-membership";
+import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
+import { notPlayedKey } from "../match-cancel-keys";
+import { inMessageHours, quietHoursOf, QUIET_HOURS_SELECT } from "../message-hours";
+import { queuePlatformDm, type PlatformDmClient } from "../platform-jobs";
+import { blocksAfterGameAsk } from "./club-invitation-rules";
+import { GUEST_INVITE_ORIGIN, guestInviteAskDue, guestInviteAskWindow, guestInviteKickoffRange } from "./guest-group-invite-rules";
+import { guestLanguageFor } from "./guest-group-invite-notify";
+import { loadGuestFacts } from "./guest-report-loader";
+import { settleGuestResult } from "./guest-report";
+import { buildPoolInvitationsLink } from "./links";
+
+type Env = Record<string, string | undefined>;
+
+/** A bounded batch per poll; the rest go on the next. */
+const MAX_PER_POLL = 20;
+
+export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): Promise<number> {
+  if (!isGuestGroupInviteEnabled(env)) return 0;
+  const range = guestInviteKickoffRange(now);
+  const t = now.getTime();
+  const recent = (
+    await db.match.findMany({
+      where: { date: { gte: range.from, lte: range.to }, status: { not: "CANCELLED" } },
+      select: { id: true, date: true, status: true, activity: { select: { orgId: true, matchDurationMins: true } } },
+      take: 300,
+    })
+  ).filter((m) => {
+    // The window first: outside it nothing more is read.
+    const w = guestInviteAskWindow(m.date);
+    return t >= w.from.getTime() && t < w.until.getTime();
+  });
+  if (recent.length === 0) return 0;
+  const matchOf = new Map(recent.map((m) => [m.id, m]));
+
+  const guests = (
+    await db.membership.findMany({
+      where: { ...GUEST_MEMBER_WHERE, guestMatchId: { in: [...matchOf.keys()] } },
+      select: { userId: true, orgId: true, guestMatchId: true, guestFromOrgId: true, subMatchInviteDm: true },
+    })
+  ).filter((g) => matchOf.get(g.guestMatchId as string)?.activity.orgId === g.orgId);
+  if (guests.length === 0) return 0;
+
+  const orgIds = [...new Set(guests.map((g) => g.orgId))];
+  const withHome = guests.filter((g) => partnerHomeClubOf(g) !== null);
+  const [existing, orgs, homeRows] = await Promise.all([
+    db.clubInvitation.findMany({
+      where: { OR: guests.map((g) => ({ orgId: g.orgId, userId: g.userId })) },
+      select: { orgId: true, userId: true, status: true, origin: true, matchId: true },
+    }),
+    db.organisation.findMany({ where: { id: { in: orgIds } }, select: { id: true, name: true, whatsappGroupId: true, whatsappBotEnabled: true, ...QUIET_HOURS_SELECT } }),
+    withHome.length
+      ? db.membership.findMany({
+          where: { OR: withHome.map((g) => ({ userId: g.userId, orgId: partnerHomeClubOf(g) as string })), leftAt: null },
+          select: { userId: true, orgId: true, subMatchInviteDm: true },
+        })
+      : Promise.resolve([] as Array<{ userId: string; orgId: string; subMatchInviteDm: boolean }>),
+  ]);
+  // Withdrawn because the game was marked as not played (review of #437, 6):
+  // not "asked before", as for the pool's question.
+  const withdrawnFor = [...new Set(existing.filter((i) => i.status === "withdrawn" && i.matchId).map((i) => i.matchId as string))];
+  const notPlayed = new Set(
+    withdrawnFor.length
+      ? (await db.sentNotification.findMany({ where: { key: { in: withdrawnFor.map(notPlayedKey) } }, select: { matchId: true } })).map((r) => r.matchId as string)
+      : [],
+  );
+  const asked = new Set(existing.filter((i) => blocksAfterGameAsk(i, notPlayed)).map((i) => `${i.orgId}:${i.userId}`));
+  const homeOptedOut = new Set(homeRows.filter((r) => r.subMatchInviteDm === false).map((r) => `${r.userId}:${r.orgId}`));
+  const orgOf = new Map(orgs.map((o) => [o.id, o]));
+
+  let n = 0;
+  for (const orgId of orgIds) {
+    // The club's own quiet hours, inside the 10:00 to 21:00 window.
+    if (!inMessageHours(now, quietHoursOf(orgOf.get(orgId)))) continue;
+    const list = guests.filter((g) => g.orgId === orgId && !asked.has(`${orgId}:${g.userId}`));
+    if (list.length === 0) continue;
+    const facts = await loadGuestFacts(orgId, { userIds: list.map((l) => l.userId), now });
+    const people = new Map(facts.people.map((p) => [p.userId, p]));
+    for (const g of list) {
+      if (n >= MAX_PER_POLL) return n;
+      const m = matchOf.get(g.guestMatchId as string)!;
+      const game = facts.games.find((x) => x.userId === g.userId && x.match.matchId === m.id && x.orgId === orgId);
+      const person = people.get(g.userId);
+      const phone = (await db.user.findUnique({ where: { id: g.userId }, select: { phoneNumber: true } }))?.phoneNumber ?? null;
+      const due = guestInviteAskDue({
+        match: { kickoff: m.date, durationMins: m.activity.matchDurationMins, status: m.status },
+        result: game ? settleGuestResult(game, now) : null,
+        member: person?.member === true,
+        pool: person?.pool ?? "none",
+        hasPhone: !!phone,
+        askedBefore: asked.has(`${orgId}:${g.userId}`),
+        blocked: person?.clubBlocked === true,
+        optedOut: g.subMatchInviteDm === false || homeOptedOut.has(`${g.userId}:${partnerHomeClubOf(g)}`),
+        hasGroup: !!orgOf.get(orgId)?.whatsappGroupId && orgOf.get(orgId)?.whatsappBotEnabled === true,
+        now,
+      });
+      if (!due.due || !phone) continue;
+      if (await askOne({ orgId, club: orgOf.get(orgId)!.name, userId: g.userId, matchId: m.id, kickoff: m.date, phone, now })) {
+        asked.add(`${orgId}:${g.userId}`);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+async function askOne(a: { orgId: string; club: string; userId: string; matchId: string; kickoff: Date; phone: string; now: Date }): Promise<boolean> {
+  const lang = await guestLanguageFor(a.userId, a.orgId);
+  const link = await buildPoolInvitationsLink(a.userId);
+  try {
+    await db.$transaction(async (tx) => {
+      const inv = await tx.clubInvitation.create({
+        data: { orgId: a.orgId, userId: a.userId, matchId: a.matchId, origin: GUEST_INVITE_ORIGIN, createdAt: a.now },
+        select: { id: true },
+      });
+      await queuePlatformDm({
+        phone: a.phone,
+        purpose: "club-invite-ask",
+        refId: inv.id,
+        text: guestGroupInviteCopy(lang).ask_dm({ club: a.club, day: dayLabel(lang, a.kickoff), link }),
+        sendAfter: null,
+        client: tx as unknown as PlatformDmClient,
+      });
+    });
+    console.log(`[guest-group-invite] org ${a.orgId}: asked guest ${a.userId} after match ${a.matchId}`);
+    return true;
+  } catch (err) {
+    // The partial unique index: another poller asked a moment ago.
+    if ((err as { code?: string })?.code !== "P2002") console.error(`[guest-group-invite] asking ${a.userId} failed:`, err instanceof Error ? err.message : "failed");
+    return false;
+  }
+}

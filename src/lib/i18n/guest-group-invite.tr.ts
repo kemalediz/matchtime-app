@@ -1,0 +1,31 @@
+/**
+ * BRINGING A GUEST WHO PLAYED INTO THE CLUB'S GROUP, TURKISH (Kemal,
+ * 8 Dec 2026). Every key of `guest-group-invite.en.ts` (the type proves
+ * it); the house rules are unit tested in
+ * `__tests__/guest-group-invite-copy.test.ts`.
+ */
+import type { GuestGroupInviteStrings } from "./guest-group-invite.en";
+
+const guestOf = (from: string | null | undefined) => (from ? `${from} kulübünden misafir` : "bir misafir");
+
+export const guestGroupInviteTr: GuestGroupInviteStrings = {
+  // ── To the guest ──────────────────────────────────────────────────────
+  ask_dm: (p) =>
+    `⚽ ${p.day} günü *${p.club}* ile oynadığın için teşekkürler, umarım keyif almışsındır. Sonraki maçlardan haberdar olmak için WhatsApp gruplarına katılmak ister misin? Buradan yanıtla: ${p.link}`,
+  passed_on_dm: (p) => `👍 Güzel haber: *${p.club}* seni gruplarında görmek istiyor. Numaranı organizatörlerine ilettim, seni onlar ekleyecek.`,
+
+  // ── To the organisers ─────────────────────────────────────────────────
+  wants_join_dm: (p) =>
+    `🙋 ${p.name} (${guestOf(p.from)}) ${p.day} günü oynadı ve gruba katılmak istiyor. Davet göndereyim mi? Kartındaki Davet bağlantısını gönder ya da Şimdi değil düğmesine dokunun: ${p.link}`,
+  wants_join_hq: (p) =>
+    `🙋 ${p.name} (${guestOf(p.from)}) ${p.day} günü oynadı ve gruba katılmak istiyor. Davet göndereyim mi? Burada *@Match Time EVET* yazın ya da kartındaki Davet bağlantısını gönder düğmesine dokunun: ${p.link}`,
+  hq_yes_ack: (p) => `✅ Teşekkürler, ${p.name} için grup davetini hallediyorum.`,
+  hand_over_notice: (p) =>
+    `✅ ${p.name} gruba katılmak istiyor ve siz de evet dediniz, ama grubun davet bağlantısını kendim alamıyorum. Lütfen onu WhatsApp grubuna siz ekleyin: ${p.name}, ${p.phone}. MatchTime'ı grubun yöneticisi yaparsanız bir dahaki sefere bağlantıyı ben gönderebilirim.`,
+
+  // ── Help ──────────────────────────────────────────────────────────────
+  help_admin:
+    "Oynamış bir misafir WhatsApp grubunuza katılmak isterse MatchTime önce size sorar: yönetici grubunuzda *@Match Time EVET* yazın ya da kartındaki Davet bağlantısını gönder düğmesine dokunun. Davet bağlantısı yalnızca ikiniz de evet deyince gider. MatchTime bağlantıyı alamazsa, onu sizin eklemeniz için numarası size verilir.",
+  help_player:
+    "Bir kulüpte misafir olarak oynadıktan sonra MatchTime sana bir kez o kulübün WhatsApp grubuna katılmak isteyip istemediğini sorabilir. Evet dersen ve kulüp de kabul ederse davet sana gelir.",
+};

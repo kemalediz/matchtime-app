@@ -16,6 +16,8 @@ import { SETTINGS_PATH, helpTopicSettingsPath } from "./help-links";
 import { settingInfo, type SettingInfoKey } from "./settings-info";
 import type { Lang } from "./i18n/lang";
 import { organisersAnnounce } from "./list-announcer";
+import { guestGroupInviteCopy } from "./i18n/guest-group-invite";
+import { isGuestGroupInviteEnabled } from "./guest-group-invite-flag";
 
 /**
  * The feature-aware "how to use me" usage block, printed by "@Match Time
@@ -354,11 +356,17 @@ export function buildHelpReply(
   }
   if (topic === "settings") return s.onbHelpSettings({ audience: ctx.audience, url: topicUrl });
   if (topic === "partners") {
-    return s.onbHelpPartners({
+    const body = s.onbHelpPartners({
       audience: ctx.audience,
       active: features.partners?.active ?? 0,
       url: topicUrl,
     });
+    // A guest who played joining the group (Kemal, 8 Dec 2026), while live.
+    if (!isGuestGroupInviteEnabled()) return body;
+    const g = guestGroupInviteCopy(lang);
+    return `${body}
+
+${admin ? g.help_admin : g.help_player}`;
   }
   if (topic === "pool") {
     return s.onbHelpPool({

@@ -1,0 +1,124 @@
+/**
+ * BRINGING A GUEST WHO PLAYED INTO THE CLUB'S GROUP: THE RULES (Kemal,
+ * 8 Dec 2026). PURE.
+ *
+ * Kemal: "he needs to say yes, but then we need to ask the group as well
+ * whether they want to invite him. Only if both parties agree, then an
+ * invite needs to be sent to him."
+ *
+ * A guest (a guest membership for a match: a partner club's player, a pool
+ * player, a friend or an organiser's guest) who PLAYED is not in the club's
+ * WhatsApp group. The morning after, MatchTime asks him ONCE per club
+ * whether he would like to join it. On his yes the organisers are asked; on
+ * theirs he gets the group's invite link (or, when MatchTime cannot get the
+ * link, the organisers are given his number to add him themselves).
+ *
+ * It is the pool's joining flow (L8, `club-invitation.ts`, one
+ * `ClubInvitation` row per invitation) with its own origin,
+ * `guest-after-game`, which differs from L8's after-game question in four
+ * ways only:
+ *   - every guest, not only pool guests, and any club with a WhatsApp
+ *     group, not only pool clubs; switched by GUEST_GROUP_INVITE_ENABLED,
+ *     not the pool's switches;
+ *   - asked the morning after (10:00 to 21:00 London on the day after the
+ *     kickoff's London date), not an hour after the game;
+ *   - the guest is never told a no: no closing DM when the organisers say
+ *     no or never answer (Kemal: "tell nobody anything hurtful");
+ *   - no link to send: the organisers get his name and number to add him,
+ *     and he is told it has been passed on.
+ * Everything else is L8's: the order (his yes first), the state machine
+ * (`club-invitation-rules.ts`), the HQ YES (`pool-ask-words.ts`), the link
+ * (the Pi's `groupInviteCode` or a pasted link) and the adoption when he
+ * joins (`adoptInvitedGuest`, group-join).
+ */
+import { formatLondon, londonDateTimeToUtc } from "../london-time";
+import type { InviteToClubState } from "./club-invite";
+import type { ClubInvitationOrigin } from "./vocab";
+
+export const GUEST_INVITE_ORIGIN = "guest-after-game" as const satisfies ClubInvitationOrigin;
+
+export function isGuestInviteOrigin(origin: string | null | undefined): boolean {
+  return origin === GUEST_INVITE_ORIGIN;
+}
+
+/** The question's window, London time, on the day after the game. */
+export const GUEST_INVITE_ASK_FROM = "10:00";
+export const GUEST_INVITE_ASK_UNTIL = "21:00";
+
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The London date after `day` ("yyyy-MM-dd"), DST-safe (noon arithmetic). */
+function nextLondonDay(day: string): string {
+  const [y, mo, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, d, 12) + DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 10:00 to 21:00 London on the day after the kickoff's London date. */
+export function guestInviteAskWindow(kickoff: Date): { from: Date; until: Date } {
+  const day = nextLondonDay(formatLondon(kickoff, "yyyy-MM-dd"));
+  return { from: londonDateTimeToUtc(day, GUEST_INVITE_ASK_FROM), until: londonDateTimeToUtc(day, GUEST_INVITE_ASK_UNTIL) };
+}
+
+/** Every kickoff whose window can be open at `now`: from 00:00 two London
+ *  days back to late yesterday. Generous on both ends (the DST hour). */
+export function guestInviteKickoffRange(now: Date): { from: Date; to: Date } {
+  return { from: new Date(now.getTime() - 48 * HOUR_MS), to: new Date(now.getTime() - 8 * HOUR_MS) };
+}
+
+export type GuestInviteSkip =
+  | "not-played"
+  | "member"
+  | "opted-out"
+  | "stopped"
+  | "blocked"
+  | "no-phone"
+  | "no-group"
+  | "asked-before"
+  | "too-soon"
+  | "too-late";
+
+export function guestInviteAskDue(c: {
+  match: { kickoff: Date; durationMins: number; status: string };
+  /** His settled result for the game (`guest-report.ts` `settleGuestResult`). */
+  result: string | null;
+  /** A live, ordinary member of the club already. */
+  member: boolean;
+  /** "none" (no pool profile), "deleted", or his pool profile's status. */
+  pool: string;
+  hasPhone: boolean;
+  /** This club asked him before (any invitation, any origin, any answer). */
+  askedBefore: boolean;
+  /** This club blocked him (pool slice L7). */
+  blocked?: boolean;
+  /** He switched off match DMs (on his guest row, or his home club's row). */
+  optedOut: boolean;
+  /** The club has a WhatsApp group to invite him to. */
+  hasGroup: boolean;
+  now: Date;
+}): { due: true } | { due: false; why: GuestInviteSkip } {
+  if (c.result !== "played") return { due: false, why: "not-played" };
+  if (c.member) return { due: false, why: "member" };
+  if (c.optedOut) return { due: false, why: "opted-out" };
+  if (c.pool === "stopped" || c.pool === "deleted") return { due: false, why: "stopped" };
+  if (c.blocked) return { due: false, why: "blocked" };
+  if (!c.hasPhone) return { due: false, why: "no-phone" };
+  if (!c.hasGroup) return { due: false, why: "no-group" };
+  if (c.askedBefore) return { due: false, why: "asked-before" };
+  const w = guestInviteAskWindow(c.match.kickoff);
+  const now = c.now.getTime();
+  if (now < w.from.getTime()) return { due: false, why: "too-soon" };
+  if (now >= w.until.getTime()) return { due: false, why: "too-late" };
+  return { due: true };
+}
+
+/**
+ * The guest card's invite state in a club where the pool is not open: the
+ * organisers answer a guest who asked (Send the invite link, Not now) and
+ * see what followed, but "Invite to club" (an organiser starting it) stays
+ * the pool's, so it is hidden. A pool club's card is unchanged.
+ */
+export function guestInviteCardState(state: InviteToClubState, poolOpen: boolean): InviteToClubState {
+  if (poolOpen) return state;
+  return state === "available" ? "hidden" : state;
+}

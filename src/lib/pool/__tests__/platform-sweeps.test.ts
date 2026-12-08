@@ -8,10 +8,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-const m = vi.hoisted(() => ({ sweepPool: vi.fn(), sweepClubInvitations: vi.fn(), sweepPartnerPoolInvites: vi.fn() }));
+const m = vi.hoisted(() => ({ sweepPool: vi.fn(), sweepClubInvitations: vi.fn(), sweepPartnerPoolInvites: vi.fn(), askGuestsToJoinGroups: vi.fn() }));
 vi.mock("../round", () => ({ sweepPool: (...a: unknown[]) => m.sweepPool(...a) }));
 vi.mock("../club-invitation", () => ({ sweepClubInvitations: (...a: unknown[]) => m.sweepClubInvitations(...a) }));
 vi.mock("../partner-invite", () => ({ sweepPartnerPoolInvites: (...a: unknown[]) => m.sweepPartnerPoolInvites(...a) }));
+vi.mock("../guest-group-invite", () => ({ askGuestsToJoinGroups: (...a: unknown[]) => m.askGuestsToJoinGroups(...a) }));
 
 import { runPlatformPoolSweeps } from "../platform-sweeps";
 
@@ -24,14 +25,15 @@ beforeEach(() => {
   m.sweepPool.mockImplementation(async () => void calls.push("pool"));
   m.sweepClubInvitations.mockImplementation(async () => void calls.push("invitations"));
   m.sweepPartnerPoolInvites.mockImplementation(async () => void calls.push("partner"));
+  m.askGuestsToJoinGroups.mockImplementation(async () => void calls.push("guest-invites"));
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 describe("runPlatformPoolSweeps", () => {
   it("runs the three sweeps in order with the same clock and switch", async () => {
     await runPlatformPoolSweeps(NOW, ENV, "platform-jobs");
-    expect(calls).toEqual(["pool", "invitations", "partner"]);
-    for (const f of [m.sweepPool, m.sweepClubInvitations, m.sweepPartnerPoolInvites]) expect(f).toHaveBeenCalledWith(NOW, ENV);
+    expect(calls).toEqual(["pool", "invitations", "partner", "guest-invites"]);
+    for (const f of [m.sweepPool, m.sweepClubInvitations, m.sweepPartnerPoolInvites, m.askGuestsToJoinGroups]) expect(f).toHaveBeenCalledWith(NOW, ENV);
   });
 
   it("one failing never stops the next, and nothing is thrown", async () => {

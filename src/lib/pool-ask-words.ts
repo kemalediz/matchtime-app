@@ -44,6 +44,8 @@ import { JOIN_REQUEST_PREFIX, POOL_ASK_PREFIX, joinRequestRef, latestPoolNoticeA
 import { answerAsClub, invitationsAwaitingClub } from "./pool/club-invitation";
 import { INVITE_LINK_SETTINGS_PATH } from "./pool/invite-link";
 import { inviteCopy } from "./i18n/pool-invite";
+import { guestGroupInviteCopy } from "./i18n/guest-group-invite";
+import { isGuestInviteOrigin } from "./pool/guest-group-invite-rules";
 import { appUrl } from "./app-url";
 import type { PendingWithLabel } from "./admin-group-context";
 import { dayCommaTimeLabel } from "./i18n/dates";
@@ -227,9 +229,17 @@ export async function answerJoinRequestInHq(args: {
   const r = await answerAsClub({ orgId: args.orgId, userId: inv.userId, actorId: args.actorId, answer: "yes", now: args.now, env: args.env ?? {} });
   console.log(`[pool-ask-words] ${args.orgId}: HQ yes to invitation ${inv.id}: ${r.ok ? r.state : r.reason}`);
   if (r.ok) {
-    return r.state === "link-sent"
-      ? { outcome: "hq-join-link-sent", replyText: c.hq_link_sending({ name: inv.name }) }
-      : { outcome: "hq-join-approved", replyText: c.hq_link_waiting({ name: inv.name, link: appUrl(INVITE_LINK_SETTINGS_PATH) }) };
+    if (r.state === "link-sent") return { outcome: "hq-join-link-sent", replyText: c.hq_link_sending({ name: inv.name }) };
+    // A guest who played (Kemal, 8 Dec 2026): with no link the organisers
+    // were just given his number, so no "paste the link" here.
+    let origin: string | null = null;
+    try {
+      origin = (await db.clubInvitation.findUnique({ where: { id: inv.id }, select: { origin: true } }))?.origin ?? null;
+    } catch {
+      // Unread: the pool's line, as before.
+    }
+    if (isGuestInviteOrigin(origin)) return { outcome: "hq-join-approved", replyText: guestGroupInviteCopy(args.lang).hq_yes_ack({ name: inv.name }) };
+    return { outcome: "hq-join-approved", replyText: c.hq_link_waiting({ name: inv.name, link: appUrl(INVITE_LINK_SETTINGS_PATH) }) };
   }
   const replyText =
     r.reason === "no-link"

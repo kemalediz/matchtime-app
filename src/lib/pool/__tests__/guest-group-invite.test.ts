@@ -1,0 +1,312 @@
+/**
+ * Bringing a guest who played into the club's group (Kemal, 8 Dec 2026),
+ * with the database and the senders mocked:
+ *
+ *   the question     the morning after, once per club, to a guest who
+ *                    played; skipped for a member, an opted-out guest,
+ *                    anyone asked before, a club with no group; nothing
+ *                    with the flag off
+ *   his yes          the organisers are asked in Kemal's words, in HQ as a
+ *                    question a YES answers, never with his number
+ *   their yes        the link when MatchTime can get it; otherwise his
+ *                    number to the organisers and "passed on" to him
+ *   their no         nothing to him, ever (also when they never answer)
+ *   the switch       a guest's invitation runs on GUEST_GROUP_INVITE_ENABLED,
+ *                    not the pool's switches, in a club without the pool
+ *   the join         an accepted guest invitation makes him a member
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({
+  organisation: { findUnique: vi.fn(), findMany: vi.fn() },
+  clubInvitation: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+  user: { findUnique: vi.fn() },
+  poolProfile: { findUnique: vi.fn() },
+  membership: { findUnique: vi.fn(), findMany: vi.fn() },
+  guestPlace: { findFirst: vi.fn() },
+  platformJob: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
+  sentNotification: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+  match: { findUnique: vi.fn(), findMany: vi.fn() },
+  $transaction: vi.fn(),
+}));
+vi.mock("../../db", () => ({ db }));
+const notice = vi.hoisted(() => ({ sendAdminNotice: vi.fn() }));
+vi.mock("../../admin-channel", () => notice);
+const hqLog = vi.hoisted(() => ({ recordMatchTimeQuestion: vi.fn() }));
+vi.mock("../../admin-group-log", () => hqLog);
+const jobs = vi.hoisted(() => ({ queuePlatformDm: vi.fn(), queuePlatformInviteCode: vi.fn(), cancelQueuedPlatformDms: vi.fn() }));
+vi.mock("../../platform-jobs", () => jobs);
+const post = vi.hoisted(() => ({ botIsAdmin: false }));
+vi.mock("../../group-postability-store", () => ({ readPostState: vi.fn(async () => ({ botIsAdmin: post.botIsAdmin })) }));
+const keep = vi.hoisted(() => ({ keepGuestAsMember: vi.fn() }));
+vi.mock("../../partner-guest", () => keep);
+vi.mock("../links", () => ({ buildPoolInvitationsLink: vi.fn(async () => "https://mt.test/r/x") }));
+const facts = vi.hoisted(() => ({ state: "requested" as string, games: [] as unknown[], people: [] as unknown[] }));
+vi.mock("../guest-report-loader", () => ({ loadGuestFacts: vi.fn(async () => ({ games: facts.games, people: facts.people })) }));
+vi.mock("../guest-report", async (orig) => ({
+  ...(await orig<typeof import("../guest-report")>()),
+  buildGuestPlayers: vi.fn(() => ({ cards: { u1: { invite: facts.state } } })),
+}));
+
+import { askGuestsToJoinGroups } from "../guest-group-invite";
+import { adoptInvitedGuest, answerAsClub, answerAsPlayer, deliverInviteLink, sweepClubInvitations } from "../club-invitation";
+
+// Tue 8 Dec 2026, 20:00 London; asked Wed 9 Dec from 10:00.
+const KICKOFF = new Date("2026-12-08T20:00:00Z");
+const MORNING = new Date("2026-12-09T10:05:00Z");
+const ON = { GUEST_GROUP_INVITE_ENABLED: "1", GROUP_INVITE_CODE_JOBS: "1", MT_POOL_OPEN: "0" };
+const OFF = { GUEST_GROUP_INVITE_ENABLED: "0", GROUP_INVITE_CODE_JOBS: "1", MT_POOL_OPEN: "1" };
+const GUEST = {
+  id: "inv1",
+  orgId: "o1",
+  userId: "u1",
+  matchId: "m1",
+  status: "open",
+  origin: "guest-after-game",
+  clubYesAt: null,
+  playerYesAt: null,
+  declinedBy: null,
+  closedAt: null,
+  linkSentAt: null,
+  createdAt: MORNING,
+};
+
+const playedGame = { userId: "u1", orgId: "o1", match: { matchId: "m1", kickoff: KICKOFF, durationMins: 60, status: "COMPLETED" }, attendance: "CONFIRMED", recorded: null };
+
+function orgRow(over: Record<string, unknown> = {}) {
+  return { id: "o1", name: "Tuesday FC", language: "en", whatsappGroupId: "g@g.us", whatsappBotEnabled: true, groupInviteLink: null, featurePlayerPool: false, ...over };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  post.botIsAdmin = false;
+  facts.state = "requested";
+  facts.games = [playedGame];
+  facts.people = [{ userId: "u1", name: "Sidney Brown", member: false, pool: "none", poolSports: [], invitation: "none" }];
+  db.match.findMany.mockResolvedValue([{ id: "m1", date: KICKOFF, status: "COMPLETED", activity: { orgId: "o1", matchDurationMins: 60 } }]);
+  db.match.findUnique.mockResolvedValue({ date: KICKOFF });
+  db.membership.findMany.mockResolvedValue([{ userId: "u1", orgId: "o1", guestMatchId: "m1", guestFromOrgId: "home1", subMatchInviteDm: true }]);
+  db.membership.findUnique.mockResolvedValue({ guestFromOrgId: "home1", leftAt: null, guestMatchId: "m1", guestVia: "partner" });
+  db.clubInvitation.findMany.mockResolvedValue([]);
+  db.clubInvitation.create.mockResolvedValue({ id: "inv9" });
+  db.clubInvitation.updateMany.mockResolvedValue({ count: 1 });
+  db.organisation.findMany.mockResolvedValue([orgRow()]);
+  db.organisation.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+    where.id === "home1" ? { name: "Monday night vets", language: "en" } : orgRow(),
+  );
+  db.user.findUnique.mockResolvedValue({ phoneNumber: "+447700900123", name: "Sidney Brown" });
+  db.poolProfile.findUnique.mockResolvedValue(null);
+  db.guestPlace.findFirst.mockResolvedValue(null);
+  db.sentNotification.create.mockResolvedValue({});
+  db.sentNotification.findMany.mockResolvedValue([]);
+  db.sentNotification.findUnique.mockResolvedValue(null);
+  db.platformJob.findFirst.mockResolvedValue(null);
+  db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
+  notice.sendAdminNotice.mockResolvedValue({ channel: "dm", queued: 1 });
+  jobs.queuePlatformInviteCode.mockResolvedValue({ id: "job1" });
+});
+
+describe("the question to the guest, the morning after", () => {
+  it("asks a partner guest who played, once, in one transaction with its DM", async () => {
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
+    expect(db.clubInvitation.create).toHaveBeenCalledWith({
+      data: { orgId: "o1", userId: "u1", matchId: "m1", origin: "guest-after-game", createdAt: MORNING },
+      select: { id: true },
+    });
+    expect(jobs.queuePlatformDm).toHaveBeenCalledTimes(1);
+    const dm = jobs.queuePlatformDm.mock.calls[0][0];
+    expect(dm).toMatchObject({ phone: "+447700900123", purpose: "club-invite-ask", refId: "inv9", sendAfter: null });
+    expect(dm.text).toBe(
+      "⚽ Thanks for playing with *Tuesday FC* on Tue 8 Dec, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Answer here: https://mt.test/r/x",
+    );
+  });
+
+  it("in his home club's language (a Turkish club's player)", async () => {
+    db.organisation.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "home1" ? { name: "Pazartesi", language: "tr" } : orgRow(),
+    );
+    await askGuestsToJoinGroups(MORNING, ON);
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toMatch(/^⚽ .* günü \*Tuesday FC\* ile oynadığın için teşekkürler/);
+  });
+
+  it("nothing with the flag off: not even a read", async () => {
+    expect(await askGuestsToJoinGroups(MORNING, OFF)).toBe(0);
+    expect(db.match.findMany).not.toHaveBeenCalled();
+  });
+
+  it("nothing before 10:00 the morning after (the evening of the game, overnight)", async () => {
+    expect(await askGuestsToJoinGroups(new Date("2026-12-09T08:00:00Z"), ON)).toBe(0);
+    expect(db.membership.findMany).not.toHaveBeenCalled();
+  });
+
+  it("never asks again for that club, whatever he answered before", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ orgId: "o1", userId: "u1", status: "declined", origin: "guest-after-game", matchId: "m0" }]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+
+  it("skips a member of the club's group already", async () => {
+    facts.people = [{ userId: "u1", name: "Sidney Brown", member: true, pool: "none", poolSports: [], invitation: "none" }];
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+  });
+
+  it("skips a guest who opted out of match DMs, on his guest row or his home club's", async () => {
+    db.membership.findMany.mockResolvedValueOnce([{ userId: "u1", orgId: "o1", guestMatchId: "m1", guestFromOrgId: "home1", subMatchInviteDm: false }]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    db.membership.findMany
+      .mockResolvedValueOnce([{ userId: "u1", orgId: "o1", guestMatchId: "m1", guestFromOrgId: "home1", subMatchInviteDm: true }])
+      .mockResolvedValueOnce([{ userId: "u1", orgId: "home1", subMatchInviteDm: false }]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+  });
+
+  it("skips a guest who did not play (on the bench, never called up)", async () => {
+    facts.games = [{ ...playedGame, attendance: "BENCH" }];
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+  });
+
+  it("skips a club with no WhatsApp group, or a muted one", async () => {
+    db.organisation.findMany.mockResolvedValueOnce([orgRow({ whatsappGroupId: null })]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+    db.organisation.findMany.mockResolvedValueOnce([orgRow({ whatsappBotEnabled: false })]);
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+  });
+
+  it("two pollers at once: the unique open index stops the second, quietly", async () => {
+    db.$transaction.mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+  });
+});
+
+describe("his yes: the organisers are asked", () => {
+  it("in HQ: Kemal's words, a YES there answers it, logged as MatchTime's question; never his number", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    notice.sendAdminNotice.mockImplementation(async (req: { text: (l: string, a: string) => string }) => ({
+      channel: "admin-group",
+      queued: 1,
+      groupText: req.text("https://mt.test/admin/guests?tab=history", "group"),
+    }));
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON })).toBe("waiting-club");
+    const req = notice.sendAdminNotice.mock.calls[0][0];
+    const inHq = req.text("https://mt.test/admin/guests?tab=history", "group");
+    expect(inHq).toBe(
+      "🙋 Sidney B (guest from Monday night vets) played on Tue 8 Dec and would like to join the group. Shall I send them an invite? Say *@Match Time YES* here, or tap Send the invite link on their card: https://mt.test/admin/guests?tab=history",
+    );
+    expect(inHq).not.toContain("7700");
+    expect(hqLog.recordMatchTimeQuestion).toHaveBeenCalledWith({ orgId: "o1", askRef: "join-request:inv1", text: inHq, now: MORNING });
+  });
+
+  it("by DM: the card's buttons, nothing logged", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: ON });
+    const req = notice.sendAdminNotice.mock.calls[0][0];
+    expect(req.text("https://mt.test/a", "dm")).toMatch(/Tap Send the invite link on their card, or Not now: https:\/\/mt\.test\/a$/);
+    expect(hqLog.recordMatchTimeQuestion).not.toHaveBeenCalled();
+  });
+
+  it("his no: closed, nobody told", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "no", now: MORNING, env: ON })).toBe("declined");
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("with the flag off his answer is not taken", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(GUEST);
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: MORNING, env: OFF })).toBe("closed");
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("the organisers' yes, in a club without the pool", () => {
+  const WAITING = { ...GUEST, playerYesAt: MORNING };
+
+  it("is taken on the guest flag (the pool off), and with no link source hands him over: number to the organisers, a line to him", async () => {
+    db.clubInvitation.findFirst.mockResolvedValue(WAITING);
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
+    const r = await answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "yes", now: MORNING, env: ON });
+    expect(r.ok).toBe(true);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "open", clubYesAt: null, playerYesAt: MORNING },
+      data: { clubYesAt: MORNING, clubYesById: "org1", status: "accepted", closedAt: MORNING },
+    });
+    const handOver = notice.sendAdminNotice.mock.calls[0][0].text("", "group");
+    expect(handOver).toBe(
+      "✅ Sidney B would like to join and you said yes, but I can't get the group's invite link myself. Please add them to the WhatsApp group: Sidney B, +447700900123. If you make MatchTime an admin of the group, I can send the link myself next time.",
+    );
+    expect(jobs.queuePlatformDm).toHaveBeenCalledWith({
+      phone: "+447700900123",
+      purpose: "club-invite-passed",
+      refId: "inv1",
+      text: "👍 Good news: *Tuesday FC* would like to have you in their group. I've passed your number to their organisers, who will add you.",
+      sendAfter: null,
+    });
+  });
+
+  it("an organiser's late-night yes: his line to the guest waits for the club's morning", async () => {
+    const late = new Date("2026-12-09T23:30:00Z");
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: late });
+    expect(await deliverInviteLink("inv1", late, ON)).toBe("no-link");
+    expect(jobs.queuePlatformDm.mock.calls[0][0].sendAfter).toEqual(new Date("2026-12-10T09:00:00Z"));
+  });
+
+  it("MatchTime is an admin of the group: the Pi reads the invite code, no number shared", async () => {
+    post.botIsAdmin = true;
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
+    expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("asked-pi");
+    expect(jobs.queuePlatformInviteCode).toHaveBeenCalledWith({ groupId: "g@g.us", refId: "inv1" });
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("a pasted link goes to him as the pool's link DM", async () => {
+    db.organisation.findUnique.mockResolvedValue(orgRow({ groupInviteLink: "https://chat.whatsapp.com/AbCdEfGhIjKl" }));
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
+    expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("queued");
+    expect(jobs.queuePlatformDm.mock.calls[0][0]).toMatchObject({ purpose: "club-invite-link", text: expect.stringContaining("https://chat.whatsapp.com/AbCdEfGhIjKl") });
+  });
+
+  it("once handed over (or once he is in the group), no link follows later", async () => {
+    post.botIsAdmin = true;
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
+    db.sentNotification.findUnique.mockResolvedValueOnce({ key: "club-invite:inv1:hand-over" });
+    expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
+    expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("with the guest flag off the link is held, whatever the pool's switch", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
+    expect(await deliverInviteLink("inv1", MORNING, OFF)).toBe("held");
+    expect(answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "yes", now: MORNING, env: OFF })).resolves.toEqual({ ok: false, reason: "not-allowed" });
+  });
+});
+
+describe("the organisers' no: nothing hurtful, nothing at all to him", () => {
+  it("Not now: closed, no DM to the guest", async () => {
+    db.clubInvitation.findFirst.mockResolvedValue({ ...GUEST, playerYesAt: MORNING });
+    const r = await answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "no", now: MORNING, env: ON });
+    expect(r.ok).toBe(true);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("never answered: withdrawn after a week, no DM to the guest", async () => {
+    const weekLater = new Date(MORNING.getTime() + 8 * 86_400_000);
+    db.clubInvitation.findMany.mockResolvedValue([{ ...GUEST, playerYesAt: MORNING }]);
+    db.platformJob.findMany.mockResolvedValue([]);
+    const out = await sweepClubInvitations(weekLater, OFF);
+    expect(out.expired).toBe(1);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+});
+
+describe("he joins the group", () => {
+  it("an accepted guest invitation makes him an ordinary member (group-join's adoptInvitedGuest)", async () => {
+    db.clubInvitation.findFirst.mockResolvedValue({ id: "inv1" });
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    expect(await adoptInvitedGuest("o1", "u1")).toBe(true);
+    expect(db.clubInvitation.findFirst).toHaveBeenCalledWith({ where: { orgId: "o1", userId: "u1", status: "accepted" }, select: { id: true } });
+    expect(keep.keepGuestAsMember).toHaveBeenCalledWith("o1", "u1");
+  });
+});

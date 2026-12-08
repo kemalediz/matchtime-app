@@ -35,6 +35,14 @@
  * no new invitation is made (Invite to club, HQ YES, the after-game
  * question) and no link DM goes. Nothing is closed: an accepted invitation
  * waits, and the sweep sends its link once the pool is on again.
+ *
+ * A GUEST WHO PLAYED (origin `guest-after-game`, Kemal 8 Dec 2026,
+ * `guest-group-invite-rules.ts`): the same invitation, switched by
+ * GUEST_GROUP_INVITE_ENABLED instead of the pool's switches, for any club
+ * with a WhatsApp group. Three differences, each marked GUEST below: the
+ * organisers' question is Kemal's wording (`tellClubGuestWantsJoin`), the
+ * guest is never told a no (no `closed_dm`), and with no link to send the
+ * organisers get his number to add him (`handOverToOrganisers`).
  */
 import { db } from "../db";
 import { appUrl } from "../app-url";
@@ -65,6 +73,9 @@ import {
 import { INVITE_LINK_SETTINGS_PATH, groupInviteLinkFromCode, inviteLinkSource, isGroupInviteCodeJobsOn, type InviteLinkSource } from "./invite-link";
 import { buildPoolInvitationsLink } from "./links";
 import { isPoolOffersEnabled, poolOffersOpenForClub } from "./flags";
+import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
+import { GUEST_INVITE_ORIGIN, isGuestInviteOrigin } from "./guest-group-invite-rules";
+import { handOverToOrganisers, handedOver, tellClubGuestWantsJoin } from "./guest-group-invite-notify";
 
 type Env = Record<string, string | undefined>;
 
@@ -95,6 +106,12 @@ const INVITATION_SELECT = {
 type InvitationRow = InvitationFacts & { id: string; orgId: string; userId: string; matchId: string | null; linkSentAt: Date | null };
 
 // ── Small reads ────────────────────────────────────────────────────────
+
+/** GUEST: is this invitation's flow switched on? A guest's invitation runs
+ *  on GUEST_GROUP_INVITE_ENABLED, every other on the pool's platform switch. */
+function flowOn(origin: string | null | undefined, env: Env): boolean {
+  return isGuestInviteOrigin(origin) ? isGuestGroupInviteEnabled(env) : isPoolOffersEnabled(env);
+}
 
 /** Where this club's link would come from now. */
 export async function loadLinkSource(orgId: string, env: Env = process.env): Promise<InviteLinkSource> {
@@ -179,8 +196,12 @@ async function step(inv: InvitationRow, ev: InvitationEvent, now: Date, env: Env
   for (const effect of s.effects) {
     try {
       if (effect === "send-link") await deliverInviteLink(next.id, now, env);
-      else if (effect === "tell-club-wants-join") await tellClubWantsJoin(next, now, env);
-      else if (effect === "tell-guest-closed") await tellGuestClosed(next);
+      else if (effect === "tell-club-wants-join") {
+        if (isGuestInviteOrigin(next.origin)) await tellClubGuestWantsJoin(next, now);
+        else await tellClubWantsJoin(next, now, env);
+      }
+      // GUEST: never told a no (Kemal, 8 Dec 2026: "tell nobody anything hurtful").
+      else if (effect === "tell-guest-closed" && !isGuestInviteOrigin(next.origin)) await tellGuestClosed(next);
     } catch (err) {
       console.error(`[club-invite] ${effect} for invitation ${inv.id} failed:`, err instanceof Error ? err.message : "failed");
     }
@@ -198,13 +219,15 @@ export async function answerAsPlayer(args: { invitationId: string; userId: strin
   const inv = (await db.clubInvitation.findUnique({ where: { id: args.invitationId }, select: INVITATION_SELECT })) as InvitationRow | null;
   if (!inv || inv.userId !== args.userId) return "not-yours";
   if (inv.status !== "open") return "closed";
+  // GUEST: with its switch off a guest's invitation takes no answer.
+  if (isGuestInviteOrigin(inv.origin) && !isGuestGroupInviteEnabled(env)) return "closed";
   if (args.answer === "join" && (await isMemberOf(inv.orgId, inv.userId))) return "member";
   const done = await step(inv, args.answer === "join" ? { kind: "player-yes", at: now } : { kind: "player-no", at: now }, now, env);
   if (!done.ok) return "closed";
   if (args.answer === "no") return "declined";
   // With the platform switch off the link is held (`deliverInviteLink`): he
   // is still waiting, and the sweep sends it once the pool is on again.
-  return done.effects.includes("send-link") && isPoolOffersEnabled(env) ? "link-sent" : "waiting-club";
+  return done.effects.includes("send-link") && flowOn(inv.origin, env) ? "link-sent" : "waiting-club";
 }
 
 // ── The organisers' tap (the guest card) ───────────────────────────────
@@ -215,10 +238,18 @@ export async function answerAsClub(args: { orgId: string; userId: string; actorI
   const env = args.env;
   // Live clubs unchanged (review M4), and nothing while the platform switch
   // is off (review of #430): the pool's one rule. Nothing is written.
-  const pool = await db.organisation.findUnique({ where: { id: args.orgId }, select: { featurePlayerPool: true } });
-  if (!poolOffersOpenForClub(pool, env)) return { ok: false, reason: "not-allowed" };
-  const state = await guestInviteState(args.orgId, args.userId, now);
+  //
+  // GUEST: an open invitation from a guest who played answers on its own
+  // switch, in any club with a group; every other tap keeps the pool's rule.
   const open = (await db.clubInvitation.findFirst({ where: { orgId: args.orgId, userId: args.userId, status: "open" }, select: INVITATION_SELECT })) as InvitationRow | null;
+  const guestInvite = !!open && isGuestInviteOrigin(open.origin);
+  if (guestInvite) {
+    if (!isGuestGroupInviteEnabled(env)) return { ok: false, reason: "not-allowed" };
+  } else {
+    const pool = await db.organisation.findUnique({ where: { id: args.orgId }, select: { featurePlayerPool: true } });
+    if (!poolOffersOpenForClub(pool, env)) return { ok: false, reason: "not-allowed" };
+  }
+  const state = await guestInviteState(args.orgId, args.userId, now);
 
   if (args.answer === "no") {
     if (state !== "requested" || !open) return { ok: false, reason: "not-eligible" };
@@ -228,7 +259,8 @@ export async function answerAsClub(args: { orgId: string; userId: string; actorI
 
   if (state === "invited" || state === "link-sent" || state === "approved") return { ok: false, reason: "already-invited" };
   if (state !== "available" && state !== "requested") return { ok: false, reason: "not-eligible" };
-  if ((await loadLinkSource(args.orgId, env)).kind === "none") return { ok: false, reason: "no-link" };
+  // GUEST: no link is no refusal; the organisers are given his number.
+  if (!guestInvite && (await loadLinkSource(args.orgId, env)).kind === "none") return { ok: false, reason: "no-link" };
 
   if (open) {
     const done = await step(open, { kind: "club-yes", at: now, byUserId: args.actorId }, now, env);
@@ -328,10 +360,14 @@ export async function deliverInviteLink(
    *  skipBot: the Pi's last try failed lately; do not ask it again yet. */
   opts: { preferPasted?: boolean; skipBot?: boolean } = {},
 ): Promise<"queued" | "asked-pi" | "no-link" | "nothing" | "held"> {
-  const inv = await db.clubInvitation.findUnique({ where: { id: invitationId }, select: { id: true, orgId: true, userId: true, status: true, linkSentAt: true } });
+  const inv = await db.clubInvitation.findUnique({ where: { id: invitationId }, select: { id: true, orgId: true, userId: true, status: true, linkSentAt: true, origin: true } });
   if (!inv || inv.status !== "accepted" || inv.linkSentAt) return "nothing";
   // The platform switch off: held, untouched; the sweep sends it once on.
-  if (!isPoolOffersEnabled(env)) return "held";
+  // GUEST: a guest's invitation holds on its own switch instead.
+  if (!flowOn(inv.origin, env)) return "held";
+  // GUEST: already handed over to the organisers (they add him), or in the
+  // group already: no link goes later.
+  if (isGuestInviteOrigin(inv.origin) && ((await handedOver(inv.id)) || (await isMemberOf(inv.orgId, inv.userId)))) return "nothing";
   if (await consentWithdrawn(inv.userId)) return "nothing";
   const source = await loadLinkSource(inv.orgId, env);
   // A link an organiser has just pasted is what he expects to go out now.
@@ -355,8 +391,9 @@ export async function onInviteCodeReported(jobId: string, result: PlatformJobOut
   const job = await db.platformJob.findUnique({ where: { id: jobId }, select: { kind: true, refId: true } });
   if (!job || job.kind !== "invite-code" || !job.refId) return;
   // The platform switch went off meanwhile: no link goes; the invitation
-  // waits and the sweep asks again once the pool is on.
-  if (!isPoolOffersEnabled(env)) return;
+  // waits and the sweep asks again once the pool is on. GUEST: its own switch.
+  const owner = await db.clubInvitation.findUnique({ where: { id: job.refId }, select: { origin: true } });
+  if (!flowOn(owner?.origin, env)) return;
   const link = result.outcome === "sent" ? groupInviteLinkFromCode(result.inviteCode) : null;
   if (link && (await queueLinkDm(job.refId, link, now))) return;
   if (link) return; // sent already, or no longer accepted
@@ -366,7 +403,7 @@ export async function onInviteCodeReported(jobId: string, result: PlatformJobOut
 /** The Pi could not read the code: the pasted link if there is one, else
  *  the organisers are told (once). */
 async function inviteCodeFailed(invitationId: string, now: Date): Promise<void> {
-  const inv = await db.clubInvitation.findUnique({ where: { id: invitationId }, select: { id: true, orgId: true, userId: true, status: true, linkSentAt: true } });
+  const inv = await db.clubInvitation.findUnique({ where: { id: invitationId }, select: { id: true, orgId: true, userId: true, status: true, linkSentAt: true, origin: true } });
   if (!inv || inv.status !== "accepted" || inv.linkSentAt) return;
   const org = await db.organisation.findUnique({ where: { id: inv.orgId }, select: { groupInviteLink: true } });
   if (org?.groupInviteLink && (await queueLinkDm(inv.id, org.groupInviteLink, now))) return;
@@ -433,7 +470,10 @@ async function tellClubWantsJoin(inv: InvitationRow, now: Date, env: Env): Promi
   }
 }
 
-async function tellClubNoLink(inv: { id: string; orgId: string; userId: string }, now: Date, why: "no-link" | "link-failed"): Promise<void> {
+async function tellClubNoLink(inv: { id: string; orgId: string; userId: string; origin?: string | null }, now: Date, why: "no-link" | "link-failed"): Promise<void> {
+  // GUEST: both said yes and there is no link to send: the organisers get
+  // his number to add him, and he hears it was passed on.
+  if (isGuestInviteOrigin(inv.origin)) return handOverToOrganisers(inv, now);
   const club = await clubOf(inv.orgId);
   if (!club || !(await once(`club-invite:${inv.id}:${why}`))) return;
   const c = inviteCopy(club.language);
@@ -532,6 +572,7 @@ export async function sweepClubInvitations(now: Date, env: Env): Promise<ClubInv
   const out: ClubInviteSweep = { asked: 0, expired: 0, codesTimedOut: 0 };
   // The platform switch off: no new question, no link (held, not closed).
   const poolOn = isPoolOffersEnabled(env);
+  const guestOn = isGuestGroupInviteEnabled(env);
   try {
     if (poolOn) out.asked = await askAfterGames(now);
   } catch (err) {
@@ -548,7 +589,7 @@ export async function sweepClubInvitations(now: Date, env: Env): Promise<ClubInv
     console.error("[club-invite] expiring unanswered invitations failed:", err instanceof Error ? err.message : "failed");
   }
   try {
-    if (poolOn) await retryWaitingLinks(now, env);
+    if (poolOn || guestOn) await retryWaitingLinks(now, env, { poolOn, guestOn });
   } catch (err) {
     console.error("[club-invite] retrying approved invitations failed:", err instanceof Error ? err.message : "failed");
   }
@@ -581,9 +622,14 @@ export async function sweepClubInvitations(now: Date, env: Env): Promise<ClubInv
  * dispatch included, review L1): then the pasted link, or the organisers'
  * one notice.
  */
-async function retryWaitingLinks(now: Date, env: Env): Promise<void> {
+async function retryWaitingLinks(now: Date, env: Env, on: { poolOn: boolean; guestOn: boolean }): Promise<void> {
+  // GUEST: a guest's approved invitation, in any club, on its own switch.
+  const which = [
+    ...(on.poolOn ? [{ org: { featurePlayerPool: true }, NOT: { origin: GUEST_INVITE_ORIGIN } }] : []),
+    ...(on.guestOn ? [{ origin: GUEST_INVITE_ORIGIN }] : []),
+  ];
   const waiting = await db.clubInvitation.findMany({
-    where: { status: "accepted", linkSentAt: null, org: { featurePlayerPool: true } },
+    where: { status: "accepted", linkSentAt: null, OR: which },
     select: { id: true, orgId: true },
     orderBy: { closedAt: "asc" },
     take: 20,

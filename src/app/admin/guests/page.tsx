@@ -22,6 +22,8 @@ import { HistoryList, UpcomingList } from "./guest-lists";
 import { GuestReportView } from "./guest-report-view";
 import { inviteToClub } from "@/app/actions/club-invite";
 import { CLUB_INVITE_LIVE } from "@/lib/pool/club-invite";
+import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
+import { guestInviteCardState } from "@/lib/pool/guest-group-invite-rules";
 import { loadLinkSource } from "@/lib/pool/club-invitation";
 
 export const dynamic = "force-dynamic";
@@ -45,9 +47,18 @@ export default async function GuestPlayersPage({ searchParams }: { searchParams:
   // club's flag). Block and report on a pool guest who already played stay
   // with the club's own flag: a safety control is never taken away by the
   // platform kill switch (decision log P.4).
-  const inviteOn = CLUB_INVITE_LIVE && poolOffersOpenForClub(membership.org, await poolEnvForRequest());
-  const linkReady = inviteOn && (await loadLinkSource(orgId)).kind !== "none";
-  const list = { s, lang, orgId, cards: players.cards, poolClub: membership.org.featurePlayerPool === true, inviteAction: inviteOn ? inviteToClub : undefined, linkReady };
+  const poolInvites = CLUB_INVITE_LIVE && poolOffersOpenForClub(membership.org, await poolEnvForRequest());
+  // A guest who played and asked to join (Kemal, 8 Dec 2026): the card's
+  // Send the invite link and Not now, in any club, on its own switch. With
+  // no link to send the organisers get his number, so it is never greyed;
+  // "Invite to club" stays the pool's (`guestInviteCardState`).
+  const guestInvites = isGuestGroupInviteEnabled();
+  const inviteOn = poolInvites || guestInvites;
+  const linkReady = inviteOn && (guestInvites || (await loadLinkSource(orgId)).kind !== "none");
+  const cards = poolInvites
+    ? players.cards
+    : Object.fromEntries(Object.entries(players.cards).map(([id, c]) => [id, { ...c, invite: guestInviteCardState(c.invite, false) }]));
+  const list = { s, lang, orgId, cards, poolClub: membership.org.featurePlayerPool === true, inviteAction: inviteOn ? inviteToClub : undefined, linkReady };
 
   return (
     <div className="space-y-5" data-testid="guest-players-page">

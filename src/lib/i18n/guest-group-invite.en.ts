@@ -1,0 +1,46 @@
+/**
+ * BRINGING A GUEST WHO PLAYED INTO THE CLUB'S GROUP, ENGLISH (Kemal,
+ * 8 Dec 2026). The flow is `pool/guest-group-invite-rules.ts`; the words
+ * shared with the pool's joining flow (the invite link DM, the card's
+ * buttons) stay in `pool-invite.*.ts`.
+ *
+ * Its own table, as the pool's copy is: one feature's words, typed, a
+ * missing Turkish key is a tsc error, and the house rules are unit tested
+ * (`__tests__/guest-group-invite-copy.test.ts`).
+ *
+ * PRIVACY. The guest's DMs name the club only. The organisers' question
+ * names him (first name and last initial) and his home club, never his
+ * number. His number appears in ONE text only, `hand_over_notice`, to the
+ * club's organisers, once he and they have both said yes and MatchTime
+ * cannot send the link itself. Nothing here tells him the club said no.
+ */
+const guestOf = (from: string | null | undefined) => (from ? `guest from ${from}` : "a guest");
+
+export const guestGroupInviteEn = {
+  // ── To the guest (his language) ───────────────────────────────────────
+  ask_dm: (p: { club: string; day: string; link: string }) =>
+    `⚽ Thanks for playing with *${p.club}* on ${p.day}, hope you enjoyed it. Would you like to join their WhatsApp group to hear about future games? Answer here: ${p.link}`,
+  passed_on_dm: (p: { club: string }) =>
+    `👍 Good news: *${p.club}* would like to have you in their group. I've passed your number to their organisers, who will add you.`,
+
+  // ── To the organisers (the club's language) ───────────────────────────
+  /** By DM (no admin group): the answer is the card's button. */
+  wants_join_dm: (p: { name: string; from?: string | null; day: string; link: string }) =>
+    `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Tap Send the invite link on their card, or Not now: ${p.link}`,
+  /** In the admin group: a YES there is the club's yes (the safe-YES rule). */
+  wants_join_hq: (p: { name: string; from?: string | null; day: string; link: string }) =>
+    `🙋 ${p.name} (${guestOf(p.from)}) played on ${p.day} and would like to join the group. Shall I send them an invite? Say *@Match Time YES* here, or tap Send the invite link on their card: ${p.link}`,
+  /** The admin group's YES, one line back. */
+  hq_yes_ack: (p: { name: string }) => `✅ Thanks, sorting out ${p.name}'s invite to the group.`,
+  /** Both said yes and MatchTime cannot get the group's link: the number. */
+  hand_over_notice: (p: { name: string; phone: string }) =>
+    `✅ ${p.name} would like to join and you said yes, but I can't get the group's invite link myself. Please add them to the WhatsApp group: ${p.name}, ${p.phone}. If you make MatchTime an admin of the group, I can send the link myself next time.`,
+
+  // ── Help (@Match Time help partners, the web guide) ───────────────────
+  help_admin:
+    "When a guest who played wants to join your WhatsApp group, MatchTime asks you first: say *@Match Time YES* in your admin group, or tap Send the invite link on their card. Only when you both say yes do they get the group's invite link. If MatchTime can't get the link, you get their number to add them yourselves.",
+  help_player:
+    "After you play for a club as a guest, MatchTime may ask you once whether you'd like to join that club's WhatsApp group. If you say yes and the club agrees, you get the invite.",
+};
+
+export type GuestGroupInviteStrings = typeof guestGroupInviteEn;

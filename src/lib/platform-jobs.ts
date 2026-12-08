@@ -160,6 +160,8 @@ export const PLATFORM_DM_PURPOSES = [
   "club-invite-ask",
   "club-invite-link",
   "club-invite-closed",
+  // A guest's invite handed to the organisers (no link to send; Kemal, 8 Dec 2026).
+  "club-invite-passed",
   "pool-partner-invite",
   "friend-booked",
   "friend-not-booked",

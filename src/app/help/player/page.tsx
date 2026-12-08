@@ -1,4 +1,5 @@
 import { ownPageUrlMetadata } from "@/lib/page-canonical";
+import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
 import { POOL_CONFIRM } from "@/lib/pool/rules";
 
 export const metadata = { title: "Player guide", ...ownPageUrlMetadata("/help/player") };
@@ -318,6 +319,20 @@ export default function PlayerGuidePage() {
         playing. It&apos;s up to you: you can play for partner clubs without
         joining. The link works for 14 days.
       </p>
+
+      {isGuestGroupInviteEnabled() && (
+        <>
+          <h3 id="guest-joins-group">Played as a guest? Joining that club&apos;s group</h3>
+          <p data-testid="guide-guest-joins-group">
+            After you play for a club as a guest, MatchTime may DM you once,
+            the morning after, to ask whether you&apos;d like to join that
+            club&apos;s WhatsApp group to hear about its games. If you say yes
+            and the club agrees, you get the group&apos;s invite link (or the
+            organisers add you). It&apos;s up to you: you can keep playing as
+            a guest without joining.
+          </p>
+        </>
+      )}
 
       <h3 id="player-pool">More games: the MatchTime player pool</h3>
       <p>

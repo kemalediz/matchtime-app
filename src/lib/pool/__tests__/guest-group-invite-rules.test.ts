@@ -1,0 +1,136 @@
+/**
+ * The guest group invite's pure rules (Kemal, 8 Dec 2026): when the one
+ * question to a guest who played goes, who is skipped, and how the club's
+ * guest card shows it.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  GUEST_INVITE_ORIGIN,
+  guestInviteAskDue,
+  guestInviteAskWindow,
+  guestInviteCardState,
+  guestInviteKickoffRange,
+  isGuestInviteOrigin,
+} from "../guest-group-invite-rules";
+import { isGuestGroupInviteEnabled } from "../../guest-group-invite-flag";
+
+// Tue 8 Dec 2026, 20:00 London (GMT): a Tuesday evening game.
+const KICKOFF = new Date("2026-12-08T20:00:00Z");
+
+const base = {
+  match: { kickoff: KICKOFF, durationMins: 60, status: "COMPLETED" },
+  result: "played" as string | null,
+  member: false,
+  pool: "none",
+  hasPhone: true,
+  askedBefore: false,
+  blocked: false,
+  optedOut: false,
+  hasGroup: true,
+  now: new Date("2026-12-09T10:30:00Z"),
+};
+
+describe("the flag", () => {
+  it("is off unless explicitly on", () => {
+    expect(isGuestGroupInviteEnabled({})).toBe(false);
+    expect(isGuestGroupInviteEnabled({ GUEST_GROUP_INVITE_ENABLED: "0" })).toBe(false);
+    expect(isGuestGroupInviteEnabled({ GUEST_GROUP_INVITE_ENABLED: "maybe" })).toBe(false);
+    expect(isGuestGroupInviteEnabled({ GUEST_GROUP_INVITE_ENABLED: "1" })).toBe(true);
+    expect(isGuestGroupInviteEnabled({ GUEST_GROUP_INVITE_ENABLED: " on " })).toBe(true);
+  });
+});
+
+describe("the origin", () => {
+  it("is its own value, told apart from the pool's two", () => {
+    expect(GUEST_INVITE_ORIGIN).toBe("guest-after-game");
+    expect(isGuestInviteOrigin("guest-after-game")).toBe(true);
+    expect(isGuestInviteOrigin("after-game")).toBe(false);
+    expect(isGuestInviteOrigin("organiser")).toBe(false);
+    expect(isGuestInviteOrigin(null)).toBe(false);
+  });
+});
+
+describe("when the question goes: the morning after, 10:00 to 21:00 London", () => {
+  it("winter (GMT): the day after the kickoff's London date", () => {
+    const w = guestInviteAskWindow(KICKOFF);
+    expect(w.from.toISOString()).toBe("2026-12-09T10:00:00.000Z");
+    expect(w.until.toISOString()).toBe("2026-12-09T21:00:00.000Z");
+  });
+
+  it("summer (BST): 10:00 London is 09:00 UTC", () => {
+    const w = guestInviteAskWindow(new Date("2026-07-14T19:00:00Z"));
+    expect(w.from.toISOString()).toBe("2026-07-15T09:00:00.000Z");
+    expect(w.until.toISOString()).toBe("2026-07-15T20:00:00.000Z");
+  });
+
+  it("a game just before midnight London still counts from its own date", () => {
+    const w = guestInviteAskWindow(new Date("2026-12-08T23:30:00Z"));
+    expect(w.from.toISOString()).toBe("2026-12-09T10:00:00.000Z");
+  });
+
+  it("across the clock change (Sat 24 Oct BST game, asked Sun 25 Oct in GMT)", () => {
+    const w = guestInviteAskWindow(new Date("2026-10-24T18:00:00Z"));
+    expect(w.from.toISOString()).toBe("2026-10-25T10:00:00.000Z");
+  });
+
+  it("the kickoff range read covers every window that can be open now", () => {
+    const now = new Date("2026-12-09T10:30:00Z");
+    const r = guestInviteKickoffRange(now);
+    expect(r.from.getTime()).toBeLessThanOrEqual(new Date("2026-12-08T00:00:00Z").getTime());
+    expect(r.to.getTime()).toBeGreaterThanOrEqual(new Date("2026-12-08T23:59:00Z").getTime());
+    expect(r.to.getTime()).toBeLessThan(now.getTime());
+  });
+});
+
+describe("who is asked", () => {
+  it("a guest who played, the morning after, is due", () => {
+    expect(guestInviteAskDue(base)).toEqual({ due: true });
+  });
+
+  it("before 10:00 the morning after: too soon; after 21:00: too late (never a stale question)", () => {
+    expect(guestInviteAskDue({ ...base, now: new Date("2026-12-09T09:59:00Z") })).toEqual({ due: false, why: "too-soon" });
+    expect(guestInviteAskDue({ ...base, now: new Date("2026-12-08T21:30:00Z") })).toEqual({ due: false, why: "too-soon" });
+    expect(guestInviteAskDue({ ...base, now: new Date("2026-12-09T21:00:00Z") })).toEqual({ due: false, why: "too-late" });
+  });
+
+  it("skips anyone who did not play (bench never called up, dropped, cancelled)", () => {
+    expect(guestInviteAskDue({ ...base, result: null })).toEqual({ due: false, why: "not-played" });
+    expect(guestInviteAskDue({ ...base, result: "withdrawn" })).toEqual({ due: false, why: "not-played" });
+    expect(guestInviteAskDue({ ...base, result: "booked" })).toEqual({ due: false, why: "not-played" });
+  });
+
+  it("skips a member of the club's group already", () => {
+    expect(guestInviteAskDue({ ...base, member: true })).toEqual({ due: false, why: "member" });
+  });
+
+  it("skips a guest who opted out of match DMs", () => {
+    expect(guestInviteAskDue({ ...base, optedOut: true })).toEqual({ due: false, why: "opted-out" });
+  });
+
+  it("never asks again for the same club, whatever he answered", () => {
+    expect(guestInviteAskDue({ ...base, askedBefore: true })).toEqual({ due: false, why: "asked-before" });
+  });
+
+  it("skips a stopped or deleted pool profile, a blocked guest, no phone, a club with no group", () => {
+    expect(guestInviteAskDue({ ...base, pool: "stopped" })).toEqual({ due: false, why: "stopped" });
+    expect(guestInviteAskDue({ ...base, pool: "deleted" })).toEqual({ due: false, why: "stopped" });
+    expect(guestInviteAskDue({ ...base, blocked: true })).toEqual({ due: false, why: "blocked" });
+    expect(guestInviteAskDue({ ...base, hasPhone: false })).toEqual({ due: false, why: "no-phone" });
+    expect(guestInviteAskDue({ ...base, hasGroup: false })).toEqual({ due: false, why: "no-group" });
+  });
+});
+
+describe("the guest card in a club without the pool", () => {
+  it("shows only a guest's own request and what follows it, never Invite to club", () => {
+    expect(guestInviteCardState("available", false)).toBe("hidden");
+    expect(guestInviteCardState("requested", false)).toBe("requested");
+    expect(guestInviteCardState("approved", false)).toBe("approved");
+    expect(guestInviteCardState("link-sent", false)).toBe("link-sent");
+    expect(guestInviteCardState("declined", false)).toBe("declined");
+  });
+
+  it("a pool club's card is unchanged", () => {
+    expect(guestInviteCardState("available", true)).toBe("available");
+    expect(guestInviteCardState("requested", true)).toBe("requested");
+  });
+});

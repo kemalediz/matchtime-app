@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const dbMock = vi.hoisted(() => ({ match: { findUnique: vi.fn() }, organisation: { findUnique: vi.fn() } }));
+const dbMock = vi.hoisted(() => ({ match: { findUnique: vi.fn() }, organisation: { findUnique: vi.fn() }, clubInvitation: { findUnique: vi.fn() } }));
 vi.mock("../db", () => ({ db: dbMock }));
 const log = vi.hoisted(() => ({ hqQuestionsSince: vi.fn() }));
 vi.mock("../admin-group-log", () => log);
@@ -200,6 +200,15 @@ describe("a guest who wants to join, waiting for the organisers' YES (L8's notic
   it("approved but the club has no link yet: said so, with where to add it", async () => {
     invite.answerAsClub.mockResolvedValue({ ok: true, state: "approved" });
     expect((await answerJoinRequestInHq({ orgId: "o1", invitationId: "inv1", actorId: "u-owner", lang: "en", now: NOW, env: ENV }))?.outcome).toBe("hq-join-approved");
+  });
+
+  it("a guest who played (8 Dec 2026): approved with no link sent yet is a plain thanks, never 'paste the link'", async () => {
+    invite.answerAsClub.mockResolvedValue({ ok: true, state: "approved" });
+    dbMock.clubInvitation.findUnique.mockResolvedValue({ origin: "guest-after-game" });
+    const r = await answerJoinRequestInHq({ orgId: "o1", invitationId: "inv1", actorId: "u-owner", lang: "en", now: NOW, env: ENV });
+    expect(r).toEqual({ outcome: "hq-join-approved", replyText: "✅ Thanks, sorting out Sam K's invite to the group." });
+    const tr = await answerJoinRequestInHq({ orgId: "o1", invitationId: "inv1", actorId: "u-owner", lang: "tr", now: NOW, env: ENV });
+    expect(tr?.replyText).toBe("✅ Teşekkürler, Sam K için grup davetini hallediyorum.");
   });
 
   it("refused (no link source, already sent, closed): no tick outcome and a plain line, never the link", async () => {

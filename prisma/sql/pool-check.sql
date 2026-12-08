@@ -258,7 +258,7 @@ ALTER TABLE "ClubInvitation" ADD CONSTRAINT "ClubInvitation_status_check"
   CHECK ("status" IN ('open', 'accepted', 'declined', 'withdrawn'));
 ALTER TABLE "ClubInvitation" DROP CONSTRAINT IF EXISTS "ClubInvitation_origin_check";
 ALTER TABLE "ClubInvitation" ADD CONSTRAINT "ClubInvitation_origin_check"
-  CHECK ("origin" IN ('after-game', 'organiser'));
+  CHECK ("origin" IN ('after-game', 'organiser', 'guest-after-game'));
 ALTER TABLE "ClubInvitation" DROP CONSTRAINT IF EXISTS "ClubInvitation_declinedBy_check";
 ALTER TABLE "ClubInvitation" ADD CONSTRAINT "ClubInvitation_declinedBy_check"
   CHECK ("declinedBy" IS NULL OR "declinedBy" IN ('club', 'player'));

@@ -13,6 +13,9 @@
  *                            came back (club-invitation.ts)
  *   sweepPartnerPoolInvites  the one DM to a partner club's player after
  *                            he played for another club (partner-invite.ts)
+ *   askGuestsToJoinGroups    the morning-after question to a guest who
+ *                            played: join the club's group? (Kemal, 8 Dec
+ *                            2026; guest-group-invite.ts, its own switch)
  *
  * Each is safe to run from two pollers at once (claims by compare-and-set,
  * per-ask locks and unique markers), as the Pi's duplicate-process class
@@ -22,6 +25,7 @@
 import { sweepPool } from "./round";
 import { sweepClubInvitations } from "./club-invitation";
 import { sweepPartnerPoolInvites } from "./partner-invite";
+import { askGuestsToJoinGroups } from "./guest-group-invite";
 
 type Env = Record<string, string | undefined>;
 
@@ -40,5 +44,10 @@ export async function runPlatformPoolSweeps(now: Date, env: Env, label: string):
     await sweepPartnerPoolInvites(now, env);
   } catch (err) {
     console.error(`[${label}] partner pool invites sweep failed; the next poll tries again:`, err);
+  }
+  try {
+    await askGuestsToJoinGroups(now, env);
+  } catch (err) {
+    console.error(`[${label}] guest group invites sweep failed; the next poll tries again:`, err);
   }
 }

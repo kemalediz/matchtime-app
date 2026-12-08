@@ -151,8 +151,10 @@ export const CLUB_INVITATION_STATUSES = ["open", "accepted", "declined", "withdr
 export type ClubInvitationStatus = (typeof CLUB_INVITATION_STATUSES)[number];
 
 /** after-game: both sides asked after a game. organiser: the "Invite to
- *  club" button, whose tap is the admins' yes. */
-export const CLUB_INVITATION_ORIGINS = ["after-game", "organiser"] as const;
+ *  club" button, whose tap is the admins' yes. guest-after-game: any guest
+ *  who played, asked the morning after (Kemal, 8 Dec 2026,
+ *  `guest-group-invite-rules.ts`; migration 20261208120000_guest_group_invite). */
+export const CLUB_INVITATION_ORIGINS = ["after-game", "organiser", "guest-after-game"] as const;
 export type ClubInvitationOrigin = (typeof CLUB_INVITATION_ORIGINS)[number];
 
 export const INVITATION_DECLINED_BY = ["club", "player"] as const;

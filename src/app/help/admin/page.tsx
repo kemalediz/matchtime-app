@@ -10,6 +10,7 @@ import { setupHoldEnabledForRequest } from "@/lib/setup-hold-flag";
 import { CONNECT_HOW_LONG, holdHowItWorksSentence } from "@/lib/setup-hold-public-copy";
 import { isPictureReadingEnabled } from "@/lib/picture-reading-flag";
 import { ownPageUrlMetadata } from "@/lib/page-canonical";
+import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
 
 export const metadata = { title: "Organiser guide", ...ownPageUrlMetadata("/help/admin") };
 
@@ -510,6 +511,25 @@ export default async function AdminGuidePage() {
         use <strong>Merge</strong>. You can also add nicknames, so
         &quot;Danny&quot; and &quot;Dan&quot; always mean the same player.
       </p>
+
+      {isGuestGroupInviteEnabled() && (
+        <>
+          <h3 id="guest-joins-group">A guest who played wants to join your group</h3>
+          <p data-testid="guide-guest-joins-group">
+            A guest isn&apos;t in your WhatsApp group. The morning after a game
+            he played, MatchTime asks him once whether he&apos;d like to join
+            it. If he says yes, MatchTime asks you first, in your admin group
+            or by DM: say <code>@Match Time YES</code>{" "}in the admin group, or
+            tap <strong>Send the invite link</strong>{" "}on his card on the{" "}
+            <strong>Guests</strong>{" "}page (or <strong>Not now</strong>). Only
+            when you both say yes does he get the group&apos;s invite link. If
+            MatchTime isn&apos;t an admin of the group and no link is saved in
+            Settings, you get his number to add him yourselves. If you say no,
+            or don&apos;t answer, he isn&apos;t told anything. Once he joins,
+            he&apos;s an ordinary player of your club.
+          </p>
+        </>
+      )}
 
       <h3>Starting ratings</h3>
       <p>

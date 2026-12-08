@@ -4059,7 +4059,8 @@ model ClubInvitation {
   user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The game it follows, when there is one.
   matchId         String?
-  /// "after-game" | "organiser". An organiser's tap IS the club's yes, so
+  /// "after-game" | "organiser" | "guest-after-game" (a guest who played,
+  /// 8 Dec 2026). An organiser's tap IS the club's yes, so
   /// an "organiser" invitation always has `clubYesAt` (CHECK).
   origin          String
   invitedByUserId String?

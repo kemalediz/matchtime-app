@@ -70,6 +70,9 @@ export const CLUB_NUMBER_PURPOSES = [
   // Decided (section 6, item 7): a partner club's player is a member of a
   // MatchTime club, so his one-off pool invite stays on the club number.
   "pool-partner-invite",
+  // A guest who played and his club both said yes (8 Dec 2026): a guest of
+  // a MatchTime club, so the club number, as the partner pool invite.
+  "club-invite-passed",
   "owner-approval",
   "owner-ack",
   "owner-setup-stuck",
