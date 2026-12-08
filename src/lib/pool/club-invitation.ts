@@ -716,38 +716,47 @@ export async function adoptGuestWhoJoined(orgId: string, userId: string, now: Da
 
 /**
  * He joined: an invitation of this club that could still message him is
- * closed, with no message to anyone. An open one (the question, or a yes
- * waiting on the other side), and an approved one whose link has not gone
- * and was not handed to the organisers. Both close as "withdrawn", the
- * silent close the status CHECK allows (as a not-played game and a
- * withdrawn consent close them; there is no "joined" status), and their DMs
- * not handed to the Pi yet are cancelled. An accepted one whose link went,
- * or that was handed over, is the record of how he got in and is left.
- * The number closed.
+ * closed, with no message to anyone, the way a withdrawn consent closes
+ * them (`withdrawInvitationsForConsent`). Read: every open invitation, and
+ * every approved one not handed to the organisers. First every DM of
+ * theirs not handed to the Pi yet is cancelled (the question, the link,
+ * a closing DM, a reply to his words). Then an open one is withdrawn, and
+ * an approved one too unless its link is already on its way or delivered
+ * (claimed, sent or unconfirmed): that one is the record of how he got
+ * in and is left. "withdrawn" is the silent close the status CHECK allows
+ * (there is no "joined" status). A handed-over invitation never gets a
+ * link and is left as it is. The number closed.
  */
 export async function closeInvitationsOnJoin(orgId: string, userId: string, now: Date = new Date()): Promise<number> {
   const rows = await db.clubInvitation.findMany({
-    where: { orgId, userId, OR: [{ status: "open" }, { status: "accepted", linkSentAt: null, handedOverAt: null }] },
+    where: { orgId, userId, OR: [{ status: "open" }, { status: "accepted", handedOverAt: null }] },
     select: { id: true, status: true },
   });
   if (rows.length === 0) return 0;
   await cancelQueuedPlatformDms({
-    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed"],
+    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"],
     refIds: rows.map((r) => r.id),
     reason: "he joined the club's group",
     now,
   });
   const open = rows.filter((r) => r.status === "open").map((r) => r.id);
   const approved = rows.filter((r) => r.status === "accepted").map((r) => r.id);
+  // Read after the cancel, so a link DM just cancelled does not count.
+  const delivered = new Set(
+    approved.length > 0
+      ? (
+          await db.platformJob.findMany({
+            where: { purpose: "club-invite-link", refId: { in: approved }, status: { in: ["claimed", "sent", "unconfirmed"] } },
+            select: { refId: true },
+          })
+        ).map((j) => j.refId)
+      : [],
+  );
+  const undelivered = approved.filter((id) => !delivered.has(id));
   let n = 0;
   if (open.length > 0) n += (await db.clubInvitation.updateMany({ where: { id: { in: open }, status: "open" }, data: { status: "withdrawn", closedAt: now } })).count;
-  if (approved.length > 0) {
-    n += (
-      await db.clubInvitation.updateMany({
-        where: { id: { in: approved }, status: "accepted", linkSentAt: null, handedOverAt: null },
-        data: { status: "withdrawn" },
-      })
-    ).count;
+  if (undelivered.length > 0) {
+    n += (await db.clubInvitation.updateMany({ where: { id: { in: undelivered }, status: "accepted", handedOverAt: null }, data: { status: "withdrawn" } })).count;
   }
   if (n > 0) console.log(`[club-invite] org ${orgId}: ${n} invitation(s) of ${userId} closed, he joined the group`);
   return n;

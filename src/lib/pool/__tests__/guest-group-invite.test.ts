@@ -409,34 +409,58 @@ describe("he joins the group", () => {
     expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("an accepted invitation still makes him a member (the invite link route)", async () => {
-    db.clubInvitation.findMany.mockResolvedValue([]);
+  const PURPOSES = ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"];
+  const QUERY = {
+    where: { orgId: "o1", userId: "u1", OR: [{ status: "open" }, { status: "accepted", handedOverAt: null }] },
+    select: { id: true, status: true },
+  };
+
+  it("an accepted invitation whose link reached him (the invite link route): a member, the invitation kept as the record", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv2", status: "accepted" }]);
+    db.platformJob.findMany.mockResolvedValue([{ refId: "inv2" }]);
     keep.keepGuestAsMember.mockResolvedValue(true);
     expect(await adoptGuestWhoJoined("o1", "u1", NOW)).toBe(true);
+    expect(db.platformJob.findMany).toHaveBeenCalledWith({
+      where: { purpose: "club-invite-link", refId: { in: ["inv2"] }, status: { in: ["claimed", "sent", "unconfirmed"] } },
+      select: { refId: true },
+    });
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("an open invitation is closed silently, its waiting DMs cancelled", async () => {
+  it("an open invitation is closed silently, its waiting DMs (the reply too) cancelled", async () => {
     db.clubInvitation.findMany.mockResolvedValue([{ id: "inv1", status: "open" }]);
     keep.keepGuestAsMember.mockResolvedValue(true);
     await adoptGuestWhoJoined("o1", "u1", NOW);
-    expect(db.clubInvitation.findMany).toHaveBeenCalledWith({
-      where: { orgId: "o1", userId: "u1", OR: [{ status: "open" }, { status: "accepted", linkSentAt: null, handedOverAt: null }] },
-      select: { id: true, status: true },
-    });
-    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(
-      expect.objectContaining({ purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed"], refIds: ["inv1"], now: NOW }),
-    );
+    expect(db.clubInvitation.findMany).toHaveBeenCalledWith(QUERY);
+    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(expect.objectContaining({ purposes: PURPOSES, refIds: ["inv1"], now: NOW }));
+    expect(db.platformJob.findMany).not.toHaveBeenCalled();
     expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["inv1"] }, status: "open" }, data: { status: "withdrawn", closedAt: NOW } });
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
     expect(notice.sendAdminNotice).not.toHaveBeenCalled();
   });
 
-  it("an approved invitation whose link has not gone is closed, so no link follows him into the group", async () => {
+  it("an approved invitation with no link yet is closed, so no link follows him into the group", async () => {
     db.clubInvitation.findMany.mockResolvedValue([{ id: "inv2", status: "accepted" }]);
+    db.platformJob.findMany.mockResolvedValue([]);
     keep.keepGuestAsMember.mockResolvedValue(true);
     await adoptGuestWhoJoined("o1", "u1", NOW);
     expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["inv2"] }, status: "accepted", linkSentAt: null, handedOverAt: null },
+      where: { id: { in: ["inv2"] }, status: "accepted", handedOverAt: null },
+      data: { status: "withdrawn" },
+    });
+  });
+
+  it("a link DM still queued (not handed to the Pi) is cancelled and the invitation closed", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv3", status: "accepted" }]);
+    // After the cancel, nothing of it is on its way.
+    db.platformJob.findMany.mockResolvedValue([]);
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    await adoptGuestWhoJoined("o1", "u1", NOW);
+    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(expect.objectContaining({ purposes: PURPOSES, refIds: ["inv3"] }));
+    // Cancelled before reading what is on its way, so the read sees the cancel.
+    expect(jobs.cancelQueuedPlatformDms.mock.invocationCallOrder[0]).toBeLessThan(db.platformJob.findMany.mock.invocationCallOrder[0]);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["inv3"] }, status: "accepted", handedOverAt: null },
       data: { status: "withdrawn" },
     });
   });

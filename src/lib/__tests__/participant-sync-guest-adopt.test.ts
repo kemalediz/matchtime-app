@@ -32,16 +32,37 @@ beforeEach(() => {
 describe("importParticipants: a guest seen in the group", () => {
   it("RED on main: a current guest row is made an ordinary member", async () => {
     db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, guestMatchId: "tonight", guestFromOrgId: "mnv", guestVia: "partner" });
-    await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
+    const res = await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
     expect(invites.adoptGuestWhoJoined).toHaveBeenCalledWith("sutton", "sidney", expect.any(Date));
+    expect(res.adopted).toBe(1);
+    expect(res.adoptedUserIds).toEqual(["sidney"]);
     // A first membership as a member: the placeholder link runs, as for any new member.
     expect(link.linkJoinerToPlaceholder).toHaveBeenCalled();
   });
 
+  it("a PAST guest (left, guest marks still set) seen in the group: restored and adopted, counted once", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: new Date("2026-11-20"), guestMatchId: "old", guestFromOrgId: null, guestVia: "pool" });
+    const res = await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
+    expect(db.membership.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ leftAt: null }) }));
+    expect(invites.adoptGuestWhoJoined).toHaveBeenCalledWith("sutton", "sidney", expect.any(Date));
+    expect(res.restoredMembership).toBe(1);
+    expect(res.adopted).toBe(1);
+    expect(res.adoptedUserIds).toEqual(["sidney"]);
+  });
+
+  it("a guest row the adopter does not change (false) is not counted", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, guestMatchId: "tonight", guestFromOrgId: "mnv", guestVia: "partner" });
+    invites.adoptGuestWhoJoined.mockResolvedValue(false);
+    const res = await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
+    expect(res.adopted).toBe(0);
+    expect(res.adoptedUserIds).toEqual([]);
+  });
+
   it("an ordinary member is not adopted", async () => {
     db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
-    await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
+    const res = await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
     expect(invites.adoptGuestWhoJoined).not.toHaveBeenCalled();
+    expect(res.adopted).toBe(0);
   });
 
   it("an adoption that throws never stops the sweep", async () => {
@@ -49,6 +70,7 @@ describe("importParticipants: a guest seen in the group", () => {
     invites.adoptGuestWhoJoined.mockRejectedValue(new Error("db down"));
     const res = await importParticipants("sutton", [{ phone: "447700900123", pushname: "Sidney" }]);
     expect(res.alreadyKnown).toBe(1);
+    expect(res.adopted).toBe(0);
     expect(db.organisation.update).toHaveBeenCalled();
   });
 });

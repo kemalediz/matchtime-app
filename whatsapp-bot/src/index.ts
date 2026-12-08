@@ -91,6 +91,7 @@ import { resolveShadowMode, shadowBanner, shadowGroup, shadowOpenNotice } from "
 import { postabilityGate } from "./postability-gate.js";
 import { createPostabilityReporter } from "./postability-report.js";
 import { postGroupPostability } from "./api.js";
+import { formatSyncParticipantsLog } from "./sync-log.js";
 
 /**
  * Retry an async call a few times with a fixed delay. Used for the ONE
@@ -431,9 +432,7 @@ async function main() {
             participants: out,
           });
           if (result) {
-            console.log(
-              `[sync-participants] ${o.orgName}: ${result.added ?? 0} added, ${result.alreadyKnown ?? 0} known, ${result.skippedNoPhone ?? 0} no-phone, ${result.restoredMembership ?? 0} restored, total=${result.total ?? 0}`,
-            );
+            console.log(formatSyncParticipantsLog(o.orgName, result));
           }
         } catch (err) {
           // Was `[sync-participants] <org> failed: r` — a line that told

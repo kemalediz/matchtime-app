@@ -475,6 +475,9 @@ export const CANCELLABLE_DM_PURPOSES = [
   "club-invite-ask",
   "club-invite-link",
   "club-invite-closed",
+  // He joined the group (8 Dec 2026, `closeInvitationsOnJoin`): a line back
+  // to his words not handed to the Pi yet is stale.
+  "club-invite-reply",
 ] as const;
 export type CancellableDmPurpose = (typeof CANCELLABLE_DM_PURPOSES)[number];
 

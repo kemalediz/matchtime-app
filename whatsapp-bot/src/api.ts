@@ -1,3 +1,4 @@
+import type { SyncParticipantsResult } from "./sync-log.js";
 import { config } from "./config.js";
 import type { HeartbeatPayload } from "./heartbeat.js";
 import type { BotRemovedResponse } from "./bot-added.js";
@@ -372,13 +373,7 @@ export async function postSyncParticipants(params: {
     lidId?: string | null;
     pushname?: string | null;
   }>;
-}): Promise<{
-  added?: number;
-  alreadyKnown?: number;
-  skippedNoPhone?: number;
-  restoredMembership?: number;
-  total?: number;
-} | null> {
+}): Promise<SyncParticipantsResult | null> {
   const res = await apiFetch(`${config.apiUrl}/api/whatsapp/sync-participants`, {
     method: "POST",
     headers,
@@ -388,13 +383,7 @@ export async function postSyncParticipants(params: {
     console.error("sync-participants post failed:", res.status, await res.text());
     return null;
   }
-  return res.json() as Promise<{
-    added?: number;
-    alreadyKnown?: number;
-    skippedNoPhone?: number;
-    restoredMembership?: number;
-    total?: number;
-  }>;
+  return res.json() as Promise<SyncParticipantsResult>;
 }
 
 /**

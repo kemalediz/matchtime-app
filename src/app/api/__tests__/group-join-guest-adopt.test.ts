@@ -69,6 +69,15 @@ describe("group-join: a guest who joins is adopted", () => {
     expect(notice.sendAdminNotice).not.toHaveBeenCalled();
   });
 
+  it("an adoption that changes nothing (returns false) for an active row: no notice, still already active", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, role: "PLAYER", guestMatchId: "tonight", guestFromOrgId: "mnv", guestVia: "partner" });
+    invites.adoptGuestWhoJoined.mockResolvedValue(false);
+    const body = await (await POST(req())).json();
+    expect(invites.adoptGuestWhoJoined).toHaveBeenCalledTimes(1);
+    expect(body.results[0]).toMatchObject({ alreadyActive: true, rejoined: false });
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
   it("an adoption that throws is logged; the join itself still answers ok", async () => {
     db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, role: "PLAYER", guestMatchId: "tonight", guestFromOrgId: "mnv", guestVia: "partner" });
     invites.adoptGuestWhoJoined.mockRejectedValue(new Error("db down"));

@@ -51,6 +51,10 @@ export interface ImportResult {
   restoredMembership: number;
   /** Phoneless placeholders merged into a participant known by phone. */
   linkedPlaceholders: number;
+  /** Guests seen in the group and made ordinary members (8 Dec 2026). */
+  adopted: number;
+  /** Their user ids, for the Pi's log line (never a phone). */
+  adoptedUserIds: string[];
   total: number;
 }
 
@@ -81,6 +85,7 @@ export async function importParticipants(
   let skippedNoPhone = 0;
   let restoredMembership = 0;
   let linkedPlaceholders = 0;
+  const adoptedUserIds: string[] = [];
   /** The members this sweep made from numbers it had never seen. */
   const newcomers: { userId: string; name: string | null }[] = [];
 
@@ -180,7 +185,10 @@ export async function importParticipants(
       if (isGuestMembership(existing)) {
         try {
           const { adoptGuestWhoJoined } = await import("./pool/club-invitation");
-          if (await adoptGuestWhoJoined(orgId, user.id, now)) membershipChanged = true;
+          if (await adoptGuestWhoJoined(orgId, user.id, now)) {
+            membershipChanged = true;
+            adoptedUserIds.push(user.id);
+          }
         } catch (err) {
           console.error(`[participant-sync] org ${orgId}: adopting guest ${user.id} failed:`, err instanceof Error ? err.message : "failed");
         }
@@ -232,6 +240,8 @@ export async function importParticipants(
     skippedNoPhone,
     restoredMembership,
     linkedPlaceholders,
+    adopted: adoptedUserIds.length,
+    adoptedUserIds,
     total: participants.length,
   };
 }

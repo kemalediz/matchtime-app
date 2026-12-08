@@ -76,8 +76,9 @@ async function main() {
     where: { orgId, userId },
     select: { id: true, origin: true, status: true, linkSentAt: true, handedOverAt: true, createdAt: true },
   });
-  const toClose = invitations.filter((i) => i.status === "open" || (i.status === "accepted" && !i.linkSentAt && !i.handedOverAt));
-  console.log(`  invitations from this club: ${invitations.length}; to close: ${toClose.map((i) => `${i.id} (${i.status})`).join(", ") || "none"}`);
+  // Closed on --apply unless an approved one's link is already on its way or delivered (closeInvitationsOnJoin).
+  const toClose = invitations.filter((i) => i.status === "open" || (i.status === "accepted" && !i.handedOverAt));
+  console.log(`  invitations from this club: ${invitations.length}; may close: ${toClose.map((i) => `${i.id} (${i.status})`).join(", ") || "none"}`);
 
   if (!isGuestMembership(m)) {
     console.log("  He is an ordinary member already: nothing to do.");
