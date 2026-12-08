@@ -132,6 +132,17 @@ describe("who is a further candidate: every normal rule, only the distance chang
 
   it("no area: nobody", () => expect(candidateExclusion(ctx, row({ area: null }), NOW, "further")).toBe("too-far"));
 
+  it("a limit of 15 or more: the further wave never applies to him; his own offer reaches 15", () => {
+    const r = row({ maxMiles: 15, area: north(14) });
+    expect(candidateExclusion(ctx, r, NOW)).toBeNull();
+    expect(candidateExclusion(ctx, r, NOW, "further")).toBe("too-far");
+    expect(candidateExclusion(ctx, row({ maxMiles: 15, area: north(15.5) }), NOW, "further")).toBe("too-far");
+  });
+
+  it("a limit of 10: a game 12 miles away is still a further one", () => {
+    expect(candidateExclusion(ctx, row({ maxMiles: 10, area: north(12) }), NOW, "further")).toBeNull();
+  });
+
   const others: Array<[string, Partial<PoolCandidateRow>, string]> = [
     ["paused or stopped", { status: "paused" }, "not-active"],
     ["no consent", { consentAt: null }, "no-consent"],

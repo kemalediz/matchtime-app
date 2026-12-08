@@ -40,6 +40,9 @@ export interface PoolDetailsCopy {
   // The question, the later question and the re-ask also ask it; the saved
   // line says it. `miles` is one of the form's choices (rules.ts).
   travelSaved: (miles: number) => string;
+  /** The one-off question to members who never gave a distance (Kemal,
+   *  8 Dec 2026 14:17; scripts/pool-distance-ask-once.ts). */
+  distanceAsk: (p: { name: string | null }) => string;
 }
 
 const BY_LANG: Record<Lang, PoolDetailsCopy> = { en: POOL_DETAILS_EN, tr: POOL_DETAILS_TR };

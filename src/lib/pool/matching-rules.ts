@@ -31,7 +31,7 @@
  *                    out (decision L4.8). Never ranks.
  *   too-far          the venue is beyond his travel distance from his
  *                    postcode area's centre (haversine, capped at the
- *                    largest travel option, 10 miles). His area is the
+ *                    largest travel option, 15 miles). His area is the
  *                    only place measured from (`PoolArea`, rules.ts).
  *                    For the FURTHER wave (`near-miss.ts`, reach
  *                    "further") it is the other way round: the venue must

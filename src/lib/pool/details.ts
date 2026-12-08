@@ -16,7 +16,8 @@
  *                          by DM before it goes takes it back (`manage.ts`,
  *                          a cancellable purpose).
  *   loadDetailsAsk         MatchTime's newest question to him (the welcome
- *                          while his hours are pending, or the later one),
+ *                          while his hours are pending, the later one, or
+ *                          the one-off distance question of 8 Dec 2026),
  *                          as the reader is shown it.
  *   saveDetailsFromWords   his answer onto his profile through the manage
  *                          page's own writer and validator, then marked
@@ -32,6 +33,7 @@ import {
   POOL_DETAILS,
   applyDetails,
   detailsAskRefId,
+  detailsAskRefIds,
   detailsSummary,
   hoursPending,
   secondAskDue,
@@ -127,7 +129,7 @@ export async function loadDetailsAsk(
   const jobs = await db.platformJob.findMany({
     where: {
       phone: his,
-      OR: [{ purpose: DETAILS_ASK_PURPOSE, refId: detailsAskRefId(profileId) }, ...(pending ? [{ purpose: "pool-welcome", refId: welcomeRefId(profileId) }] : [])],
+      OR: [{ purpose: DETAILS_ASK_PURPOSE, refId: { in: detailsAskRefIds(profileId) } }, ...(pending ? [{ purpose: "pool-welcome", refId: welcomeRefId(profileId) }] : [])],
       status: { in: ["sent", "unconfirmed"] },
     },
     orderBy: { createdAt: "desc" },

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { poolDetailsCopy, type PoolDetailsCopy } from "@/lib/i18n/pool-details";
-import { poolDetailsAskText, poolDetailsQuestion, poolDetailsReaskText, poolDetailsSavedText, poolWelcomeText } from "../copy";
+import { poolDistanceAskText, poolDetailsAskText, poolDetailsQuestion, poolDetailsReaskText, poolDetailsSavedText, poolWelcomeText } from "../copy";
 
 const LINK = "https://matchtime.ai/r/MANAGE";
 
@@ -27,6 +27,8 @@ describe("the house rules, both languages", () => {
       c.formatsChoice("5"),
       c.travelSaved(1),
       c.travelSaved(10),
+      c.distanceAsk({ name: "Ali" }),
+      c.distanceAsk({ name: null }),
     ];
   };
   it("no em or en dash, no slash as a separator, never waiting list, no greeting", () => {
@@ -118,5 +120,16 @@ describe("the re-ask", () => {
     expect(poolDetailsReaskText("en", LINK)).toContain("how far will you travel?");
     expect(poolDetailsReaskText("tr", LINK)).toContain("ne kadar uzağa gidersin?");
     expect(poolDetailsReaskText("tr", LINK)).toMatch(/^Kusura bakma/);
+  });
+});
+
+describe("the one-off distance question (Kemal, 8 Dec 14:17)", () => {
+  it("asks how far he will travel, for example 5, 10 or 15 miles, and says he can just reply here", () => {
+    const en = poolDistanceAskText("en", { displayName: "Ali Kaya" });
+    expect(en).toBe("Ali, one quick question so I only send you games you can get to: how far will you travel to play, for example 5, 10 or 15 miles? Just reply here.");
+    expect(poolDistanceAskText("en", { displayName: null })).toMatch(/^One quick question/);
+    const tr = poolDistanceAskText("tr", { displayName: "Ali Kaya" });
+    expect(tr).toBe("Ali, sana sadece gidebileceğin maçları göndermem için kısa bir soru: maç için en fazla ne kadar uzağa gidersin, örneğin 5, 10 ya da 15 mil? Buradan cevap yazman yeterli.");
+    expect(poolDistanceAskText("tr", { displayName: "" })).toMatch(/^Sana sadece/);
   });
 });

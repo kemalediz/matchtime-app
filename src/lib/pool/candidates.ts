@@ -18,8 +18,15 @@
  * THE FURTHER WAVE (`near-miss.ts`, Kemal 8 Dec 2026): with
  * POOL_NEAR_MISS_ENABLED on, the area read widens to
  * `POOL_NEAR_MISS_MAX_MILES` and the selection also carries `further`
- * (beyond their own limit, every other rule passed). Off: exactly as
- * before, the widest travel option only and no `further`.
+ * (beyond their own limit, every other rule passed). Off: the widest
+ * travel option only and no `further`.
+ *
+ * THE AREA BOX (8 Dec 2026, 15 miles a travel choice): the box is exactly
+ * as wide as the widest reach that can match, the widest travel choice or
+ * the further wave's hard limit, whichever is larger (15 either way today),
+ * and never capped at the club search's 10 miles, so a player who chose 15
+ * is really read for a game 12 miles away. No wider than that: one indexed
+ * range read, as before.
  */
 import { db } from "../db";
 import { boundingBox } from "../club-discovery-rules";
@@ -91,7 +98,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
   // box (the further wave's hard limit when it is on); the exact distance
   // is the rules'.
   const radius = further ? Math.max(POOL_NEAR_MISS_MAX_MILES, ...POOL_TRAVEL_MILES) : Math.max(...POOL_TRAVEL_MILES);
-  const box = further ? boundingBox(ctx.venue, radius, radius) : boundingBox(ctx.venue, radius);
+  const box = boundingBox(ctx.venue, radius, radius);
   const profiles = await db.poolProfile.findMany({
     where: {
       status: "active",

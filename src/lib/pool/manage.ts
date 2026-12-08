@@ -19,7 +19,7 @@
 import { db } from "../db";
 import { withdrawInvitationsForConsent } from "./club-invitation";
 import { cancelQueuedPlatformDms } from "../platform-jobs";
-import { DETAILS_ASK_PURPOSE, detailsAskRefId } from "./details-rules";
+import { DETAILS_ASK_PURPOSE, detailsAskRefIds } from "./details-rules";
 import { normaliseLang, type Lang } from "../i18n/lang";
 import { recordPoolConsent } from "./consent-record";
 import { canEraseUser, manageTransition, type ManageAction, type ManageRefusal } from "./manage-rules";
@@ -203,7 +203,7 @@ async function withdrawInvitations(userId: string, now: Date): Promise<void> {
 
 async function takeBackDetailsAsk(profileId: string, why: string, now: Date): Promise<void> {
   try {
-    await cancelQueuedPlatformDms({ purposes: [DETAILS_ASK_PURPOSE], refIds: [detailsAskRefId(profileId)], reason: `he chose ${why}`, now });
+    await cancelQueuedPlatformDms({ purposes: [DETAILS_ASK_PURPOSE], refIds: detailsAskRefIds(profileId), reason: `he chose ${why}`, now });
   } catch (err) {
     console.error("[pool-manage] taking back the times question failed:", err instanceof Error ? err.message : "failed");
   }

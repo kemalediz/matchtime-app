@@ -51,8 +51,10 @@ export const POOL_ROUND = Object.freeze({
   // the round ends first (Kemal, 2026-11-09; `waves.ts` `offerEndsAt`).
 });
 
-/** How far a player will travel, in miles. */
-export const POOL_TRAVEL_MILES = [1, 3, 5, 10] as const;
+/** How far a player will travel, in miles. 15 added on 8 Dec 2026 (Kemal,
+ *  14:17); "PoolProfile_maxMiles_check" carries the same list (migration
+ *  20261208160000_pool_travel_15). */
+export const POOL_TRAVEL_MILES = [1, 3, 5, 10, 15] as const;
 export type PoolTravelMiles = (typeof POOL_TRAVEL_MILES)[number];
 export const DEFAULT_POOL_TRAVEL_MILES: PoolTravelMiles = 3;
 

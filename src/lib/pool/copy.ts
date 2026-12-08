@@ -59,6 +59,11 @@ export function poolDetailsAskText(lang: Lang, p: { displayName: string | null; 
   return poolDetailsCopy(lang).ask({ name: poolFirstName(p.displayName), days: daysInWords(lang, p.days), formats: formatsChoice(lang), manageLink: p.manageLink });
 }
 
+/** The one-off distance question (8 Dec 2026, scripts/pool-distance-ask-once.ts). */
+export function poolDistanceAskText(lang: Lang, p: { displayName: string | null }): string {
+  return poolDetailsCopy(lang).distanceAsk({ name: poolFirstName(p.displayName) });
+}
+
 /** After his answer was saved: what his profile says now. */
 export function poolDetailsSavedText(lang: Lang, summary: DetailsSummary, manageLink: string): string {
   const c = poolDetailsCopy(lang);

@@ -40,8 +40,8 @@ describe("the limits (approved spec, plain wording)", () => {
     expect("POOL_QUIET_HOURS" in rules).toBe(false);
   });
 
-  it("travel distance is 1, 3, 5 or 10 miles, default 3", () => {
-    expect(POOL_TRAVEL_MILES).toEqual([1, 3, 5, 10]);
+  it("travel distance is 1, 3, 5, 10 or 15 miles (15 since 8 Dec 2026), default 3", () => {
+    expect(POOL_TRAVEL_MILES).toEqual([1, 3, 5, 10, 15]);
     expect(DEFAULT_POOL_TRAVEL_MILES).toBe(3);
   });
 

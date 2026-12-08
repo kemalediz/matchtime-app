@@ -137,7 +137,7 @@ describe("distance from the venue", () => {
     expect(withinTravel(d!, 1)).toBe(want);
   });
   it("exactly the travel distance is in (within float error)", () => {
-    for (const m of [1, 3, 5, 10]) {
+    for (const m of [1, 3, 5, 10, 15]) {
       expect(withinTravel(distanceToVenue(VENUE, north(m))!, m)).toBe(true);
       expect(withinTravel(distanceToVenue(VENUE, east(m))!, m)).toBe(true);
       expect(withinTravel(distanceToVenue(VENUE, north(m + 0.01))!, m)).toBe(false);
@@ -147,8 +147,12 @@ describe("distance from the venue", () => {
     expect(distanceToVenue(VENUE, north(4))!).toBeCloseTo(4, 6);
     expect(distanceToVenue(VENUE, null)).toBeNull();
   });
-  it("never more than 10 miles, whatever the row says", () => {
-    expect(withinTravel(12, 50)).toBe(false);
+  it("a limit of 15 reaches a game 14 miles away (Kemal, 8 Dec: 15 is a choice now)", () => {
+    expect(withinTravel(14, 15)).toBe(true);
+  });
+  it("never more than 15 miles, whatever the row says", () => {
+    expect(withinTravel(14, 50)).toBe(true);
+    expect(withinTravel(16, 50)).toBe(false);
   });
 });
 

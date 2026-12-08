@@ -65,7 +65,7 @@ ALTER TABLE "PoolProfile" ADD CONSTRAINT "PoolProfile_source_check"
   CHECK ("source" IS NULL OR "source" IN ('web', 'profile', 'referral', 'campaign', 'friend'));
 ALTER TABLE "PoolProfile" DROP CONSTRAINT IF EXISTS "PoolProfile_maxMiles_check";
 ALTER TABLE "PoolProfile" ADD CONSTRAINT "PoolProfile_maxMiles_check"
-  CHECK ("maxMiles" IN (1, 3, 5, 10));
+  CHECK ("maxMiles" IN (1, 3, 5, 10, 15));
 ALTER TABLE "PoolProfile" DROP CONSTRAINT IF EXISTS "PoolProfile_areaDistrict_check";
 ALTER TABLE "PoolProfile" ADD CONSTRAINT "PoolProfile_areaDistrict_check"
   CHECK ("areaDistrict" IS NULL OR "areaDistrict" ~ '^[A-Z]{1,2}[0-9][A-Z0-9]?$');

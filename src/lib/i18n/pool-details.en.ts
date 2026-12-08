@@ -18,4 +18,6 @@ export const POOL_DETAILS_EN: PoolDetailsCopy = {
   formatsChoice: (list) => `${list}-a-side`,
   // ── How far he will travel (2026-12-08) ──
   travelSaved: (miles) => `up to ${miles} ${miles === 1 ? "mile" : "miles"}`,
+  distanceAsk: (p) =>
+    `${p.name ? `${p.name}, one` : "One"} quick question so I only send you games you can get to: how far will you travel to play, for example 5, 10 or 15 miles? Just reply here.`,
 };

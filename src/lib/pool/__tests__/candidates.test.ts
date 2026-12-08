@@ -142,14 +142,22 @@ describe("poolPlatformRoom", () => {
 
 describe("the further wave (Kemal, 8 Dec 2026): a wider area only while it is on", () => {
   const FAR_ON = { ...ON, POOL_NEAR_MISS_ENABLED: "1" };
-  it("off: the widest travel option's box and no further list, as before", async () => {
+  it("off: the widest travel option's box (15 miles, Kemal 8 Dec) and no further list", async () => {
     dbMock.poolProfile.findMany.mockResolvedValue([PROFILE("near", 51.37), PROFILE("far", 51.5)]);
     const r = await findPoolCandidates("m1", { now: NOW, env: { ...ON, POOL_NEAR_MISS_ENABLED: "0" } });
     expect(r.selection.further).toBeUndefined();
-    // 10 miles north is about 0.145 degrees.
-    expect(dbMock.poolProfile.findMany.mock.calls[0][0].where.areaLat.lte).toBeLessThan(51.3618 + 0.15);
+    // 15 miles north is about 0.217 degrees; never wider than that.
+    const lte = dbMock.poolProfile.findMany.mock.calls[0][0].where.areaLat.lte;
+    expect(lte).toBeGreaterThan(51.3618 + 0.21);
+    expect(lte).toBeLessThan(51.3618 + 0.225);
   });
-  it("on: the box reaches 15 miles, and a player 9.5 miles away with a limit of 3 is a further candidate", async () => {
+  it("off: a player 12 miles away who chose 15 miles is offered the game (the box is not capped at 10)", async () => {
+    // 12 miles north of the venue is about 0.1737 degrees.
+    dbMock.poolProfile.findMany.mockResolvedValue([{ ...PROFILE("fifteen", 51.3618 + 0.1737), maxMiles: 15 }]);
+    const r = await findPoolCandidates("m1", { now: NOW, env: { ...ON, POOL_NEAR_MISS_ENABLED: "0" } });
+    expect(r.selection.eligible.map((e) => e.userId)).toEqual(["fifteen"]);
+  });
+  it("on: the box reaches 15 miles and no further, and a player 9.5 miles away with a limit of 3 is a further candidate", async () => {
     dbMock.poolProfile.findMany.mockResolvedValue([PROFILE("near", 51.37), PROFILE("far", 51.5)]);
     const r = await findPoolCandidates("m1", { now: NOW, env: FAR_ON });
     expect(dbMock.poolProfile.findMany.mock.calls[0][0].where.areaLat.lte).toBeGreaterThan(51.3618 + 0.21);

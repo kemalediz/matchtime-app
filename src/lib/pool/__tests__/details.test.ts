@@ -111,11 +111,13 @@ describe("the question the reader is shown", () => {
     const where = dbMock.platformJob.findMany.mock.calls[0][0].where;
     expect(where.phone).toBe("447700900111");
     expect(where.OR).toEqual([
-      { purpose: "pool-details-ask", refId: "pool-details-ask:p1" },
+      { purpose: "pool-details-ask", refId: { in: ["pool-details-ask:p1", "pool-details-ask:p1:distance"] } },
       { purpose: "pool-welcome", refId: "pool-welcome:p1" },
     ]);
     await loadDetailsAsk("p1", "447700900111", null, false);
-    expect(dbMock.platformJob.findMany.mock.calls[1][0].where.OR).toEqual([{ purpose: "pool-details-ask", refId: "pool-details-ask:p1" }]);
+    expect(dbMock.platformJob.findMany.mock.calls[1][0].where.OR).toEqual([
+      { purpose: "pool-details-ask", refId: { in: ["pool-details-ask:p1", "pool-details-ask:p1:distance"] } },
+    ]);
   });
   it("a swipe-reply picks the one he quoted", async () => {
     dbMock.platformJob.findMany.mockResolvedValue([

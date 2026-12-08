@@ -33,7 +33,9 @@
  *                       pool player with consent who never answered the
  *                       welcome's question about his times and formats;
  *                       once per profile ever, queued only by the daily
- *                       job in src/lib/pool/details.ts (2026-11-04).
+ *                       job in src/lib/pool/details.ts (2026-11-04), and
+ *                       the one-off distance question, once per profile
+ *                       (scripts/pool-distance-ask-once.ts, 8 Dec 2026).
  *   connect-reply,      only a number MatchTime already knows (a User with
  *   organiser-decision, that phone: a verified sign-up or a club member).
  *   billing,

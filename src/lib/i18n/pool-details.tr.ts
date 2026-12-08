@@ -18,4 +18,6 @@ export const POOL_DETAILS_TR: PoolDetailsCopy = {
   formatsChoice: (list) => `${list} kişilik`,
   // ── How far he will travel (2026-12-08) ──
   travelSaved: (miles) => `en fazla ${miles} mil`,
+  distanceAsk: (p) =>
+    `${p.name ? `${p.name}, sana` : "Sana"} sadece gidebileceğin maçları göndermem için kısa bir soru: maç için en fazla ne kadar uzağa gidersin, örneğin 5, 10 ya da 15 mil? Buradan cevap yazman yeterli.`,
 };

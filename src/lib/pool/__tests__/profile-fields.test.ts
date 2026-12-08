@@ -62,6 +62,12 @@ describe("validatePoolFields", () => {
     }
   });
 
+  it("travel: 15 miles is a choice now, 20 is not (Kemal, 8 Dec 14:17)", () => {
+    expect(validatePoolFields({ ...GOOD, maxMiles: 15 }, ALL).ok).toBe(true);
+    const r = validatePoolFields({ ...GOOD, maxMiles: 20 }, ALL);
+    expect(!r.ok && r.errors.maxMiles).toBe("invalid");
+  });
+
   it("names every field that is wrong, at once", () => {
     const r = validatePoolFields({ name: " ", area: { kind: "district", district: "SM1 1AA" }, maxMiles: 4, availability: [], sports: [], language: "xx" });
     expect(r.ok).toBe(false);

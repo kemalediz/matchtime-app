@@ -122,7 +122,7 @@ export interface PoolPlayerOpts {
   lang?: "en" | "tr";
   /** Where he lives: `near(club)` for a nearby player. Required. */
   at: Spot;
-  maxMiles?: 1 | 3 | 5 | 10;
+  maxMiles?: 1 | 3 | 5 | 10 | 15;
   /** Football formats he plays; [] any. */
   formats?: number[];
   /** "active" by default. */
