@@ -53,54 +53,91 @@ export function guestMatchdayDue(a: { kickoff: Date; status: string; now: Date; 
 
 /**
  * THE GUEST'S TEAM SHEET BY DM (Kemal, 8 Dec 2026: guests must get the
- * updates the group gets). The group sees the line-ups whenever team
- * assignments exist (bot-scheduler.ts block 2, `teamsOut`); a guest gets
- * them by DM, in the same window as his match-day DM (`guestMatchdayDue`:
- * a live game, from the send moment until kickoff, outside quiet hours).
+ * updates the group gets). A guest sees exactly what the players' group
+ * sees (`groupShownTeams`), in the same window as his match-day DM
+ * (`guestMatchdayDue`: a live game, from the send moment until kickoff,
+ * outside quiet hours).
  *
  *   - "fold": his match-day DM has not gone yet, so it carries the sheet
  *     and his team; its claim records this sheet's key, so no follow-up
  *     repeats it.
- *   - "follow-up": the match-day DM has gone and he has not had this sheet:
- *     a DM keyed `<matchId>:guest-teams:<userId>:<fingerprint>`.
- *   - "wait": he had one less than 15 minutes ago (a fold counts). A remake
- *     waits; the next poll after the gap sends the sheet as it is then, so
- *     the latest sheet wins and the ones in between never go.
- *   - "none": no teams, or he has this sheet already.
+ *   - "follow-up": the match-day DM has gone and the sheet differs from the
+ *     newest one he had (so A, then B, then A again sends A again), the
+ *     sheet has not changed for 3 minutes (a burst of edits gives one DM,
+ *     with the final sheet), and his last one is 15 minutes old.
+ *   - "wait": not settled yet, or his last one is too recent; a later poll
+ *     sends the sheet as it is then.
+ *   - "none": the group has not been shown teams, or he has this sheet.
+ *
+ * Keys: `<matchId>:guest-teams:<userId>:<fingerprint>:<n>`, n his n-th
+ * sheet for this match, so a sheet he had before can be sent again under a
+ * fresh claim, and two polls that race build the same key.
  */
 export const GUEST_TEAMS_MIN_GAP_MS = 15 * 60_000;
+export const GUEST_TEAMS_SETTLE_MS = 3 * 60_000;
+
+/**
+ * The players' group has been shown these teams, by the group's own rule:
+ * team assignments exist (block 2's `teamsOut`), they are not a proposal
+ * still waiting for the organisers' YES in the admin group (team-proposal.ts:
+ * the players' group gets the teams only on YES), and the club does not
+ * have its organisers announce the teams (then MatchTime never shows the
+ * players' group a team sheet: daily-update-rules.ts "teams-out").
+ */
+export function groupShownTeams(a: { assignments: number; proposalState: string | null | undefined; organisersAnnounce: boolean }): boolean {
+  if (a.assignments === 0 || a.organisersAnnounce) return false;
+  return a.proposalState == null || a.proposalState === "approved";
+}
 
 export function guestTeamsPrefix(matchId: string, userId: string): string {
   return `${matchId}:guest-teams:${userId}:`;
 }
 
-export function guestTeamsKey(matchId: string, userId: string, fingerprint: string): string {
-  return `${guestTeamsPrefix(matchId, userId)}${fingerprint}`;
+export function guestTeamsKey(matchId: string, userId: string, fingerprint: string, n: number): string {
+  return `${guestTeamsPrefix(matchId, userId)}${fingerprint}:${n}`;
 }
 
-/** His side and the whole sheet (who is on which side), order-free. */
-export function guestTeamsFingerprint(userId: string, sheet: ReadonlyArray<{ userId: string; team: string }>): string {
+/** The fingerprint a guest-teams key carries, or null. */
+export function fingerprintOfGuestTeamsKey(key: string, matchId: string, userId: string): string | null {
+  const prefix = guestTeamsPrefix(matchId, userId);
+  if (!key.startsWith(prefix)) return null;
+  return key.slice(prefix.length).split(":")[0] || null;
+}
+
+/** His side, the whole sheet (who is on which side, order-free) and the
+ *  team names he reads. */
+export function guestTeamsFingerprint(
+  userId: string,
+  sheet: ReadonlyArray<{ userId: string; team: string }>,
+  labels: readonly [string, string],
+): string {
   const side = sheet.find((r) => r.userId === userId)?.team ?? "-";
   const rows = sheet.map((r) => `${r.userId}=${r.team}`).sort();
-  return createHash("sha256").update(`${side}|${rows.join(",")}`).digest("hex").slice(0, 12);
+  return createHash("sha256").update(`${side}|${labels[0]}|${labels[1]}|${rows.join(",")}`).digest("hex").slice(0, 12);
 }
 
 export type GuestTeamsDecision = "fold" | "follow-up" | "wait" | "none";
 
 export function decideGuestTeams(a: {
+  groupShown: boolean;
   matchdaySent: boolean;
-  hasTeams: boolean;
-  /** This sheet's key for him (`guestTeamsKey`). */
-  key: string;
+  matchId: string;
+  userId: string;
+  fingerprint: string;
   /** His guest-teams rows already claimed for this match (follow-ups and folds). */
   sent: ReadonlyArray<{ key: string; createdAt: Date }>;
+  /** When the sheet last changed (Match.teamsChangedAt), null when unknown. */
+  teamsChangedAt: Date | null;
   now: Date;
 }): GuestTeamsDecision {
-  if (!a.hasTeams) return "none";
+  if (!a.groupShown) return "none";
   if (!a.matchdaySent) return "fold";
-  if (a.sent.some((r) => r.key === a.key)) return "none";
-  const last = Math.max(-Infinity, ...a.sent.map((r) => r.createdAt.getTime()));
-  return a.now.getTime() - last < GUEST_TEAMS_MIN_GAP_MS ? "wait" : "follow-up";
+  const newest = a.sent.reduce<{ key: string; createdAt: Date } | null>((b, r) => (!b || r.createdAt.getTime() > b.createdAt.getTime() ? r : b), null);
+  if (newest && fingerprintOfGuestTeamsKey(newest.key, a.matchId, a.userId) === a.fingerprint) return "none";
+  const now = a.now.getTime();
+  if (newest && now - newest.createdAt.getTime() < GUEST_TEAMS_MIN_GAP_MS) return "wait";
+  if (a.teamsChangedAt && now - a.teamsChangedAt.getTime() < GUEST_TEAMS_SETTLE_MS) return "wait";
+  return "follow-up";
 }
 
 /** The SentNotification kind of the marker a folded match-day DM leaves. */

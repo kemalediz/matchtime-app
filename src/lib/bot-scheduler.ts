@@ -3346,7 +3346,9 @@ async function computeForMatch(
   //       before 18:00), outside quiet hours, until kickoff. Not the bench,
   //       not a dropped guest, not a member. All of it in guest-matchday.ts;
   //       the window is checked before any read, so most polls cost nothing.
-  out.push(...(await guestMatchdayDms(m, { now, sentKeys, quiet: features.quietHours })));
+  //       The team sheet goes to him only once the players' group has been
+  //       shown it (guest-matchday-rules.ts `groupShownTeams`).
+  out.push(...(await guestMatchdayDms(m, { now, sentKeys, quiet: features.quietHours, organisersAnnounce: organisers })));
 
   // ── 5b. Ask for the score 1h after the match ends ────────────────────
   //       Fires whether status is already COMPLETED (auto-completed by
@@ -3802,9 +3804,19 @@ async function computeForMatch(
       // has gone out, so a match sitting out the rest of its 36h window
       // costs no queries at all.
       const promoKey = `${matchId}:rate-promo`;
-      const rateDmCandidates = confirmed.filter(
+      const reachable = confirmed.filter(
         (a) => a.user.phoneNumber && !optedOut.has(a.userId),
       );
+      // A partner guest (8 Dec 2026): his home club's language and his home
+      // club's rating opt-out, as his match-day DM. Read only in the window
+      // and only for those not yet DMed; one opted out at home is no
+      // candidate at all, so he holds up neither the promo nor this block.
+      const notYetDmed = reachable.filter((a) => !sentKeys.has(`${matchId}:rate-dm:${a.userId}`));
+      const guestCtx =
+        isMorningAfter && notYetDmed.length > 0
+          ? await guestRatingContext(activity.orgId, matchId, notYetDmed.map((a) => a.userId))
+          : new Map<string, { lang: Lang; optedOut: boolean }>();
+      const rateDmCandidates = reachable.filter((a) => !guestCtx.get(a.userId)?.optedOut);
       const anyRateDmOutstanding = rateDmCandidates.some(
         (a) => !sentKeys.has(`${matchId}:rate-dm:${a.userId}`),
       );
@@ -3816,11 +3828,6 @@ async function computeForMatch(
         // 2026-09-22 Kemal finished at 23:42 and Sait at 23:10, and both
         // were DMed at 08:06 anyway.
         const { engaged } = await loadRatingEngagement();
-        // A partner guest (8 Dec 2026): his home club's language and his
-        // home club's rating opt-out, as his match-day DM. One read, only
-        // for those about to be asked; anyone else keeps the club's rules.
-        const toAsk = rateDmCandidates.filter((a) => !engaged.has(a.userId) && !sentKeys.has(`${matchId}:rate-dm:${a.userId}`));
-        const guestCtx = await guestRatingContext(activity.orgId, matchId, toAsk.map((a) => a.userId));
 
         for (const a of confirmed) {
           if (!a.user.phoneNumber) continue;
@@ -3881,10 +3888,8 @@ async function computeForMatch(
         // (the whole squad rated overnight) the promo does not post at
         // all, which is right: it announces DMs that in that case nobody
         // received.
-        // A partner guest opted out at home is never asked, so the promo
-        // does not wait for him.
         const expectedRateDmKeys = rateDmCandidates
-          .filter((a) => !engaged.has(a.userId) && !guestCtx.get(a.userId)?.optedOut)
+          .filter((a) => !engaged.has(a.userId))
           .map((a) => `${matchId}:rate-dm:${a.userId}`);
         const allRateDmsSent =
           expectedRateDmKeys.length > 0 &&

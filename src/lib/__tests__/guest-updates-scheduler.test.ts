@@ -34,12 +34,14 @@ vi.mock("@/lib/db", () => ({
   ),
 }));
 
+const flags = vi.hoisted(() => ({ teamBalancing: true, listAnnouncer: null as string | null }));
 vi.mock("@/lib/org-features", () => ({
   getOrgFeatures: async () => ({
+    listAnnouncer: flags.listAnnouncer,
     botEnabled: true,
     attendance: true,
     bench: true,
-    teamBalancing: true,
+    teamBalancing: flags.teamBalancing,
     momVoting: true,
     playerRating: true,
     reminders: true,
@@ -129,7 +131,8 @@ function game(over: { status?: string; teams?: typeof TEAMS } = {}) {
 }
 
 /** Sidney is this match's guest: from FNF (Turkish) unless `pool`; Bob is a member. */
-async function run(now: Date, m: unknown, sent: string[] = [], o: { pool?: boolean; homeRatingOptOut?: boolean; history?: Array<{ key: string; createdAt: Date }> } = {}) {
+async function run(now: Date, m: unknown, sent: string[] = [], o: { pool?: boolean; homeRatingOptOut?: boolean; history?: Array<{ key: string; createdAt: Date }>; proposal?: string } = {}) {
+  overrides.adminTeamProposal = { findUnique: async () => (o.proposal ? { state: o.proposal } : null), findFirst: async () => null, findMany: async () => [] };
   overrides.organisation = {
     findFirst: async () => ORG,
     findUnique: async () => ORG,
@@ -170,6 +173,8 @@ async function run(now: Date, m: unknown, sent: string[] = [], o: { pool?: boole
 
 beforeEach(() => {
   for (const k of Object.keys(overrides)) delete overrides[k];
+  flags.teamBalancing = true;
+  flags.listAnnouncer = null;
 });
 
 describe("the teams follow-up", () => {
@@ -177,7 +182,7 @@ describe("the teams follow-up", () => {
     const out = await run(new Date("2026-12-08T18:49:00.000Z"), game({ status: "TEAMS_GENERATED", teams: TEAMS }), [`${MATCH_ID}:guest-matchday:sidney`], { pool: true });
     const dms = out.filter((i) => i.key.includes(":guest-teams:"));
     expect(dms).toHaveLength(1);
-    expect(dms[0]).toMatchObject({ kind: "dm", targetUser: "sidney", key: `${MATCH_ID}:guest-teams:sidney:${guestTeamsFingerprint("sidney", TEAMS)}` });
+    expect(dms[0]).toMatchObject({ kind: "dm", targetUser: "sidney", key: `${MATCH_ID}:guest-teams:sidney:${guestTeamsFingerprint("sidney", TEAMS, ["Red", "Yellow"])}:1` });
     expect(dms[0].text).toBe(
       "⚽ *Teams for tonight*: 21:30 at Goals Sutton\n\n*Red*:\n1. Sidney\n\n*Yellow*:\n1. Bob\n\nYou're playing for *Sutton FC* on *Red*.",
     );
@@ -189,11 +194,39 @@ describe("the teams follow-up", () => {
     expect(guestDms.map((i) => i.key)).toEqual([`${MATCH_ID}:guest-matchday:sidney`]);
     expect(guestDms[0].text).toContain("You're on *Red*.");
     expect(guestDms[0].text).toContain("*Yellow*:\n1. Bob");
-    expect(guestDms[0].teamsShown).toEqual({ key: `${MATCH_ID}:guest-teams:sidney:${guestTeamsFingerprint("sidney", TEAMS)}` });
+    expect(guestDms[0].teamsShown).toEqual({ key: `${MATCH_ID}:guest-teams:sidney:${guestTeamsFingerprint("sidney", TEAMS, ["Red", "Yellow"])}:1` });
+  });
+});
+
+describe("the teams follow-up: gates", () => {
+  const AFTER = new Date("2026-12-08T18:49:00.000Z");
+  const guestTeams = (out: Awaited<ReturnType<typeof run>>) => out.filter((i) => i.key.includes(":guest-teams:"));
+
+  it("teams proposed in the admin group, no YES yet: nothing to the guest", async () => {
+    const out = await run(AFTER, game({ status: "TEAMS_GENERATED", teams: TEAMS }), [`${MATCH_ID}:guest-matchday:sidney`], { pool: true, proposal: "proposed" });
+    expect(guestTeams(out)).toEqual([]);
+  });
+
+  it("teamBalancing off: the follow-up is gated out", async () => {
+    flags.teamBalancing = false;
+    const out = await run(AFTER, game({ status: "TEAMS_GENERATED", teams: TEAMS }), [`${MATCH_ID}:guest-matchday:sidney`], { pool: true });
+    expect(guestTeams(out)).toEqual([]);
+  });
+
+  it("a cancelled or completed match: nothing", async () => {
+    for (const status of ["CANCELLED", "COMPLETED"]) {
+      const out = await run(AFTER, game({ status, teams: TEAMS }), [`${MATCH_ID}:guest-matchday:sidney`], { pool: true });
+      expect(guestTeams(out)).toEqual([]);
+    }
   });
 });
 
 describe("the gear reminder", () => {
+  it("a cancelled match: no gear DM", async () => {
+    const out = await run(new Date("2026-12-08T19:35:00.000Z"), game({ status: "CANCELLED" }), [], { pool: true });
+    expect(out.filter((i) => i.key.includes("football-gear-reminder"))).toEqual([]);
+  });
+
   it("2h before kickoff: the group post, and the same words to the guest by DM, in his language", async () => {
     const out = await run(new Date("2026-12-08T19:35:00.000Z"), game(), [`${MATCH_ID}:guest-matchday:sidney`]);
     const group = out.find((i) => i.key === `${MATCH_ID}:football-gear-reminder`);
@@ -236,6 +269,15 @@ describe("the rating DM", () => {
     const out = await run(MORNING_AFTER, game({ status: "COMPLETED" }), [], { homeRatingOptOut: true });
     expect(rateDm(out, "sidney")).toBeUndefined();
     expect(rateDm(out, "bob")).toBeDefined();
+  });
+
+  it("a guest opted out at home is no candidate: with everyone else DMed, nothing is outstanding and the engagement is not re-read", async () => {
+    let engagementReads = 0;
+    const out = await run(MORNING_AFTER, game({ status: "COMPLETED" }), [`${MATCH_ID}:rate-dm:bob`, `${MATCH_ID}:rate-promo`], { homeRatingOptOut: true });
+    void out;
+    overrides.rating = { findMany: async () => { engagementReads++; return []; } };
+    await computeDuePosts(GROUP, MORNING_AFTER);
+    expect(engagementReads).toBe(0);
   });
 
   it("the promo does not wait for a guest who opted out at home", async () => {

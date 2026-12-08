@@ -20,15 +20,17 @@
  * club's.
  *
  * THE TEAM SHEET (8 Dec 2026, Kemal: guests must get the updates the
- * group gets). His team shows whenever team assignments exist (the group's
- * rule, bot-scheduler.ts block 2 `teamsOut`), not only once published.
- * Teams made before his match-day DM: the DM carries the sheet too, and its
- * claim records the sheet as his (`teamsShown`). Made or changed after it:
- * a follow-up DM in this same pass, keyed
- * `<matchId>:guest-teams:<userId>:<fingerprint>`, the group's sheet
- * (`formatTeamsPost`) plus a line naming his team, at most one per 15
- * minutes per guest (latest sheet wins), until kickoff, outside quiet
- * hours. The rule: `decideGuestTeams`.
+ * group gets). He sees exactly what the players' group sees: his team and
+ * the sheet only once the group has been shown the teams
+ * (`groupShownTeams`: teams exist, not a proposal still waiting for YES,
+ * not a club whose organisers announce the teams). Shown before his
+ * match-day DM: the DM carries the sheet too, and its claim records the
+ * sheet as his (`teamsShown`). Shown or changed after it: a follow-up DM in
+ * this same pass, keyed `<matchId>:guest-teams:<userId>:<fingerprint>:<n>`,
+ * the group's sheet (`formatTeamsPost`) plus a line naming his team, when
+ * the sheet differs from his newest, has been unchanged for 3 minutes
+ * (`Match.teamsChangedAt`), and his last one is 15 minutes old; until
+ * kickoff, outside quiet hours. The rule: `decideGuestTeams`.
  *
  * Also here, for the same guests: the gear reminder by DM
  * (`guestGearReminderDms`, block 5a) and the rating DM's language and home
@@ -44,7 +46,15 @@ import { db } from "./db";
 import { formatTeamsPost, teamSheetNames } from "./group-copy";
 import { dmOutReachesGuestMatch } from "./guest-dm-out-route";
 import { partnerHomeClubOf } from "./guest-membership";
-import { decideGuestTeams, guestMatchdayDue, guestMatchdayKey, guestTeamsFingerprint, guestTeamsKey, guestTeamsPrefix } from "./guest-matchday-rules";
+import {
+  decideGuestTeams,
+  groupShownTeams,
+  guestMatchdayDue,
+  guestMatchdayKey,
+  guestTeamsFingerprint,
+  guestTeamsKey,
+  guestTeamsPrefix,
+} from "./guest-matchday-rules";
 import { dayCommaTimeLabel } from "./i18n/dates";
 import { normaliseLang, type Lang } from "./i18n/lang";
 import { t } from "./i18n/t";
@@ -65,6 +75,8 @@ export interface GuestMatchdayMatch {
   teamLabels?: string[] | null;
   attendances: Array<{ userId: string; status: string; user: { name?: string | null; phoneNumber: string | null } }>;
   teamAssignments: Array<{ userId: string; team: string; user?: { name?: string | null } | null }>;
+  /** When the sheet last changed (trigger-stamped), for the 3-minute settle. */
+  teamsChangedAt?: Date | null;
   activity: {
     orgId: string;
     venue: string | null;
@@ -174,18 +186,24 @@ function teamSheetText(m: GuestMatchdayMatch, lang: Lang, footer: string): strin
   }).trimEnd();
 }
 
-export async function guestMatchdayDms(m: GuestMatchdayMatch, a: { now: Date; sentKeys: ReadonlySet<string>; quiet?: QuietHours }): Promise<GuestMatchdayDm[]> {
+export async function guestMatchdayDms(
+  m: GuestMatchdayMatch,
+  a: { now: Date; sentKeys: ReadonlySet<string>; quiet?: QuietHours; organisersAnnounce?: boolean },
+): Promise<GuestMatchdayDm[]> {
   if (!guestMatchdayDue({ kickoff: m.date, status: m.status, now: a.now, quiet: a.quiet })) return [];
-  const hasTeams = m.teamAssignments.length > 0;
-  const sheetKey = (userId: string) => guestTeamsKey(m.id, userId, guestTeamsFingerprint(userId, m.teamAssignments));
-  // Anything left to send him: the match-day DM, or a sheet he has not had.
-  const pending = (userId: string) => !a.sentKeys.has(guestMatchdayKey(m.id, userId)) || (hasTeams && !a.sentKeys.has(sheetKey(userId)));
+  // A sheet can only go when teams exist and MatchTime shows the players'
+  // group team sheets at all; the proposal is read below, only then.
+  const maybeTeams = m.teamAssignments.length > 0 && a.organisersAnnounce !== true;
+  // Anything left to send him: the match-day DM, or (teams out) maybe a sheet.
+  const pending = (userId: string) => maybeTeams || !a.sentKeys.has(guestMatchdayKey(m.id, userId));
   try {
     const guests = await reachableGuests(m, pending);
     if (guests.length === 0) return [];
-    // When each of them last had a sheet (the 15-minute gap); read only
-    // when a follow-up is possible.
-    const needsHistory = hasTeams && guests.some((g) => a.sentKeys.has(guestMatchdayKey(m.id, g.userId)));
+    const proposal = maybeTeams ? await db.adminTeamProposal.findUnique({ where: { matchId: m.id }, select: { state: true } }) : null;
+    const groupShown = groupShownTeams({ assignments: m.teamAssignments.length, proposalState: proposal?.state, organisersAnnounce: a.organisersAnnounce === true });
+    // His sheets so far (the newest, the 15-minute gap); read only when a
+    // follow-up is possible.
+    const needsHistory = groupShown && guests.some((g) => a.sentKeys.has(guestMatchdayKey(m.id, g.userId)));
     const history = needsHistory
       ? await db.sentNotification.findMany({ where: { matchId: m.id, key: { startsWith: `${m.id}:guest-teams:` } }, select: { key: true, createdAt: true } })
       : [];
@@ -196,17 +214,23 @@ export async function guestMatchdayDms(m: GuestMatchdayMatch, a: { now: Date; se
     const out: GuestMatchdayDm[] = [];
     for (const g of guests) {
       if (out.length >= MAX_PER_POLL) break;
-      const key = sheetKey(g.userId);
       const matchdaySent = a.sentKeys.has(guestMatchdayKey(m.id, g.userId));
-      const prefix = guestTeamsPrefix(m.id, g.userId);
+      const labels = resolveTeamLabels(m, m.activity.org, m.activity.sport, g.lang);
+      const fingerprint = guestTeamsFingerprint(g.userId, m.teamAssignments, labels);
+      const mine = history.filter((r) => r.key.startsWith(guestTeamsPrefix(m.id, g.userId)));
+      const key = guestTeamsKey(m.id, g.userId, fingerprint, mine.length + 1);
       const decision = decideGuestTeams({
+        groupShown,
         matchdaySent,
-        hasTeams,
-        key,
-        sent: history.filter((r) => r.key.startsWith(prefix)),
+        matchId: m.id,
+        userId: g.userId,
+        fingerprint,
+        sent: mine,
+        teamsChangedAt: m.teamsChangedAt ?? null,
         now: a.now,
       });
-      const team = hasTeams ? sideLabel(m, g.userId, g.lang) : null;
+      // His team only where the group has been shown the teams.
+      const team = groupShown ? sideLabel(m, g.userId, g.lang) : null;
       if (!matchdaySent) {
         if (fee === undefined) fee = await guestFeeLabel(m).catch(() => null);
         const reminder = t(g.lang).guest_matchday_dm({
@@ -225,7 +249,9 @@ export async function guestMatchdayDms(m: GuestMatchdayMatch, a: { now: Date; se
           matchId: m.id,
           targetUser: g.userId,
           phone: g.phone,
-          text: fold ? `${reminder}\n\n${teamSheetText(m, g.lang, "")}` : reminder,
+          text: fold ? `${reminder}
+
+${teamSheetText(m, g.lang, "")}` : reminder,
           ...(fold ? { teamsShown: { key } } : {}),
         });
         continue;

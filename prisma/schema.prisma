@@ -1268,6 +1268,12 @@ model Match {
   rollingSeededAt          DateTime?
   /// The match the squad was copied from. Plain string, no FK (history).
   rollingSeededFromMatchId String?
+  /// When this match's team sheet last changed: stamped by a database
+  /// trigger on every insert, update or delete of its TeamAssignment rows
+  /// (migration 20261208200000_match_teams_changed_at), so every writer is
+  /// covered. Read by the guest teams DM's 3-minute settle
+  /// (guest-matchday.ts). Null: no change since the trigger existed.
+  teamsChangedAt           DateTime?
 
   /// Per-match display-label override (highest precedence over org/sport).
   /// Index 0 = RED, 1 = YELLOW. Set when an admin asks MatchTime to invent
