@@ -224,13 +224,14 @@ describe("proof by his number works for any country", () => {
 });
 
 describe("his times and formats, in his own words (2026-11-04)", () => {
-  const SAID = { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [], formats: [5, 7], anyFormat: false, level: null };
-  const SAVED = { days: [{ day: 2, any: false, ranges: [{ from: "19:00", to: "24:00" }] }, { day: 6, any: true, ranges: [] }], formats: [5, 7] };
+  const SAID = { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [], formats: [5, 7], anyFormat: false, level: null, maxMiles: 10 };
+  const SAVED = { days: [{ day: 2, any: false, ranges: [{ from: "19:00", to: "24:00" }] }, { day: 6, any: true, ranges: [] }], formats: [5, 7], maxMiles: 10 };
   const said = (confidence = 0.95) => reader.readPoolReply.mockResolvedValue({ intent: "details", confidence, reasoning: "t", details: SAID });
   const profileRow = {
     id: "prof-1",
     status: "active",
     language: "en",
+    maxMiles: 3,
     user: { phoneNumber: `+${HIS}` },
     availability: [
       { day: 2, fromMin: 0, toMin: 1440 },
@@ -255,11 +256,11 @@ describe("his times and formats, in his own words (2026-11-04)", () => {
       offers: [],
       detailsAsk: { sentAt: ASK.sentAt, text: ASK.text },
       quotedAsk: false,
-      profile: { days: [{ day: 2, any: true }, { day: 6, any: true }], formats: [], level: null },
+      profile: { days: [{ day: 2, any: true }, { day: 6, any: true }], formats: [], level: null, maxMiles: 3 },
     });
     expect(details.saveDetailsFromWords).toHaveBeenCalledWith("ali", SAID, NOW);
     expect(texts()).toHaveLength(1);
-    expect(texts()[0]).toMatch(/^✅ Got it, saved: Tuesday from 19:00 and Saturday any time\. Formats: 5 and 7-a-side\./);
+    expect(texts()[0]).toMatch(/^✅ Got it, saved: Tuesday from 19:00 and Saturday any time\. Formats: 5 and 7-a-side\. Travel: up to 10 miles\./);
     expect(queue.queuePlatformDm.mock.calls[0][0]).toMatchObject({ phone: HIS, purpose: "pool-reply" });
   });
 

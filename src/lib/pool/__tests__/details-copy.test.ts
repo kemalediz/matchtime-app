@@ -16,7 +16,7 @@ describe("the house rules, both languages", () => {
       c.question({ days: "D", formats: "F" }),
       c.ask({ name: "Ali", days: "D", formats: "F", manageLink: LINK }),
       c.ask({ name: null, days: "D", formats: "F", manageLink: LINK }),
-      c.saved({ days: "D", formats: "F", manageLink: LINK }),
+      c.saved({ days: "D", formats: "F", travel: "T", manageLink: LINK }),
       c.reask({ manageLink: LINK }),
       c.dayAnyTime("X"),
       c.dayRanges("X", "R"),
@@ -25,6 +25,8 @@ describe("the house rules, both languages", () => {
       c.formatsSaved("5"),
       c.anyFormat,
       c.formatsChoice("5"),
+      c.travelSaved(1),
+      c.travelSaved(10),
     ];
   };
   it("no em or en dash, no slash as a separator, never waiting list, no greeting", () => {
@@ -51,9 +53,11 @@ describe("the question in the welcome", () => {
     expect(en).toContain("what times can you play on Tuesday and Saturday?");
     expect(en).toContain("5, 7, 8, 9 or 11-a-side");
     expect(en).toContain("any time on those days and any format counts as fine");
+    expect(en).toContain("how far will you travel to play, for example 5 or 10 miles?");
     const tr = poolDetailsQuestion("tr", [6, 2]);
     expect(tr).toContain("Salı ve Cumartesi günleri hangi saatlerde oynayabilirsin?");
     expect(tr).toContain("5, 7, 8, 9 ya da 11 kişilik");
+    expect(tr).toContain("Maç için ne kadar uzağa gidersin, örneğin 5 ya da 10 mil?");
   });
   it("goes in the welcome after its first paragraph, only when given", () => {
     const q = poolDetailsQuestion("en", [2]);
@@ -74,6 +78,8 @@ describe("the one later question", () => {
     expect(en).toMatch(/^Ali, one quick question/);
     expect(en).toContain("Tuesday and Saturday");
     expect(en).toContain("I won't ask again");
+    expect(en).toContain("how far will you travel to play, for example 5 or 10 miles?");
+    expect(poolDetailsAskText("tr", { displayName: "Ali", days: [2], manageLink: LINK })).toContain("maç için ne kadar uzağa gidersin, örneğin 5 ya da 10 mil?");
     expect(en).toContain(LINK);
     expect(poolDetailsAskText("tr", { displayName: "", days: [2], manageLink: LINK })).toMatch(/^Sana uygun maçları göndermem için kısa bir soru: Salı günleri/);
   });
@@ -88,20 +94,25 @@ describe("the saved line", () => {
         { day: 6, any: true, ranges: [] },
       ],
       formats: [5, 7],
+      maxMiles: 10,
     };
     expect(poolDetailsSavedText("en", summary, LINK)).toBe(
-      `✅ Got it, saved: Tuesday from 19:00, Thursday 18:00 to 22:00 and Saturday any time. Formats: 5 and 7-a-side.\n\nTo change them, just message me here in your own words, or use your page: ${LINK}`,
+      `✅ Got it, saved: Tuesday from 19:00, Thursday 18:00 to 22:00 and Saturday any time. Formats: 5 and 7-a-side. Travel: up to 10 miles.\n\nTo change them, just message me here in your own words, or use your page: ${LINK}`,
     );
-    expect(poolDetailsSavedText("tr", summary, LINK)).toContain("Salı 19:00 ve sonrası, Perşembe 18:00 ile 22:00 arası ve Cumartesi her saat. Formatlar: 5 ve 7 kişilik.");
+    expect(poolDetailsSavedText("tr", summary, LINK)).toContain("Salı 19:00 ve sonrası, Perşembe 18:00 ile 22:00 arası ve Cumartesi her saat. Formatlar: 5 ve 7 kişilik. Mesafe: en fazla 10 mil.");
   });
-  it("no formats is any format", () => {
-    expect(poolDetailsSavedText("en", { days: [{ day: 2, any: true, ranges: [] }], formats: [] }, LINK)).toContain("Formats: any format.");
+  it("no formats is any format; one mile is singular", () => {
+    const saved = poolDetailsSavedText("en", { days: [{ day: 2, any: true, ranges: [] }], formats: [], maxMiles: 1 }, LINK);
+    expect(saved).toContain("Formats: any format.");
+    expect(saved).toContain("Travel: up to 1 mile.");
   });
 });
 
 describe("the re-ask", () => {
   it("is one line with an example and his link", () => {
     expect(poolDetailsReaskText("en", LINK)).toMatch(/^Sorry, I didn't quite get that\./);
+    expect(poolDetailsReaskText("en", LINK)).toContain("how far will you travel?");
+    expect(poolDetailsReaskText("tr", LINK)).toContain("ne kadar uzağa gidersin?");
     expect(poolDetailsReaskText("tr", LINK)).toMatch(/^Kusura bakma/);
   });
 });

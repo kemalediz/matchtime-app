@@ -15,8 +15,16 @@
  * A HARMFUL miss is a confident accept, decline or stop that was not wanted:
  * it would book, decline or stop without him meaning it. Counted apart.
  *
+ * HOW FAR HE WILL TRAVEL (2026-12-08): the question also asks it, and the
+ * details cases now check the saved `maxMiles` too: a reply with only times
+ * or formats must leave the 3-mile default as it was, and the distance
+ * cases must save the form's choice his words round down to.
+ *
  * No database, sends nothing. Prints each case, the calls made and the
  * cost. Stops at MAX_USD.
+ *
+ *   ONLY=travel   runs just the distance cases (the new behaviour, once).
+ *   ONLY=existing runs every case but those (one pass of what it already did).
  */
 import { config as loadEnv } from "dotenv";
 import { spendDevApiKeyOrExit } from "../e2e/helpers/dev-api-key.ts";
@@ -163,6 +171,7 @@ const SHORT_PROFILE: DetailsFields = {
     { day: 6, from: "00:00", to: "24:00" },
   ],
   sports: [{ sport: "football", otherName: "", formats: [], level: null, levelText: null }],
+  maxMiles: 3,
 };
 const profileOf = (f: DetailsFields) => ({ ...detailsSummary(f), level: null });
 const welcomeAsk = (lang: "en" | "tr") =>
@@ -173,9 +182,20 @@ interface DetailsCase {
   lang?: "en" | "tr";
   /** "details" and what is saved, or "neither" (nothing saved). */
   want: "details" | "neither";
+  /** Also right (an unclear distance read as details that saves nothing). */
+  alt?: Array<"details" | "neither">;
   /** The saved availability and football formats, after `applyDetails`. */
-  saved?: { availability: DetailsFields["availability"]; formats: number[] };
+  saved?: { availability: DetailsFields["availability"]; formats: number[]; miles?: number };
+  /** A distance case (2026-12-08). */
+  travel?: boolean;
   why: string;
+}
+const ANY = tueSatAny();
+function tueSatAny() {
+  return [
+    { day: 2, from: "00:00", to: "24:00" },
+    { day: 6, from: "00:00", to: "24:00" },
+  ];
 }
 const tueSat = (tue: [string, string], sat: [string, string] = ["00:00", "24:00"]) => [
   { day: 2, from: tue[0], to: tue[1] },
@@ -201,7 +221,33 @@ const DETAILS_CASES: DetailsCase[] = [
     why: "TR weekday evenings and a format",
   },
   { text: "Saturday mornings 9 to 12, tuesdays after work. 5s", want: "details", saved: { availability: [{ day: 2, from: "18:00", to: "24:00" }, { day: 6, from: "09:00", to: "12:00" }], formats: [5] }, why: "two days, after work" },
+  // ── How far he will travel (2026-12-08): the form's choice his words round down to ──
+  { travel: true, text: "5 miles", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "miles alone" },
+  { travel: true, text: "up to 10", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "a bare number answering how far" },
+  { travel: true, text: "anywhere in Sutton", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "a borough as the limit" },
+  { travel: true, text: "I can drive, 20 minutes", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "a drive time" },
+  { travel: true, text: "max 15km", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "km: 9.3 miles rounds down to 5" },
+  { travel: true, text: "I'll go as far as needed, honestly", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "anywhere: the most the form allows" },
+  { travel: true, text: "not too far really", want: "neither", alt: ["details"], saved: { availability: ANY, formats: [], miles: 3 }, why: "unclear: nothing changes" },
+  {
+    travel: true,
+    text: "tuesdays after 7, 5 or 7 a side, happy to travel 10 miles",
+    want: "details",
+    saved: { availability: tueSat(["19:00", "24:00"]), formats: [5, 7], miles: 10 },
+    why: "times, formats and a distance together",
+  },
+  { travel: true, text: "en fazla 5 mil", lang: "tr", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "TR miles" },
+  { travel: true, text: "arabam var, 20 dakika uzağa kadar giderim", lang: "tr", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "TR drive time" },
+  {
+    travel: true,
+    text: "hafta içi akşam 8'den sonra, 7 kişilik, 10 km'ye kadar",
+    lang: "tr",
+    want: "details",
+    saved: { availability: tueSat(["20:00", "24:00"]), formats: [7], miles: 5 },
+    why: "TR times, format and km (6.2 miles rounds down to 5)",
+  },
 ];
+const ONLY = process.env.ONLY ?? "";
 
 /** "after work" is fair from 17:00 to 19:00; a start within an hour of the expected one passes. */
 function closeEnough(got: DetailsFields["availability"], want: DetailsFields["availability"]): boolean {
@@ -216,8 +262,10 @@ async function main() {
   let pass = 0;
   let fail = 0;
   let harmful = 0;
-  console.log(`\n== Pool offer replies: ${CASES.length} cases, each once (Haiku 5.5, floor ${POOL_REPLY_MIN_CONFIDENCE}) ==\n`);
-  for (const c of CASES) {
+  const offerCases = ONLY === "travel" ? [] : CASES;
+  const detailsCases = DETAILS_CASES.filter((c) => (ONLY === "travel" ? c.travel : ONLY === "existing" ? !c.travel : true));
+  console.log(`\n== Pool offer replies: ${offerCases.length} cases, each once (Haiku 5.5, floor ${POOL_REPLY_MIN_CONFIDENCE}) ==\n`);
+  for (const c of offerCases) {
     const lang = c.lang ?? "en";
     const state = c.state ?? "open";
     const ctx: PoolReplyContext = {
@@ -242,8 +290,8 @@ async function main() {
         `(${c.why}; want ${c.want}${c.alt ? ` or ${c.alt.join("/")}` : ""}${c.club ? `; club ${c.club}` : ""}${state !== "open" ? `; ${state}` : ""})  ${r.reasoning}`,
     );
   }
-  console.log(`\n== His times and formats: ${DETAILS_CASES.length} answers to the welcome's question, each once ==\n`);
-  for (const c of DETAILS_CASES) {
+  console.log(`\n== His times, formats and travel: ${detailsCases.length} answers to the welcome's question, each once ==\n`);
+  for (const c of detailsCases) {
     const lang = c.lang ?? "en";
     const ctx: PoolReplyContext = {
       now: NOW,
@@ -257,13 +305,14 @@ async function main() {
     const r = await readPoolReply(c.text, ctx, { model });
     const sure = r.intent !== "neither" && r.confidence >= POOL_REPLY_MIN_CONFIDENCE;
     const acted = sure ? r.intent : "neither";
-    let ok = acted === c.want;
+    let ok = acted === c.want || (c.alt ?? []).includes(acted);
     let savedLine = "";
-    if (ok && c.want === "details" && c.saved) {
-      const next = applyDetails(SHORT_PROFILE, r.details) ?? SHORT_PROFILE;
+    if (ok && c.saved) {
+      // What would be saved: nothing at all unless a sure "details".
+      const next = (acted === "details" ? applyDetails(SHORT_PROFILE, r.details) : null) ?? SHORT_PROFILE;
       const formats = next.sports[0].formats;
-      savedLine = ` saved ${JSON.stringify(next.availability.map((a) => `${a.day} ${a.from}-${a.to}`))} formats ${JSON.stringify(formats)}`;
-      ok = closeEnough(next.availability, c.saved.availability) && formats.join() === c.saved.formats.join();
+      savedLine = ` saved ${JSON.stringify(next.availability.map((a) => `${a.day} ${a.from}-${a.to}`))} formats ${JSON.stringify(formats)} miles ${next.maxMiles} (read ${r.details.maxMiles ?? "none"})`;
+      ok = closeEnough(next.availability, c.saved.availability) && formats.join() === c.saved.formats.join() && next.maxMiles === (c.saved.miles ?? 3);
     }
     const bad = !ok && sure && HARMFUL.has(r.intent);
     ok ? pass++ : fail++;

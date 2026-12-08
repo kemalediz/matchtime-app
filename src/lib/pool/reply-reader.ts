@@ -7,6 +7,11 @@
  * does his message mean? accept, decline, stop, question, details or
  * neither, with a confidence, and for "details" what he said.
  *
+ * REWRITTEN WHOLE AGAIN 2026-12-08 (Kemal): the question now also asks how
+ * far he will travel, and "details" carries it as `max_miles` (0 when he
+ * did not say; `details-rules.ts` rounds it onto the form's choices). Only
+ * short-form sign-ups are asked, and they all sat on the 3-mile default.
+ *
  * WHY THE REWRITE (Kemal, 2026-11-04): the /play form now asks only his
  * name, postcode area and days (`short-form.ts`); MatchTime asks the times
  * and formats on WhatsApp and reads his answer here, and he can change them
@@ -24,7 +29,7 @@
  * WHAT THE MODEL SEES (privacy, plan section 6): only this person's own
  * offers and question, as they were sent to him, with every link replaced
  * by "<link>" (the tap link is signed, the manage link signs him in), his
- * own profile's days, hours and formats, his message, the time, and the
+ * own profile's days, hours, formats and travel distance, his message, the time, and the
  * NAME of his own club if he has one. Never another person, never a number.
  * Named in the pool source guard's `POOL_MODEL_READERS`.
  *
@@ -47,43 +52,44 @@ const REPLY_HEADER = "HIS REPLY:";
  *  twice the house short-answer budget (`HAIKU_SHORT_ANSWER_MAX_TOKENS`). */
 const MAX_TOKENS = 2_048;
 
-export const POOL_REPLY_SYSTEM_PROMPT = `Someone in the MatchTime player pool sent MatchTime, a WhatsApp bot, the private message under "${REPLY_HEADER}". MatchTime finds local games that are short of players and privately offers the place to nearby pool players. It also asks each new pool player which times suit him on the days he picked and which football formats he plays, so it only offers games that fit. Players answer both in their own words.
+export const POOL_REPLY_SYSTEM_PROMPT = `Someone in the MatchTime player pool sent MatchTime, a WhatsApp bot, the private message under "${REPLY_HEADER}". MatchTime finds local games that are short of players and privately offers the place to nearby pool players. So that it only offers games that fit, it asks each new pool player three things: which times suit him on the days he picked, which football formats he plays, and how far he will travel to a game. Players answer the offers and that question in their own words.
 
-Above his message you get the time now, whether he also plays for a club of his own, what his pool profile says (his days with their hours, his football formats, his level), MatchTime's question about his times and formats if it asked one, the game offers MatchTime sent him (newest first, each with its state and its exact words), and what he swipe-replied to, if anything.
+Above his message you get: the time now; whether he also plays for a club of his own; what his pool profile says (his days with their hours, his football formats, his level, how far he travels); MatchTime's question to him about these, if it asked one; the game offers MatchTime sent him, newest first, each with its state and its exact words; and what he swipe-replied to, if anything.
 
 Say what his message means. Pick one:
 - "accept": he wants the place in a game offer. Yes, I'm in, count me in, a thumbs up, or a yes with a question ("yes, where do I park?").
 - "decline": he does not want the place in a game offer, or, for a place he has already taken, he can no longer come. No, not this time, busy that night, can't make it any more.
 - "stop": he wants no more game offers at all. Stop sending these, take me off the list, unsubscribe. A no to one game is "decline", not "stop".
-- "question": he asks about a game offer before deciding: where it is, parking, the fee, the level, how long. MatchTime then sends him the offer's facts again; it cannot answer anything else.
-- "details": he tells MatchTime when he can play or which formats he plays, answering its question or changing them at any time: times, days, "any time", "only 11-a-side", a day he can no longer do, his level.
+- "question": he asks about a game offer before deciding: where it is, how far away, parking, the fee, the level, how long. MatchTime then sends him the offer's facts again; it cannot answer anything else.
+- "details": he tells MatchTime about himself as a player, answering its question or changing his answer at any time: when he can play (times, days, "any time", a day he can no longer do), which formats he plays, his level, or how far he will travel. Any one of these on its own is enough.
 - "neither": anything else. Thanks, a greeting, banter, a message about his own club's games, a reply that does not answer what MatchTime asked, or something you cannot read.
 
-For "details", also say what he told MatchTime, as data. Leave everything he did not say empty:
-- "hours": one entry for each stretch of time he gave, {"day", "from", "to"}. For "day", 0 is Sunday, 1 Monday, 2 Tuesday, 3 Wednesday, 4 Thursday, 5 Friday, 6 Saturday. "from" and "to" are 24-hour London times, "HH:MM"; "to" is "24:00" for "until late", "after 7" or anything past midnight; any time on a day is "00:00" to "24:00". A general answer ("weekday evenings", "any time") covers the days on his profile it fits; another day goes in only when he names it.
-- Clock times without am or pm mean what people mean for a game after work: on a weekday "7", "after 7" or "from 8" is 19:00 or 20:00; on Saturday and Sunday "9 to 12" is the morning. Evenings are 18:00 to 24:00, afternoons 12:00 to 18:00, mornings 07:00 to 12:00.
+For "details", also give what he told MatchTime, as data. Whatever he did not say stays empty: [], false, "" or 0.
+- "hours": one entry for each stretch of time he gave, {"day", "from", "to"}. For "day", 0 is Sunday, 1 Monday, 2 Tuesday, 3 Wednesday, 4 Thursday, 5 Friday, 6 Saturday. "from" and "to" are 24-hour London times, "HH:MM"; "to" is "24:00" for "until late", "after 7" or anything past midnight; any time on a day is "00:00" to "24:00". A general answer ("weekday evenings", "any time") covers the days on his profile it fits; another day goes in only when he names it. Clock times without am or pm mean what people mean for a game after work: on a weekday "7", "after 7" or "from 8" is 19:00 or 20:00; on Saturday and Sunday "9 to 12" is the morning. Evenings are 18:00 to 24:00, afternoons 12:00 to 18:00, mornings 07:00 to 12:00.
 - "not_days": days he says he can no longer play, by the same numbers.
 - "formats": the football formats he plays, as players a side: 5, 7, 8, 9 or 11 ("5s", "fives", "5 a side" and "5 kişilik" are 5; "full size" and "11s" are 11). "any_format" is true when any format suits him.
-- "level": "novice", "intermediate", "advanced" or "pro" only when he says how good he is in those terms or plainly close to them ("beginner" is novice, "decent" or "average" is intermediate, "good" or "experienced" is advanced, "semi-pro" is pro); "" otherwise.
+- "level": "novice", "intermediate", "advanced" or "pro" only when he says how good he is in those terms or plainly close to them ("beginner" is novice, "decent" or "average" is intermediate, "good" or "experienced" is advanced, "semi-pro" is pro).
+- "max_miles": how far he will travel to a game, in miles, as a number. "5 miles", "up to 10", "max 3" and "10 mil" are 5, 10, 3 and 10. Kilometres are miles times 1.6 ("8 km" is 5). A journey time is a distance: by car or unsaid, about half a mile a minute ("I can drive, 20 minutes" is 10); on foot, a mile in 20 minutes ("15 minutes' walk" is 1). A town or area he names as his limit ("anywhere in Sutton") is 5; "anywhere" or "I don't mind how far" is 20. A distance you cannot turn into a number ("not too far", "depends") is 0. A number with no unit is a distance only when it plainly answers how far ("happy to go up to 10"); "after 7" and "5s" are times and formats.
 
 How to read it:
 - Read the message as a whole. Typos and slang count ("yh go on", "im in", "nah mate"). Sarcasm is not a yes ("oh great, 11pm on a Tuesday, can't wait").
-- A swipe-reply is about the message it quotes. A plain message is about his game offers when its words fit them, and "details" when it gives times, days or formats he can play. If he has a club of his own, a message that could just as well be about his own club's games is "neither", and so is a question about a day or a game that none of his offers is for ("what time is kickoff on Thursday?" when no offer is on a Thursday).
+- A swipe-reply is about the message it quotes. A plain message is about his game offers when its words fit them, and "details" when it gives times, days, formats, his level or how far he travels. If he has a club of his own, a message that could just as well be about his own club's games is "neither", and so is a question about a day or a game that none of his offers is for ("what time is kickoff on Thursday?" when no offer is on a Thursday).
 - For an offer that has ended, still say what he means; MatchTime decides what to do with it.
-- Mixed messages: stop wins ("no thanks, and stop messaging me" is "stop"); a clear yes or no to a game offer wins over a question and over details ("yes, and I'm free Thursdays too" is "accept", "no, but where is it anyway?" is "decline").
+- Mixed messages: stop wins ("no thanks, and stop messaging me" is "stop"); a clear yes or no to a game offer wins over a question and over details ("yes, and I'm free Thursdays too" is "accept", "no, but where is it anyway?" is "decline"). Asking how far a game is ("how far is it?") is a question about the offer, not a distance he gave.
 - Turkish is as common as English: read it the same way.
 
 Examples (English | Turkish):
 accept: "yes" | "evet"; "I'm in" | "varım"; "count me in 👍" | "beni yaz"; "go on then, I'll come" | "olur, gelirim"; "yes please, is there parking?" | "tamam geliyorum, otopark var mı?"
 decline: "no thanks" | "hayır, sağ ol"; "can't make it" | "gelemem"; "busy that night" | "o akşam işim var"; "sorry, I can't come any more" (a place he took) | "artık gelemiyorum"
 stop: "stop sending me these" | "bana bu mesajları atma artık"; "take me off the list" | "beni listeden çıkar"; "no more game offers please" | "maç teklifi göndermeyin"
-question: "where is it?" | "nerede?"; "is there parking?" | "otopark var mı?"; "how much is it?" | "ücret ne kadar?"; "what level is it?" | "seviye nasıl?"
-details: "weekday evenings after 7" | "hafta içi akşam 7'den sonra"; "Tue and Thu from 8, 5 or 7 a side" | "salı ve perşembe 8'den sonra, 5 ya da 7 kişilik"; "any time, any format" | "her saat olur, format fark etmez"; "only 11s" | "sadece 11 kişilik"; "can't do Saturdays any more" | "cumartesi artık olmuyor"; "weekend mornings, I'm a beginner" | "hafta sonu sabahları, yeni başlıyorum"
-neither: "thanks" | "teşekkürler"; "hello?" | "merhaba"; "who is this?" | "kimsin?"; "haha nice" | "haha güzel"; "sounds good" (to the question, saying nothing about times) | "tamamdır"; "is our Tuesday game on?" (his own club) | "salı maçımız var mı?"
+question: "where is it?" | "nerede?"; "how far is it?" | "ne kadar uzak?"; "is there parking?" | "otopark var mı?"; "how much is it?" | "ücret ne kadar?"; "what level is it?" | "seviye nasıl?"
+details, times and formats: "weekday evenings after 7" | "hafta içi akşam 7'den sonra"; "Tue and Thu from 8, 5 or 7 a side" | "salı ve perşembe 8'den sonra, 5 ya da 7 kişilik"; "any time, any format" | "her saat olur, format fark etmez"; "only 11s" | "sadece 11 kişilik"; "can't do Saturdays any more" | "cumartesi artık olmuyor"; "weekend mornings, I'm a beginner" | "hafta sonu sabahları, yeni başlıyorum"
+details, how far he travels: "up to 5 miles" (5) | "en fazla 5 mil" (5); "I can drive, 20 minutes" (10) | "arabam var, 20 dakika" (10); "anywhere in Sutton" (5) | "Sutton içinde her yer olur" (5); "10 km max" (6) | "en fazla 10 km" (6); "after 7, 5s, happy to go 10 miles" (with hours and formats) | "7'den sonra, 5 kişilik, 10 mile kadar giderim"
+neither: "thanks" | "teşekkürler"; "hello?" | "merhaba"; "who is this?" | "kimsin?"; "haha nice" | "haha güzel"; "sounds good" (to the question, saying nothing it asked) | "tamamdır"; "is our Tuesday game on?" (his own club) | "salı maçımız var mı?"
 
 Confidence is how sure you are, from 0 to 1. Below 0.8 MatchTime asks him once more or does nothing. A wrong "accept" books him onto a stranger's team, a wrong "decline" or "stop" loses a player who wanted to play, a wrong "details" changes which games he is offered (he is told what was saved and can correct it), and a wrong "neither" costs him one more message, the cheapest mistake.
 
-Answer with the JSON object only, every key every time: {"intent": one of the six, "confidence": a number from 0 to 1, "hours": [], "not_days": [], "formats": [], "any_format": false, "level": "", "reasoning": at most 100 characters}. For every intent but "details", the lists are empty, "any_format" is false and "level" is "".`;
+Answer with the JSON object only, every key every time: {"intent": one of the six, "confidence": a number from 0 to 1, "hours": [], "not_days": [], "formats": [], "any_format": false, "level": "", "max_miles": 0, "reasoning": at most 100 characters}. For every intent but "details", the lists are empty, "any_format" is false, "level" is "" and "max_miles" is 0.`;
 
 /** Structured output (`output_config.format`). No nullable types: the API
  *  rejects them (see pipeline/extractors.ts). */
@@ -105,9 +111,10 @@ export const POOL_REPLY_SCHEMA: Record<string, unknown> = {
     formats: { type: "array", items: { type: "integer" } },
     any_format: { type: "boolean" },
     level: { type: "string", enum: ["", ...SPORT_LEVELS] },
+    max_miles: { type: "number" },
     reasoning: { type: "string" },
   },
-  required: ["intent", "confidence", "hours", "not_days", "formats", "any_format", "level", "reasoning"],
+  required: ["intent", "confidence", "hours", "not_days", "formats", "any_format", "level", "max_miles", "reasoning"],
   additionalProperties: false,
 };
 
@@ -153,7 +160,7 @@ function profileLine(p: PoolReplyContext["profile"]): string {
     ? p.days.map((d) => `${DAY_NAMES[d.day]} (day ${d.day}) ${d.any ? "any time" : d.ranges.map((r) => `${r.from} to ${r.to}`).join(" and ")}`).join("; ")
     : "no days";
   const formats = p.formats === null ? "no football" : p.formats.length ? p.formats.map((n) => `${n}-a-side`).join(", ") : "any";
-  return `His pool profile: ${days}. Football formats: ${formats}. Level: ${p.level ?? "not given"}.`;
+  return `His pool profile: ${days}. Football formats: ${formats}. Level: ${p.level ?? "not given"}. Travels up to ${p.maxMiles} ${p.maxMiles === 1 ? "mile" : "miles"}.`;
 }
 
 export function buildPoolReplyUserTurn(text: string, ctx: PoolReplyContext): string {
@@ -173,11 +180,11 @@ export function buildPoolReplyUserTurn(text: string, ctx: PoolReplyContext): str
   ].join("\n\n");
 }
 
-const NO_DETAILS = (): DetailsReading => ({ hours: [], notDays: [], formats: [], anyFormat: false, level: null });
+const NO_DETAILS = (): DetailsReading => ({ hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null });
 const NEITHER = (reasoning: string): PoolReplyReading => ({ intent: "neither", confidence: 0, reasoning, details: NO_DETAILS() });
 const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n)) : []);
 
-/** His times and formats off the answer: shapes only; `details-rules.ts`
+/** His times, formats and distance off the answer: shapes only; `details-rules.ts`
  *  checks every value. (pure) */
 function readDetails(obj: Record<string, unknown>): DetailsReading {
   const hours = Array.isArray(obj.hours)
@@ -189,7 +196,9 @@ function readDetails(obj: Record<string, unknown>): DetailsReading {
         .map((h) => ({ day: h.day, from: h.from, to: h.to }))
     : [];
   const level = typeof obj.level === "string" && (SPORT_LEVELS as readonly string[]).includes(obj.level) ? (obj.level as SportLevel) : null;
-  return { hours, notDays: ints(obj.not_days), formats: ints(obj.formats), anyFormat: obj.any_format === true, level };
+  // 0 is "he gave no distance"; the rules round and clamp a real one.
+  const miles = typeof obj.max_miles === "number" && Number.isFinite(obj.max_miles) && obj.max_miles > 0 ? obj.max_miles : null;
+  return { hours, notDays: ints(obj.not_days), formats: ints(obj.formats), anyFormat: obj.any_format === true, level, maxMiles: miles };
 }
 
 /** The JSON contract. Exported for unit tests. (pure) */
@@ -229,7 +238,7 @@ function stubAnswer(label: string | null): string {
   } catch {
     fields = {};
   }
-  return JSON.stringify({ hours: [], not_days: [], formats: [], any_format: false, level: "", ...fields, intent, confidence: low ? 0.5 : 1, reasoning: "pool-reply stub" });
+  return JSON.stringify({ hours: [], not_days: [], formats: [], any_format: false, level: "", max_miles: 0, ...fields, intent, confidence: low ? 0.5 : 1, reasoning: "pool-reply stub" });
 }
 
 function stubModel(env: NodeJS.ProcessEnv): PipelineModel | null {

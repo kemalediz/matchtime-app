@@ -364,13 +364,14 @@ export default function PlayerGuidePage() {
       </p>
       <p>
         Once you&apos;re in, MatchTime asks you on WhatsApp which times
-        suit you on those days and which formats you play. Just reply in your own words,
-        for example <code>weekday evenings after 7pm, 5-a-side or 7-a-side</code>, and
+        suit you on those days, which formats you play and how far you will
+        travel to a game. Just reply in your own words, for example
+        <code>weekday evenings after 7pm, 5-a-side or 7-a-side, up to 5 miles</code>, and
         it tells you what it saved. Until you say, any time on your days and
         any format count as fine. Want to change them later? Message
         MatchTime the same way at any time (<code>I can do Thursdays from 8
-        now</code>, <code>only 11-a-side please</code>), or edit them on your
-        pool page, which opens from the link in any pool message.
+        now</code>, <code>only 11-a-side please</code>, <code>I can go up to 10 miles</code>),
+        or edit them on your pool page, which opens from the link in any pool message.
       </p>
       {isPoolNearMissEnabled() && (
         <p data-testid="guide-pool-further">

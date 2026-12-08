@@ -1,5 +1,6 @@
 /**
- * HIS TIMES AND FORMATS, ASKED ON WHATSAPP (Kemal, 2026-11-04): the thin
+ * HIS TIMES, FORMATS AND TRAVEL DISTANCE, ASKED ON WHATSAPP (Kemal,
+ * 2026-11-04; the distance 2026-12-08): the thin
  * I/O half of `details-rules.ts`. No model in here: his answer is read by
  * the pool's DM reader (`reply-reader.ts`) in `reply.ts`, which calls
  * `saveDetailsFromWords`.
@@ -138,12 +139,14 @@ export async function loadDetailsAsk(
   return { sentAt: job.sentAt ?? job.createdAt, text: job.text ?? "", quoted: !!quoted };
 }
 
-/** His profile's days and sports, as `applyDetails` reads them. */
+/** His profile's days, sports and travel distance, as `applyDetails` reads them. */
 export function detailsFieldsOf(p: {
   availability: Array<{ day: number; fromMin: number; toMin: number }>;
   sports: Array<{ sport: string; otherName: string; formats: number[]; level: string | null; levelText: string | null }>;
+  maxMiles: number;
 }): DetailsFields {
   return {
+    maxMiles: p.maxMiles,
     availability: p.availability.map((a) => ({ day: a.day, from: formatMinutes(a.fromMin), to: formatMinutes(a.toMin) })),
     sports: p.sports.map((s) => ({ sport: s.sport as PoolSportChoiceKey, otherName: s.otherName, formats: s.formats, level: s.level as SportLevel | null, levelText: s.levelText })),
   };
@@ -175,7 +178,7 @@ export async function saveDetailsFromWords(userId: string, reading: DetailsReadi
   const next = applyDetails(current, reading);
   if (next) {
     const valid = validatePoolFields(
-      { name: p.displayName, area: { kind: "district", district: p.areaDistrict }, maxMiles: p.maxMiles, availability: next.availability, sports: next.sports, language: p.language },
+      { name: p.displayName, area: { kind: "district", district: p.areaDistrict }, maxMiles: next.maxMiles, availability: next.availability, sports: next.sports, language: p.language },
       { keep: await savedPoolSportKeys(userId) },
     );
     if (!valid.ok) {

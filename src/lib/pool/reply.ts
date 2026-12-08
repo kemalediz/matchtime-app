@@ -23,7 +23,8 @@
  * number, changes nothing: he gets the tap link, whose page proves him.
  *
  * HIS TIMES AND FORMATS (2026-11-04, `details-rules.ts`): the short /play
- * form asks only his days, and MatchTime asks the rest on WhatsApp. The
+ * form asks only his days, and MatchTime asks the rest on WhatsApp (and,
+ * since 2026-12-08, how far he will travel). The
  * same reader reads his answer ("details") against MatchTime's question and
  * his profile; it is saved through the manage page's validator and writer
  * (`details.ts`) and he is told exactly what was saved. Read whenever he
@@ -133,6 +134,7 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
         id: true,
         status: true,
         language: true,
+        maxMiles: true,
         user: { select: { phoneNumber: true } },
         availability: { select: { day: true, fromMin: true, toMin: true } },
         sports: { select: { sport: true, otherName: true, formats: true, level: true, levelText: true }, orderBy: { id: "asc" } },
@@ -162,7 +164,7 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     if (scope.kind === "none" && !detailsIn) return null;
     const inScope = scope.kind === "none" ? [] : scope.kind === "one" ? [scope.offer as LoadedReplyOffer] : (scope.offers as LoadedReplyOffer[]);
 
-    const fields = detailsFieldsOf({ availability, sports: profile.sports ?? [] });
+    const fields = detailsFieldsOf({ availability, sports: profile.sports ?? [], maxMiles: profile.maxMiles });
     const football = fields.sports.find((s) => s.sport === DEFAULT_POOL_SPORT);
     const reading = await readReply(args.text ?? "", inScope, own?.org.name ?? null, now, {
       userId: args.userId,
@@ -342,7 +344,7 @@ async function readReply(
     intent: "neither" as const,
     confidence: 0,
     reasoning: "budget",
-    details: { hours: [], notDays: [], formats: [], anyFormat: false, level: null },
+    details: { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null },
   }));
 }
 

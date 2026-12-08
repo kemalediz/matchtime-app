@@ -1,5 +1,6 @@
 /**
- * HIS TIMES AND FORMATS, ASKED LATER ON WHATSAPP (Kemal, 2026-11-04). PURE.
+ * HIS TIMES, FORMATS AND TRAVEL DISTANCE, ASKED LATER ON WHATSAPP (Kemal,
+ * 2026-11-04; the distance 2026-12-08). PURE.
  *
  * The short /play form (`short-form.ts`) asks only the days. MatchTime asks
  * the rest in plain words: the welcome after his confirm message carries
@@ -17,15 +18,24 @@
  *                   to him); for a club member only a swipe-reply to the
  *                   question, or a DM soon after it with no club DM since,
  *                   as the offer replies do (decision L6.1).
- *   applyDetails    his answer onto his profile's days and sports; null
- *                   when it changes nothing. Every value is checked here,
- *                   whatever the model said; the profile validator runs
- *                   again before anything is saved.
+ *   applyDetails    his answer onto his profile's days, sports and travel
+ *                   distance; null when it changes nothing. Every value is
+ *                   checked here, whatever the model said; the profile
+ *                   validator runs again before anything is saved.
+ *   travelMilesFrom the miles he said, on the form's own choices.
  *   detailsSummary  what is saved, for the one reply that says so.
+ *
+ * HOW FAR HE WILL TRAVEL (Kemal, 2026-12-08): the short form never asks it,
+ * so every short-form profile sat on the default 3 miles and a player 11.7
+ * miles from a game was never offered it. The same question now asks how
+ * far he will travel, the same reader reads it, and it is saved here onto
+ * `maxMiles`, rounded DOWN to the form's choices (`POOL_TRAVEL_MILES`), so
+ * he is never offered a game further than he said. No distance, or one
+ * that is not real, leaves it as it was.
  */
 import { WEEK_ORDER } from "./form-state";
-import type { AvailabilityRange } from "./rules";
-import { parseMinutes } from "./rules";
+import type { AvailabilityRange, PoolTravelMiles } from "./rules";
+import { POOL_TRAVEL_MILES, parseMinutes } from "./rules";
 import { DEFAULT_POOL_SPORT, SPORT_LEVELS, formatsOf, type PoolSportChoiceKey, type SportLevel } from "./sports";
 
 export const POOL_DETAILS = Object.freeze({
@@ -94,12 +104,26 @@ export interface DetailsReading {
   /** He plays any format. */
   anyFormat: boolean;
   level: SportLevel | null;
+  /** How far he says he will travel, in miles as he meant them (the reader
+   *  converts km and minutes); null when he did not say. Unrounded:
+   *  `travelMilesFrom` puts it on the form's choices. */
+  maxMiles: number | null;
 }
 
-/** The two parts of a profile his answer may change, as the manage page holds them. */
+/** The parts of a profile his answer may change, as the manage page holds them. */
 export interface DetailsFields {
   availability: Array<{ day: number; from: string; to: string }>;
   sports: Array<{ sport: PoolSportChoiceKey; otherName: string; formats: number[]; level: SportLevel | null; levelText: string | null }>;
+  maxMiles: number;
+}
+
+/** The miles he said, on the form's choices: rounded down (never further
+ *  than he said), at least the smallest, at most the largest. Null when he
+ *  gave no real distance. */
+export function travelMilesFrom(miles: number | null): PoolTravelMiles | null {
+  if (miles === null || typeof miles !== "number" || !Number.isFinite(miles) || miles <= 0) return null;
+  const within = POOL_TRAVEL_MILES.filter((m) => m <= miles);
+  return within.length ? within[within.length - 1] : POOL_TRAVEL_MILES[0];
 }
 
 const isDay = (d: unknown): d is number => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6;
@@ -144,8 +168,10 @@ export function applyDetails(current: DetailsFields, r: DetailsReading): Details
     return next;
   });
 
-  if (!sportsChanged && sameAvailability(availability, before)) return null;
-  return { availability, sports };
+  const maxMiles = travelMilesFrom(r.maxMiles) ?? current.maxMiles;
+
+  if (!sportsChanged && maxMiles === current.maxMiles && sameAvailability(availability, before)) return null;
+  return { availability, sports, maxMiles };
 }
 
 export interface DetailsSummary {
@@ -153,6 +179,8 @@ export interface DetailsSummary {
   days: Array<{ day: number; any: boolean; ranges: Array<{ from: string; to: string }> }>;
   /** Football's formats (empty: any); null when he has no football. */
   formats: number[] | null;
+  /** How far he travels, in miles. */
+  maxMiles: number;
 }
 
 export function detailsSummary(f: DetailsFields): DetailsSummary {
@@ -162,5 +190,5 @@ export function detailsSummary(f: DetailsFields): DetailsSummary {
     return { day, any, ranges: any ? [] : ranges.map(({ from, to }) => ({ from, to })) };
   });
   const football = f.sports.find((s) => s.sport === DEFAULT_POOL_SPORT);
-  return { days, formats: football ? [...football.formats] : null };
+  return { days, formats: football ? [...football.formats] : null, maxMiles: f.maxMiles };
 }

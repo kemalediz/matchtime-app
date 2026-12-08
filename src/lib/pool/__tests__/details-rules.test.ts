@@ -12,6 +12,7 @@ import {
   detailsSummary,
   hoursPending,
   secondAskDue,
+  travelMilesFrom,
   type DetailsFields,
   type DetailsReading,
 } from "../details-rules";
@@ -26,8 +27,9 @@ const FIELDS: DetailsFields = {
     { day: 6, from: "00:00", to: "24:00" },
   ],
   sports: [football()],
+  maxMiles: 3,
 };
-const reading = (r: Partial<DetailsReading>): DetailsReading => ({ hours: [], notDays: [], formats: [], anyFormat: false, level: null, ...r });
+const reading = (r: Partial<DetailsReading>): DetailsReading => ({ hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null, ...r });
 
 describe("hoursPending: the profile holds only the short form's whole days", () => {
   it("is true while every range is a whole day", () => {
@@ -125,6 +127,7 @@ describe("detailsSummary: what is saved, for the reply", () => {
           { day: 6, from: "00:00", to: "24:00" },
         ],
         sports: [football([5, 7])],
+        maxMiles: 10,
       }),
     ).toEqual({
       days: [
@@ -133,6 +136,56 @@ describe("detailsSummary: what is saved, for the reply", () => {
         { day: 0, any: false, ranges: [{ from: "10:00", to: "12:00" }] },
       ],
       formats: [5, 7],
+      maxMiles: 10,
     });
+  });
+});
+
+describe("travelMilesFrom: how far he said he will travel, on the form's own choices (Kemal, 2026-12-08)", () => {
+  it("keeps a choice the form offers as it is", () => {
+    for (const n of [1, 3, 5, 10]) expect(travelMilesFrom(n)).toBe(n);
+  });
+  it("rounds down to the nearest choice, so he is never offered a game further than he said", () => {
+    expect(travelMilesFrom(4)).toBe(3);
+    expect(travelMilesFrom(7)).toBe(5);
+    expect(travelMilesFrom(9.5)).toBe(5);
+    expect(travelMilesFrom(2)).toBe(1);
+  });
+  it("clamps to the form's range: under a mile is 1, past 10 is 10", () => {
+    expect(travelMilesFrom(0.5)).toBe(1);
+    expect(travelMilesFrom(12)).toBe(10);
+    expect(travelMilesFrom(50)).toBe(10);
+  });
+  it("is null when he gave no distance, or nothing real", () => {
+    expect(travelMilesFrom(null)).toBeNull();
+    expect(travelMilesFrom(0)).toBeNull();
+    expect(travelMilesFrom(-3)).toBeNull();
+    expect(travelMilesFrom(Number.NaN)).toBeNull();
+    expect(travelMilesFrom(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+});
+
+describe("applyDetails: how far he will travel", () => {
+  it("saves a distance on its own, as a change", () => {
+    expect(applyDetails(FIELDS, reading({ maxMiles: 10 }))).toEqual({ ...FIELDS, maxMiles: 10 });
+  });
+  it("saves it alongside his times and formats", () => {
+    const out = applyDetails(FIELDS, reading({ hours: [{ day: 2, from: "19:00", to: "24:00" }], formats: [5], maxMiles: 5 }));
+    expect(out?.maxMiles).toBe(5);
+    expect(out?.sports).toEqual([football([5])]);
+    expect(out?.availability[0]).toEqual({ day: 2, from: "19:00", to: "24:00" });
+  });
+  it("clamps what he said to the form's choices", () => {
+    expect(applyDetails(FIELDS, reading({ maxMiles: 25 }))?.maxMiles).toBe(10);
+    expect(applyDetails(FIELDS, reading({ maxMiles: 7 }))?.maxMiles).toBe(5);
+  });
+  it("leaves his distance unchanged when he gave none, or one that is not real", () => {
+    expect(applyDetails(FIELDS, reading({ formats: [7] }))?.maxMiles).toBe(3);
+    expect(applyDetails(FIELDS, reading({ maxMiles: null }))).toBeNull();
+    expect(applyDetails(FIELDS, reading({ maxMiles: 0 }))).toBeNull();
+  });
+  it("is null when the distance he gave is the one already saved", () => {
+    expect(applyDetails(FIELDS, reading({ maxMiles: 3 }))).toBeNull();
+    expect(applyDetails(FIELDS, reading({ maxMiles: 4 }))).toBeNull();
   });
 });

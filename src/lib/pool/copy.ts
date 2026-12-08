@@ -70,7 +70,7 @@ export function poolDetailsSavedText(lang: Lang, summary: DetailsSummary, manage
     ),
   );
   const formats = summary.formats && summary.formats.length ? c.formatsSaved(joinList(lang, summary.formats.map(String))) : c.anyFormat;
-  return c.saved({ days, formats, manageLink });
+  return c.saved({ days, formats, travel: c.travelSaved(summary.maxMiles), manageLink });
 }
 
 /** His answer could not be read for sure: once, what he meant. */

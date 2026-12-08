@@ -26,7 +26,7 @@ const CTX: PoolReplyContext = {
   now: NOW,
   ownClub: null,
   quotedIndex: null,
-  profile: { days: [{ day: 2, any: true, ranges: [] }, { day: 6, any: false, ranges: [{ from: "09:00", to: "12:00" }] }], formats: [], level: null },
+  profile: { days: [{ day: 2, any: true, ranges: [] }, { day: 6, any: false, ranges: [{ from: "09:00", to: "12:00" }] }], formats: [], maxMiles: 3, level: null },
   detailsAsk: null,
   quotedAsk: false,
   offers: [
@@ -64,7 +64,7 @@ describe("the prompt", () => {
     expect(POOL_REPLY_CALL.model).toBe(HAIKU_MODEL);
     expect(POOL_REPLY_SCHEMA).toMatchObject({
       type: "object",
-      required: ["intent", "confidence", "hours", "not_days", "formats", "any_format", "level", "reasoning"],
+      required: ["intent", "confidence", "hours", "not_days", "formats", "any_format", "level", "max_miles", "reasoning"],
       additionalProperties: false,
     });
   });
@@ -73,6 +73,13 @@ describe("the prompt", () => {
     expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/0 is Sunday/);
     expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/24:00/);
     expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/hafta içi/);
+  });
+  it("asks how far he will travel as a number of miles, 0 when he did not say (2026-12-08)", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/"max_miles"/);
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/km/);
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/minutes/);
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/\bmil\b/);
+    expect(POOL_REPLY_SYSTEM_PROMPT.match(/^- "max_miles":/gm)).toHaveLength(1);
   });
 });
 
@@ -98,7 +105,7 @@ describe("the user turn", () => {
   });
   it("shows his profile's days, hours and formats, Monday first, in plain words", () => {
     const turn = buildPoolReplyUserTurn("ok", CTX);
-    expect(turn).toMatch(/His pool profile: Tuesday \(day 2\) any time; Saturday \(day 6\) 09:00 to 12:00\. Football formats: any\. Level: not given\./);
+    expect(turn).toMatch(/His pool profile: Tuesday \(day 2\) any time; Saturday \(day 6\) 09:00 to 12:00\. Football formats: any\. Level: not given\. Travels up to 3 miles\./);
   });
   it("carries MatchTime's question about his times and formats, links hidden, and a swipe-reply to it", () => {
     const ask = { sentAt: new Date("2026-10-27T10:00:00Z"), text: "What times suit you? Change them: https://matchtime.ai/r/SECRET" };
@@ -116,7 +123,7 @@ describe("the user turn", () => {
 });
 
 describe("parsePoolReply", () => {
-  const NO_DETAILS = { hours: [], notDays: [], formats: [], anyFormat: false, level: null };
+  const NO_DETAILS = { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null };
   it("reads the contract", () => {
     expect(parsePoolReply('{"intent":"accept","confidence":0.92,"reasoning":"yes"}')).toEqual({ intent: "accept", confidence: 0.92, reasoning: "yes", details: NO_DETAILS });
   });
@@ -129,14 +136,24 @@ describe("parsePoolReply", () => {
       formats: [5, 7, "11"],
       any_format: false,
       level: "intermediate",
+      max_miles: 10,
       reasoning: "times",
     });
     expect(parsePoolReply(raw)).toEqual({
       intent: "details",
       confidence: 0.9,
       reasoning: "times",
-      details: { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [6], formats: [5, 7], anyFormat: false, level: "intermediate" },
+      details: { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [6], formats: [5, 7], anyFormat: false, level: "intermediate", maxMiles: 10 },
     });
+  });
+  it("a distance of 0, below 0, or not a number is no distance; a fraction is kept for the rules to round", () => {
+    const miles = (v: unknown) => parsePoolReply(JSON.stringify({ intent: "details", confidence: 1, max_miles: v, reasoning: "" })).details.maxMiles;
+    expect(miles(0)).toBeNull();
+    expect(miles(-2)).toBeNull();
+    expect(miles("5")).toBeNull();
+    expect(miles(undefined)).toBeNull();
+    expect(miles(6.2)).toBe(6.2);
+    expect(parsePoolReply('{"intent":"accept","confidence":1,"max_miles":5,"reasoning":""}').details.maxMiles).toBeNull();
   });
   it("a level off the scale is no level; details on another intent are dropped", () => {
     expect(parsePoolReply('{"intent":"details","confidence":1,"level":"decent","any_format":true,"reasoning":""}').details).toEqual({ ...NO_DETAILS, anyFormat: true });
@@ -190,7 +207,7 @@ describe("readPoolReply", () => {
     expect(await readPoolReply("after 7, 5s", CTX)).toMatchObject({
       intent: "details",
       confidence: 1,
-      details: { hours: [{ day: 2, from: "19:00", to: "24:00" }], formats: [5], notDays: [], anyFormat: false, level: null },
+      details: { hours: [{ day: 2, from: "19:00", to: "24:00" }], formats: [5], notDays: [], anyFormat: false, level: null, maxMiles: null },
     });
     expect(await readPoolReply("unmapped", CTX)).toMatchObject({ intent: "neither" });
   });

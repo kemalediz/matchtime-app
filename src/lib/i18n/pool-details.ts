@@ -1,6 +1,6 @@
 /**
- * The words of the pool's question about his times and formats (Kemal,
- * 2026-11-04): the welcome's question, the one later question, the line
+ * The words of the pool's question about his times, formats and travel
+ * distance (Kemal, 2026-11-04; the distance 2026-12-08): the welcome's question, the one later question, the line
  * after his answer was saved, and the one "what did you mean?". The /play
  * form asks only the days; MatchTime asks the rest here, in plain words.
  * CLIENT-SAFE.
@@ -22,8 +22,8 @@ export interface PoolDetailsCopy {
   question: (p: { days: string; formats: string }) => string;
   /** The ONE later question, if he never answered. */
   ask: (p: { name: string | null; days: string; formats: string; manageLink: string }) => string;
-  /** After his answer was saved: what is saved now. */
-  saved: (p: { days: string; formats: string; manageLink: string }) => string;
+  /** After his answer was saved: what is saved now. `travel`: `travelSaved`. */
+  saved: (p: { days: string; formats: string; travel: string; manageLink: string }) => string;
   /** His answer could not be read for sure: asked once what he meant. */
   reask: (p: { manageLink: string }) => string;
   /** A day as saved: the whole day, or its stretches. */
@@ -36,6 +36,10 @@ export interface PoolDetailsCopy {
   anyFormat: string;
   /** The catalogue's formats as a choice: "5, 7, 8, 9 or 11-a-side". */
   formatsChoice: (list: string) => string;
+  // ── How far he will travel (Kemal, 2026-12-08) ──
+  // The question, the later question and the re-ask also ask it; the saved
+  // line says it. `miles` is one of the form's choices (rules.ts).
+  travelSaved: (miles: number) => string;
 }
 
 const BY_LANG: Record<Lang, PoolDetailsCopy> = { en: POOL_DETAILS_EN, tr: POOL_DETAILS_TR };

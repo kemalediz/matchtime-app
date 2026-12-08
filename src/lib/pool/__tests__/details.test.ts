@@ -140,7 +140,7 @@ describe("saving his answer", () => {
     availability: [WHOLE(2), WHOLE(6)],
     sports: [football],
   };
-  const said = { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [], formats: [5, 7], anyFormat: false, level: null };
+  const said = { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [], formats: [5, 7], anyFormat: false, level: null, maxMiles: null };
 
   it("goes through the manage page's validator and writer, keeps everything else, and marks him answered", async () => {
     dbMock.poolProfile.findUnique.mockResolvedValue(profile);
@@ -160,12 +160,20 @@ describe("saving his answer", () => {
       NOW,
     );
     expect(dbMock.sentNotification.create).toHaveBeenCalledWith({ data: { key: "pool-details:p1:answered", kind: "pool-details" } });
-    expect(out).toEqual({ days: [{ day: 2, any: false, ranges: [{ from: "19:00", to: "24:00" }] }, { day: 6, any: true, ranges: [] }], formats: [5, 7] });
+    expect(out).toEqual({ days: [{ day: 2, any: false, ranges: [{ from: "19:00", to: "24:00" }] }, { day: 6, any: true, ranges: [] }], formats: [5, 7], maxMiles: 3 });
+  });
+
+  it("saves how far he will travel, on the form's own choices, through the same writer (2026-12-08)", async () => {
+    dbMock.poolProfile.findUnique.mockResolvedValue(profile);
+    const out = await saveDetailsFromWords("ali", { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: 12 }, NOW);
+    expect(manage.savePoolFields).toHaveBeenCalledWith("ali", expect.objectContaining({ maxMiles: 10, areaDistrict: "SM1" }), NOW);
+    expect(out?.maxMiles).toBe(10);
+    expect(dbMock.sentNotification.create).toHaveBeenCalledWith({ data: { key: "pool-details:p1:answered", kind: "pool-details" } });
   });
 
   it("'any time, any format' changes nothing but still counts as his answer", async () => {
     dbMock.poolProfile.findUnique.mockResolvedValue(profile);
-    const out = await saveDetailsFromWords("ali", { hours: [], notDays: [], formats: [], anyFormat: true, level: null }, NOW);
+    const out = await saveDetailsFromWords("ali", { hours: [], notDays: [], formats: [], anyFormat: true, level: null, maxMiles: null }, NOW);
     expect(manage.savePoolFields).not.toHaveBeenCalled();
     expect(dbMock.sentNotification.create).toHaveBeenCalled();
     expect(out?.formats).toEqual([]);
