@@ -1182,3 +1182,13 @@ Nextdoor (Tuesday, no post): on the Wed 2 Dec post (5 places, Event card) Ray Re
 Other platforms: none (no new free noticeboards; nothing needing an account).
 RUNNING COUNT (today): joined 8 (all members; 1 post in participant review). Posts today 20 plus 1 thread comment: LIVE 18 (11 weekly groups minus Wallington News = 10, Tadworth, Business Advertising London & South England, London Business Advertising, Events in South London, Events in London, Crystal Palace & South Norwood Adverts, Surrey Business Advertising Reigate, London Business Network), PENDING 2 (The Wallington News, Surrey UK Stall Holders). 69K thread comment LIVE. $0.
 Next: nightly 19:07 check (recount; bump only if places still open); Wed 9 Dec Nextdoor (point at Tue 15 Dec if tonight fills), Woodmansterne and Hackbridge (Wednesday); Fri 11 Dec Morden News and Views, Surrey News; Mon 14 Dec Chessington Surbiton Epsom Claygate and the Monday groups; Surrey & Hampshire community Chat once review clears; Tue 15 Dec weekly groups again.
+
+## Tue 8 Dec nightly check (19:40)
+- Sutton FC Tue 8 Dec 21:30, 7-a-side, Goals Sutton SM3 9BZ: 14 of 14 booked (pool player Liam and Eren joined today), teams remade 7 v 7. Full: no bump posted.
+- Sutton FC Tue 15 Dec 21:30: 0 of 14; the list opens after tonight's game. Not short yet; recheck Wed 9 Dec.
+- Monday night vets: Mon 14 and Mon 21 Dec matches are CANCELLED in MatchTime, so no shortfall to report.
+- FNF Fri 11 Dec 20:30: 18 of 18 plus 2 on the bench (never posted for FNF).
+- No Friday MT Community match in the next 8 days.
+- Posts tonight: none (no short match). Pending posts: The Wallington News and Surrey UK Stall Holders (both posted 8 Dec, chase no earlier than 11 Dec).
+- Sign-ups since the 7 Dec report: 0 by any code.
+- Next: Wed 9 Dec Nextdoor for Tue 15 Dec, Woodmansterne and Hackbridge.
