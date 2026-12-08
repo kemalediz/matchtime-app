@@ -45,8 +45,8 @@ import { matchtimeWaNumber } from "./club-connect";
 import { askDmLink, askDmPrefill, askRefCode } from "./partner-ask-ref";
 import { loadRoundFill, type RoundFill } from "./partner-ask-round";
 import { askPlacesOpen, askRequestPlaces, guestPaygPence } from "./monthly-week-asks";
+import { feeLabel, guestFeePounds } from "./monthly-week-asks-rules";
 import { requestPicker } from "./open-squad";
-import { guestFeePounds } from "./monthly-week-asks-rules";
 import { dayCommaTimeLabel, dayLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
 import {
@@ -92,11 +92,8 @@ const APPROVAL_CLOSED_LINE_PREFIX = "mt:said:xask-closed:";
 
 const LIVE_MATCH: Array<"UPCOMING" | "TEAMS_GENERATED" | "TEAMS_PUBLISHED"> = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"];
 
-/** £8, £7.50: a fee in pounds, for the ask and the approval notice. */
-export function feeLabel(pounds: number | null | undefined): string | null {
-  if (pounds == null || !Number.isFinite(pounds) || pounds <= 0) return null;
-  return Number.isInteger(pounds) ? `£${pounds}` : `£${pounds.toFixed(2)}`;
-}
+/** £8, £7.50 (`monthly-week-asks-rules.ts`), re-exported for its readers. */
+export { feeLabel };
 
 const MATCH_SELECT = {
   id: true,

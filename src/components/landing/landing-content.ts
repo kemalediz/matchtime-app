@@ -507,7 +507,7 @@ const SHORT_OF_PLAYERS: Spotlight = {
       },
       { from: "player", text: "IN" },
       // strings.en.ts xask_vol_in.
-      { from: "bot", text: "✅ Thanks Sam, you're in for Riverside FC: Tue 20 Oct, 20:00." },
+      { from: "bot", text: "✅ Thanks Sam, you're in for Riverside FC: Tue 20 Oct, 20:00 at Riverside Sports Centre. Can't make it after all? Reply OUT here." },
     ],
   },
   // pool/rules.ts POOL_MIN_AGE; the pool opens town by town.

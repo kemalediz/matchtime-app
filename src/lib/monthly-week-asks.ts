@@ -11,13 +11,14 @@
  *                      asks, the match page's picker, the round closing)
  *   guestPaygPence     the club's PAYG price in a monthly week, else null:
  *                      what a guest is told he pays
+ *   guestFeeLabel      that fee as the guest reads it ("£8"), or null
  *
  * Outside `src/lib/pool/` on purpose: the partner ask and the pool both
  * read it, and it reads no pool table.
  */
 import { db } from "./db";
 import { loadMonthlyWeek, type MonthlyWeek } from "./monthly-week";
-import { monthlyPlacesOpen } from "./monthly-week-asks-rules";
+import { feeLabel, guestFeePounds, monthlyPlacesOpen } from "./monthly-week-asks-rules";
 import { normaliseSquadMode } from "./squad-month-rules";
 import { openSquadMinimum, placesToFill, requestedAskPlaces } from "./open-squad";
 
@@ -70,4 +71,25 @@ export async function askRequestPlaces(matchId: string): Promise<{ room: number;
 export async function guestPaygPence(matchId: string): Promise<number | null> {
   const found = await monthlyWeekOf(matchId);
   return found?.week?.paygPricePence ?? null;
+}
+
+/** What a guest is told he pays for this match, as he reads it ("£8"):
+ *  the match fee, else the PAYG price in a week of a running month, else
+ *  the activity's per-player fee (`guestFeePounds`). Null when none is
+ *  known (or the fee is a split total): no price is shown. The ask post
+ *  and the guest's confirmation DMs read it here, so they never differ. */
+export async function guestFeeLabel(match: {
+  id: string;
+  feePerPlayer: number | null;
+  activity: { feePerPlayer: number | null; feeSplitTotal: boolean };
+}): Promise<string | null> {
+  return feeLabel(
+    guestFeePounds({
+      matchFee: match.feePerPlayer,
+      activityFee: match.activity.feePerPlayer,
+      feeSplitTotal: match.activity.feeSplitTotal,
+      // A match fee wins outright (`guestFeePounds`): no month to read.
+      monthlyPaygPence: match.feePerPlayer != null ? null : await guestPaygPence(match.id),
+    }),
+  );
 }

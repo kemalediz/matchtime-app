@@ -44,7 +44,7 @@ const ASK = {
   partnerOrgId: "sutton",
   matchId: "m-fnf",
   volunteerUserIds: [] as string[],
-  match: { date: KICKOFF, status: "UPCOMING", activity: { matchDurationMins: 60 } },
+  match: { id: "m-fnf", date: KICKOFF, status: "UPCOMING", feePerPlayer: null, activity: { matchDurationMins: 60, venue: "Goals Sutton", feePerPlayer: null, feeSplitTotal: false } },
 };
 const write = (over: Partial<Parameters<typeof handlePartnerVolunteer>[0]> = {}) => ({
   askId: "ask1",
@@ -106,6 +106,29 @@ describe("handlePartnerVolunteer", () => {
     toldAsker("Ali Kaya (Sutton FC, top third there) answered your ask");
     // His standing is read at HIS club (the partner), never the asking club.
     expect(standing.loadGuestStandings).toHaveBeenCalledWith([{ userId: "ali", homeOrgId: "sutton" }]);
+  });
+
+  it("7 Dec 2026 (Sidney): a first-come IN's DM names the venue, the fee with the pay link, and how to drop out", async () => {
+    att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
+    dbMock.organisation.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === "fnf" ? { id: "fnf", name: "FNF", language: "en" } : { id: "sutton", name: "Sutton FC", language: "en" }),
+    );
+    dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, feePerPlayer: 8 } });
+    const r = await handlePartnerVolunteer(write(), NOW);
+    expect(r.outcome).toBe("registered-in");
+    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\. £8, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+  });
+
+  it("a first-come IN with no fee known and no venue set: neither is invented", async () => {
+    att.registerAttendance.mockResolvedValue({ status: "CONFIRMED" });
+    dbMock.organisation.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === "fnf" ? { id: "fnf", name: "FNF", language: "en" } : { id: "sutton", name: "Sutton FC", language: "en" }),
+    );
+    dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, activity: { ...ASK.match.activity, venue: "" } } });
+    const r = await handlePartnerVolunteer(write(), NOW);
+    expect(r.outcome).toBe("registered-in");
+    expect(r.dmText).not.toMatch(/£|pay link| at /);
+    expect(r.dmText).toContain("Reply *OUT* here.");
   });
 
   it("2026-10-22: his club shares its ratings: the notice carries his number there too", async () => {

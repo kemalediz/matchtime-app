@@ -79,6 +79,7 @@ import { hqLogSince } from "./admin-group-log";
 import { usableName } from "./player-display-name";
 import { loadOrganiserNames } from "./organiser-names";
 import { readPickReply, type PickReaderContext, type PickReaderInput, type PickReaderPerson } from "./organiser-pick-reader";
+import { guestFeeLabel } from "./monthly-week-asks";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
 const CLUB_RATING_WINDOW = 60;
@@ -751,6 +752,8 @@ export async function announcePickToGroupAndPlayers(matchId: string, result: App
       asker: m.activity.org.name,
       day: dayCommaTimeLabel(from?.language ?? org.language, m.date),
       venue: m.activity.venue,
+      // What he pays, as the ask told it (plan 3.7); unreadable, no price.
+      fee: await guestFeeLabel(m).catch(() => null),
     });
   };
   if (result.applied.length === 0) return;

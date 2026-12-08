@@ -62,3 +62,11 @@ export function guestFeePounds(f: {
   if (f.monthlyPaygPence != null) return f.monthlyPaygPence / 100;
   return f.feeSplitTotal ? null : f.activityFee;
 }
+
+/** £8, £7.50: a fee in pounds, as a guest is told it (the ask, the
+ *  approval notice, the pool offer, the guest's confirmation DM). Null for
+ *  no fee: nothing is shown and no price is ever invented. */
+export function feeLabel(pounds: number | null | undefined): string | null {
+  if (pounds == null || !Number.isFinite(pounds) || pounds <= 0) return null;
+  return Number.isInteger(pounds) ? `£${pounds}` : `£${pounds.toFixed(2)}`;
+}

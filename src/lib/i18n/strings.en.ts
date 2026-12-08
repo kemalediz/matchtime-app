@@ -6052,7 +6052,12 @@ export const en = {
   // to the asking club in its own. Read by src/lib/partner-guest.ts.
   xask_vol_bench: (p: { name: string; asker: string }) =>
     `Thanks ${p.name}, you're on *${p.asker}*'s bench. Their organisers pick, and I'll message you either way.`,
-  xask_vol_in: (p: { name: string; asker: string; day: string }) => `✅ Thanks ${p.name}, you're in for *${p.asker}*: ${p.day}.`,
+  /** The first-come guest's "you're in" (plan 3.7, 7 Dec 2026): he is not
+   *  in the asking club's group, so this DM is where he learns where to go.
+   *  `venue` the activity's venue (blank: left out); `fee` what a guest pays
+   *  (`feeLabel`), only when known, else null: no price, no pay link. */
+  xask_vol_in: (p: { name: string; asker: string; day: string; venue: string | null; fee: string | null }) =>
+    `✅ Thanks ${p.name}, you're in for *${p.asker}*: ${p.day}${p.venue?.trim() ? ` at ${p.venue.trim()}` : ""}.${p.fee ? ` ${p.fee}, pay link after the game.` : ""} Can't make it after all? Reply *OUT* here.`,
   xask_vol_out: (p: { asker: string }) => `OK, I've taken you off *${p.asker}*'s list.`,
   xask_vol_not_on: (p: { asker: string }) => `You weren't on *${p.asker}*'s list, so there's nothing to change.`,
   xask_vol_closed: (p: { asker: string }) => `*${p.asker}*'s place has gone now, thanks for offering.`,
@@ -6201,8 +6206,9 @@ export const en = {
   xaskw_not_sure: "I wasn't sure you wanted me to ask your partner clubs. Tell me which club, or say all of them.",
   xaskw_ambiguous: (p: { ref: string; choice: string }) =>
     `"${p.ref}" could be ${p.choice}. Tell me which one, or ask all your partner clubs.`,
-  xask_picked_dm: (p: { asker: string; day: string; venue: string }) =>
-    `✅ You're playing for *${p.asker}*: ${p.day} at ${p.venue}. Can't make it after all? Reply *OUT* here.`,
+  /** The picked guest's DM (plan 3.7): `venue` and `fee` as `xask_vol_in`. */
+  xask_picked_dm: (p: { asker: string; day: string; venue: string | null; fee: string | null }) =>
+    `✅ You're playing for *${p.asker}*: ${p.day}${p.venue?.trim() ? ` at ${p.venue.trim()}` : ""}.${p.fee ? ` ${p.fee}, pay link after the game.` : ""} Can't make it after all? Reply *OUT* here.`,
   xask_guests_title: "Guests on this game",
   xask_guest_row: (p: { name: string; club: string }) => `${p.name}, guest from ${p.club}`,
   xask_keep_button: (p: { club: string }) => `Add to ${p.club}`,

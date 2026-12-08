@@ -4355,7 +4355,8 @@ export const tr: Strings = {
   xask_offer_line: (p) => `🤝 ${p.partners} kulübünden oyuncu isteyeyim mi? Maç sayfasını açın: ${p.link}`,
   // ─── Partner kulüp isteğine gönüllüler (slice S3) ───────────────────
   xask_vol_bench: (p) => `Teşekkürler ${p.name}, *${p.asker}* yedek listesindesin. Organizatörleri seçecek, ben de sana her durumda yazacağım.`,
-  xask_vol_in: (p) => `✅ Teşekkürler ${p.name}, *${p.asker}* için kadrodasın: ${p.day}.`,
+  xask_vol_in: (p) =>
+    `✅ Teşekkürler ${p.name}, *${p.asker}* için kadrodasın: ${p.day}${p.venue?.trim() ? `, ${p.venue.trim()}` : ""}.${p.fee ? ` Maç ücreti ${p.fee}, ödeme bağlantısı maçtan sonra gelecek.` : ""} Gelemeyeceksen buraya *YOKUM* yaz.`,
   xask_vol_out: (p) => `Tamam, seni *${p.asker}* listesinden çıkardım.`,
   xask_vol_not_on: (p) => `*${p.asker}* listesinde değildin, değiştirecek bir şey yok.`,
   xask_vol_closed: (p) => `*${p.asker}* için yer artık doldu, teklifin için teşekkürler.`,
@@ -4464,7 +4465,7 @@ export const tr: Strings = {
   xaskw_not_sure: "Partner kulüplerinize sormamı isteyip istemediğinizden emin olamadım. Hangi kulüp olduğunu yazın ya da hepsine sor deyin.",
   xaskw_ambiguous: (p) => `"${p.ref}" ${p.choice} olabilir. Hangisi olduğunu yazın ya da tüm partner kulüplerinize sorun.`,
   xask_picked_dm: (p) =>
-    `✅ *${p.asker}* için oynuyorsun: ${p.day}, ${p.venue}. Gelemeyeceksen buraya *YOKUM* yaz.`,
+    `✅ *${p.asker}* için oynuyorsun: ${p.day}${p.venue?.trim() ? `, ${p.venue.trim()}` : ""}.${p.fee ? ` Maç ücreti ${p.fee}, ödeme bağlantısı maçtan sonra gelecek.` : ""} Gelemeyeceksen buraya *YOKUM* yaz.`,
   xask_guests_title: "Bu maçtaki misafirler",
   xask_guest_row: (p) => `${p.name}, misafir: ${p.club}`,
   xask_keep_button: (p) => `${p.club} kulübüne ekle`,

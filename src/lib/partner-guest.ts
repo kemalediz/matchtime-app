@@ -62,6 +62,7 @@ import { normaliseBenchPickMode } from "./squad-capacity";
 import { holdsAPlace } from "./match-cancel-guests-rules";
 import { loadGuestStandings } from "./partner-guest-standing";
 import { standingPhrase } from "./partner-guest-standing-rules";
+import { guestFeeLabel } from "./monthly-week-asks";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
 
@@ -235,7 +236,15 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
       places: true,
       volunteerUserIds: true,
       pickedUserIds: true,
-      match: { select: { date: true, status: true, activity: { select: { matchDurationMins: true } } } },
+      match: {
+        select: {
+          id: true,
+          date: true,
+          status: true,
+          feePerPlayer: true,
+          activity: { select: { matchDurationMins: true, venue: true, feePerPlayer: true, feeSplitTotal: true } },
+        },
+      },
     },
   });
   if (!ask) return { ok: false, outcome: "failed", dmText: null, partnerOrgId: null };
@@ -422,12 +431,16 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
       await closeRoundIfDue(ask.id, now);
     }
     console.log(`[partner-guest] ask ${ask.id}: ${userId} on match ${ask.matchId} as ${result.status}${decision.asGuest ? " (guest)" : ""}`);
+    // He is not in the asking club's group, so his "you're in" says where
+    // to go and what he pays (plan 3.7, 7 Dec 2026). The fee as the ask
+    // post told it; unreadable, no price (never a guess).
+    const fee = bench ? null : await guestFeeLabel(ask.match).catch(() => null);
     return {
       ok: true,
       outcome: bench ? "registered-bench" : "registered-in",
       dmText: bench
         ? ps.xask_vol_bench({ name, asker: asker.name })
-        : ps.xask_vol_in({ name, asker: asker.name, day: dayCommaTimeLabel(partner.language, ask.match.date) }),
+        : ps.xask_vol_in({ name, asker: asker.name, day: dayCommaTimeLabel(partner.language, ask.match.date), venue: ask.match.activity.venue, fee }),
       partnerOrgId: partner.id,
     };
   } catch (err) {

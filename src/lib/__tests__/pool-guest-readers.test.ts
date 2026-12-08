@@ -121,6 +121,34 @@ describe("the organisers' pick list (organiser-pick.ts)", () => {
   });
 });
 
+describe("the picked guest's DM carries the fee only when one is known (7 Dec 2026)", () => {
+  it("a match fee: the DM names it with the pay link; the venue is there", async () => {
+    dbMock.match.findUnique.mockResolvedValue({
+      id: "m1",
+      maxPlayers: 18,
+      date: new Date("2026-10-16T19:30:00Z"),
+      feePerPlayer: 8,
+      teamLabels: [],
+      activity: { venue: "Powerleague", feePerPlayer: 8, feeSplitTotal: false, sport: { teamLabels: [] }, org: { id: "club", name: "FNF", teamLabels: [], language: "en", listAnnouncer: "organisers" } },
+    });
+    dbMock.attendance.count.mockResolvedValue(17);
+    dbMock.user.findMany.mockResolvedValue([
+      { id: "ali", phoneNumber: "+447700900123", memberships: [{ subMatchInviteDm: true, guestFromOrgId: null, guestMatchId: "m1" }] },
+    ]);
+    await announcePickToGroupAndPlayers("m1", {
+      applied: [{ userId: "ali", name: "Ali K", team: null, replacedName: null }],
+      alreadyIn: [],
+      notOnWaitingList: [],
+      noPlaceFor: [],
+      confirmedAfter: 17,
+      maxPlayers: 18,
+      filled: false,
+    } as never);
+    const dm = dbMock.botJob.create.mock.calls.map((c) => c[0].data).find((d) => d.kind === "dm");
+    expect(dm.text).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+  });
+});
+
 describe("M1 (review of #400): a guest row with an old OWNER/ADMIN role is never an organiser", () => {
   it("isOrgAdmin is false for a live guest whose row still says ADMIN", async () => {
     dbMock.membership.findUnique.mockResolvedValue({ ...POOL, role: "ADMIN" });
