@@ -208,8 +208,14 @@ export async function loadUnifiedDmInput(args: {
   const guest = await soft("guest game", () => guestGameBlock(orgId, userId, now));
   const { guestView } = await import("./guest-card/context");
   const cut = (input: UnifiedAnswerInput): UnifiedAnswerInput => (guest ? guestView(input, guest) : input);
+  // HIS GAMES AT EVERY CLUB (incident 8 Dec 2026): a guest place at another
+  // club, or a second club's game, is his too ("is tonight's game on?").
+  // His own places only, never the other club's data (`asker-games.ts`).
+  const { loadAskerGamesBlock } = await import("./asker-games");
+  const games = await soft("asker games", () => loadAskerGamesBlock(userId, now, { skipGuestAt: guest ? orgId : null }));
+  const withGames = (input: UnifiedAnswerInput): UnifiedAnswerInput => (games ? { ...input, own: [...(input.own ?? []), games] } : input);
 
-  return cut({
+  return withGames(cut({
     audience: "dm",
     state,
     squadKnown: true,
@@ -237,5 +243,5 @@ export async function loadUnifiedDmInput(args: {
     askerUserId: userId,
     askerName: args.askerName,
     askerIsAdmin: args.askerIsAdmin,
-  });
+  }));
 }
