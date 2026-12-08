@@ -101,6 +101,7 @@ import { billingEnabledForApiRequest } from "@/lib/billing-flag";
 import { billingQuietMatchWhere } from "@/lib/club-billing-rules";
 import { handleConnectDm } from "@/lib/connect-dm";
 import { handlePoolConfirmDm } from "@/lib/pool/confirm";
+import { ROSTER_SURVEY_DM_MAX_AGE_MS } from "@/lib/guest-dm-out-route";
 import { answerPoolOfferReply } from "@/lib/pool/reply";
 import { poolEnvForApiRequest } from "@/lib/pool/switch-env";
 import { dmOptOutStopsPool, poolLanguageOf, stopPoolOnDmOptOut } from "@/lib/pool/dm-optout";
@@ -1480,7 +1481,8 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   // two surveys from late April were still capturing every DM and
   // spamming clarifications a month later) must NOT keep hijacking
   // DMs. 14 days is well past any real check-in.
-  const SURVEY_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+  // One definition, shared with the guests' OUT line (guest-dm-out-route.ts).
+  const SURVEY_MAX_AGE_MS = ROSTER_SURVEY_DM_MAX_AGE_MS;
   const dm = await db.rosterSurveyDM.findFirst({
     where: {
       userId: user.id,

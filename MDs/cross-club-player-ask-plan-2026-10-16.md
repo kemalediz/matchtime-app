@@ -388,8 +388,11 @@ In organisers mode that line goes to the organisers, as the other squad lines al
 - "Can't make it after all? Reply OUT here." only where his DM OUT really reaches this match
   (`dmOutReachesGuestMatch`, `src/lib/guest-dm-out-route.ts`): a partner guest with this as his
   only live partner place, an organiser's guest with no club whose soonest such game it is, a pool
-  or friend-link guest with no club and a pool profile. Never a member of both clubs (his DM OUT
-  goes to `findDmRegistrationTarget`, his soonest own game).
+  or friend-link guest with no club, a pool profile and no organiser-placed game anywhere (the
+  guest-card reader runs first). Never a member of both clubs (his DM OUT goes to
+  `findDmRegistrationTarget`, his soonest own game), and never while an earlier DM reader would take
+  the OUT for another match: an open bench offer on a bench he is on, an open maybe follow-up, or an
+  open roster check-in of the last 14 days.
 - **Match-day DM** (Kemal, 8 Dec 2026; `src/lib/guest-matchday.ts`, scheduler block 5c): each
   CONFIRMED guest of a live match (live guest membership for it, any kind) gets ONE DM, key
   `<matchId>:guest-matchday:<userId>`, at 17:00 London on match day (the club's own match-day
@@ -399,6 +402,16 @@ In organisers mode that line goes to the organisers, as the other squad lines al
   OUT line as above. Language by D9: his own club's for a partner guest, else the match club's.
   Not sent to the bench (a separate case, not built), a dropped guest, an opted-out guest
   (`subMatchInviteDm` false on the guest row or his home club's row), or for a cancelled game.
+- **Known limits (review of 9a2d2a29 and a9f96bdb, left as they are):**
+  - poll cost of block 5c inside the send window (review finding 4);
+  - a re-send when a match is rescheduled (review finding 5);
+  - two guest places at one club (review finding 6; one membership row per club and person);
+  - the stale past match nit (review finding 7).
+  - a late joiner (confirmed after the send moment) gets his "you're in" and then the reminder on
+    the next poll. Not suppressed: the bench-fill promotion DM (`dm_bench_moved_up`) names the game
+    and day but not the time and venue, so the reminder is his only place for them;
+  - the pool reader also needs the offer DM to have gone to his current number; only the pool
+    profile is checked for the OUT line.
 
 ### 3.8 Payments (D15, decided: nothing special)
 

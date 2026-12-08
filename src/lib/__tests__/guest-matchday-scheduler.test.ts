@@ -128,8 +128,10 @@ async function run(now: Date, m: unknown = game(), sent: string[] = []) {
     findFirst: async () => null,
     // Sidney is this match's pool guest; Bob is a member.
     findMany: async (args: unknown) => {
-      const where = (args as { where?: { guestMatchId?: string } }).where ?? {};
-      return where.guestMatchId === MATCH_ID ? [{ userId: "sidney", guestFromOrgId: null, subMatchInviteDm: true }] : [];
+      // Honours the club filter: a guest row is read for THIS club only, so
+      // dropping `orgId` from the read would find nothing here and fail.
+      const where = (args as { where?: { guestMatchId?: string; orgId?: string } }).where ?? {};
+      return where.guestMatchId === MATCH_ID && where.orgId === ORG.id ? [{ userId: "sidney", guestFromOrgId: null, subMatchInviteDm: true }] : [];
     },
   };
   const res = await computeDuePosts(GROUP, now);

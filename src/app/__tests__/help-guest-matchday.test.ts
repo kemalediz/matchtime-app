@@ -16,19 +16,22 @@ const ADMIN = read("../help/admin/page.tsx");
 const PLAYER = read("../help/player/page.tsx");
 const DASHES = /[–—]/;
 
+const WHEN_EN = "It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then.";
+const WHEN_TR = "Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra.";
+
 describe("the web guides", () => {
-  it("organiser guide: a guest is DMd a reminder before the game, at 17:00 on match day", () => {
-    expect(ADMIN).toContain("MatchTime DMs each guest who is in a reminder before the game (17:00 on match day, or the evening before for a game before 18:00) with the time, the venue, his team once the teams are out, and the fee.");
-    expect(ADMIN).toContain("play as guests, and get the same match-day reminder by DM.");
+  it("organiser guide: a guest is DMd a reminder with the fee when one is set, at 17:00 or later in quiet hours", () => {
+    expect(ADMIN).toContain("MatchTime DMs each guest who is in a reminder with the time, the venue, his team once the teams are out, and the fee, when one is set. " + WHEN_EN);
+    expect(ADMIN).toContain("play as guests, and get the same reminder by DM.");
   });
   it("player guide: playing for a partner club, he gets the reminder", () => {
-    expect(PLAYER).toContain("MatchTime DMs you a reminder before the game (17:00 on match day, or the evening before for a game before 18:00) with the time, the venue and the fee.");
+    expect(PLAYER).toContain("MatchTime DMs you a reminder with the time, the venue and the fee, when one is set. " + WHEN_EN);
   });
   it("no em or en dashes in the new lines", () => {
     for (const [text, from] of [[ADMIN, "A guest isn't in your group"], [PLAYER, "Once you're in, you're not"]] as const) {
       const i = text.indexOf(from);
       expect(i).toBeGreaterThan(-1);
-      expect(text.slice(i, text.indexOf("fee.", i) + 4)).not.toMatch(DASHES);
+      expect(text.slice(i, text.indexOf("quiet hours then.", i) + 17)).not.toMatch(DASHES);
     }
   });
 });
@@ -36,17 +39,19 @@ describe("the web guides", () => {
 describe("the help topics, EN and TR", () => {
   const partners = (lang: "en" | "tr", audience: "admin" | "player") => t(lang).onbHelpPartners({ audience, active: 1, url: "https://x" });
   const pool = (lang: "en" | "tr") => t(lang).onbHelpPool({ audience: "admin", platformOpen: true, clubFlag: true, open: true, url: "https://x", poolLabel: "Player pool" });
+  const ADMIN_EN = "A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. " + WHEN_EN;
+  const ADMIN_TR = "Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. " + WHEN_TR;
 
   it("EN", () => {
-    expect(partners("en", "admin")).toContain("A guest isn't in your group, so MatchTime DMs each guest who's in a reminder before the game with the time, the venue and the fee.");
-    expect(partners("en", "player")).toContain("Playing for a partner club? You're not in their group, so before the game MatchTime DMs you a reminder with the time, the venue and the fee.");
-    expect(pool("en")).toContain("A guest isn't in your group, so MatchTime DMs each guest who's in a reminder before the game with the time, the venue and the fee.");
+    expect(partners("en", "admin")).toContain(ADMIN_EN);
+    expect(partners("en", "player")).toContain("Playing for a partner club? You're not in their group, so MatchTime DMs you a reminder with the time, the venue and the fee, when one is set. " + WHEN_EN);
+    expect(pool("en")).toContain(ADMIN_EN);
   });
 
   it("TR", () => {
-    expect(partners("tr", "admin")).toContain("Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire maçtan önce saati, sahayı ve ücreti özelden gönderir.");
-    expect(partners("tr", "player")).toContain("Bir partner kulüpte mi oynuyorsun? Onların grubunda olmadığın için MatchTime maçtan önce saati, sahayı ve ücreti sana özelden gönderir.");
-    expect(pool("tr")).toContain("Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire maçtan önce saati, sahayı ve ücreti özelden gönderir.");
+    expect(partners("tr", "admin")).toContain(ADMIN_TR);
+    expect(partners("tr", "player")).toContain("Bir partner kulüpte mi oynuyorsun? Onların grubunda olmadığın için MatchTime saati, sahayı ve belirlenmişse ücreti sana bir hatırlatmayla özelden gönderir. " + WHEN_TR);
+    expect(pool("tr")).toContain(ADMIN_TR);
   });
 
   it("no dashes, never 'waiting list'", () => {
