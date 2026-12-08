@@ -22,10 +22,12 @@
  *      "X in"), merge it into them so their games and team place follow.
  *      Ambiguous or partial matches are only suggested. Rules:
  *      src/lib/placeholder-link-rules.ts.
- *   5b. A guest the club invited (pool L8: the club and he both said yes,
- *      and he got the group's link) becomes an ordinary member
- *      (`adoptInvitedGuest`); that is a state change, so the admins hear
- *      he joined.
+ *   5b. A guest who joins becomes an ordinary member, however he got in:
+ *      the invite link or an organiser's add, with or without a
+ *      ClubInvitation (`adoptGuestWhoJoined`; Sutton FC, 8 Dec 2026). That
+ *      is a state change, so the admins hear he joined. Any invitation of
+ *      this club still waiting for anyone's answer or a link is closed
+ *      with no message, for a guest and for anyone else who joins.
  *   6. Queue a `BotJob` DM to every org admin ONLY on state change: a
  *      brand-new number, a known user's FIRST membership here ("joined"),
  *      or a membership that had left ("rejoined"). Already-active members
@@ -42,7 +44,7 @@ import { linkJoinerToPlaceholder, type LinkOutcome } from "@/lib/placeholder-lin
 import { composeJoinDm, joinDmPath, type JoinDmInput, type JoinLinkNote } from "@/lib/join-dm";
 import { usableWhatsAppName } from "@/lib/resolve-sender";
 import { isGuestMembership } from "@/lib/guest-membership";
-import { adoptInvitedGuest } from "@/lib/pool/club-invitation";
+import { adoptGuestWhoJoined, closeInvitationsOnJoin } from "@/lib/pool/club-invitation";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
@@ -169,17 +171,22 @@ export async function POST(request: Request) {
       alreadyActive = true;
     }
 
-    // Step 5b (pool L8): an invited guest who joined is a member now.
-    if (existing && isGuestMembership(existing)) {
-      try {
-        if (await adoptInvitedGuest(org.id, user.id)) {
+    // Step 5b: a guest who joined is a member now, by whatever route he
+    // came in (Sidney, Sutton FC, 8 Dec 2026: added by the organiser, no
+    // invitation, and left a guest). Anyone else: only a waiting
+    // invitation is closed.
+    try {
+      if (existing && isGuestMembership(existing)) {
+        if (await adoptGuestWhoJoined(org.id, user.id, now)) {
           // His first join as a member: "joined", not "rejoined".
           alreadyActive = false;
           rejoined = false;
         }
-      } catch (err) {
-        console.error(`[group-join] org ${org.id}: adopting an invited guest failed:`, err instanceof Error ? err.message : "failed");
+      } else {
+        await closeInvitationsOnJoin(org.id, user.id, now);
       }
+    } catch (err) {
+      console.error(`[group-join] org ${org.id}: adopting a guest who joined failed:`, err instanceof Error ? err.message : "failed");
     }
 
     // Step 5: link a placeholder a third party's "X in" created for this

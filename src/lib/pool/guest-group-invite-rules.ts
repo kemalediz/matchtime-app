@@ -29,7 +29,7 @@
  * Everything else is L8's: the order (his yes first), the state machine
  * (`club-invitation-rules.ts`), the HQ YES (`pool-ask-words.ts`), the link
  * (the Pi's `groupInviteCode` or a pasted link) and the adoption when he
- * joins (`adoptInvitedGuest`, group-join).
+ * joins (`adoptGuestWhoJoined`, group-join).
  */
 import { formatLondon, londonDateTimeToUtc } from "../london-time";
 import { blocksAfterGameAsk } from "./club-invitation-rules";

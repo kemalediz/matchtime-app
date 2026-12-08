@@ -13,7 +13,9 @@
  *   their no         nothing to him, ever (also when they never answer)
  *   the switch       a guest's invitation runs on GUEST_GROUP_INVITE_ENABLED,
  *                    not the pool's switches, in a club without the pool
- *   the join         an accepted guest invitation makes him a member
+ *   the join         a guest who joins the group (any route, with or
+ *                    without an invitation) becomes a member; a waiting
+ *                    invitation is closed with no message
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,7 +51,7 @@ vi.mock("../guest-report", async (orig) => ({
 }));
 
 import { askGuestsToJoinGroups } from "../guest-group-invite";
-import { adoptInvitedGuest, answerAsClub, answerAsPlayer, deliverInviteLink, sweepClubInvitations, takeBackLater } from "../club-invitation";
+import { adoptGuestWhoJoined, answerAsClub, answerAsPlayer, deliverInviteLink, sweepClubInvitations, takeBackLater } from "../club-invitation";
 
 // Tue 8 Dec 2026, 20:00 London; asked Wed 9 Dec from 10:00.
 const KICKOFF = new Date("2026-12-08T20:00:00Z");
@@ -393,12 +395,63 @@ describe("the organisers' no: nothing hurtful, nothing at all to him", () => {
 });
 
 describe("he joins the group", () => {
-  it("an accepted guest invitation makes him an ordinary member (group-join's adoptInvitedGuest)", async () => {
-    db.clubInvitation.findFirst.mockResolvedValue({ id: "inv1" });
+  const NOW = new Date("2026-12-08T18:29:25Z");
+
+  // Sidney (Sutton FC, 8 Dec 2026): a partner guest the organiser added to
+  // the group by hand. No invitation at all, so the old adopter (which
+  // needed an accepted one) left his guest row as it was.
+  it("RED on main: a guest with NO invitation is made an ordinary member", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([]);
     keep.keepGuestAsMember.mockResolvedValue(true);
-    expect(await adoptInvitedGuest("o1", "u1")).toBe(true);
-    expect(db.clubInvitation.findFirst).toHaveBeenCalledWith({ where: { orgId: "o1", userId: "u1", status: "accepted" }, select: { id: true } });
+    expect(await adoptGuestWhoJoined("o1", "u1", NOW)).toBe(true);
     expect(keep.keepGuestAsMember).toHaveBeenCalledWith("o1", "u1");
+    expect(jobs.cancelQueuedPlatformDms).not.toHaveBeenCalled();
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("an accepted invitation still makes him a member (the invite link route)", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([]);
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    expect(await adoptGuestWhoJoined("o1", "u1", NOW)).toBe(true);
+  });
+
+  it("an open invitation is closed silently, its waiting DMs cancelled", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv1", status: "open" }]);
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    await adoptGuestWhoJoined("o1", "u1", NOW);
+    expect(db.clubInvitation.findMany).toHaveBeenCalledWith({
+      where: { orgId: "o1", userId: "u1", OR: [{ status: "open" }, { status: "accepted", linkSentAt: null, handedOverAt: null }] },
+      select: { id: true, status: true },
+    });
+    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(
+      expect.objectContaining({ purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed"], refIds: ["inv1"], now: NOW }),
+    );
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["inv1"] }, status: "open" }, data: { status: "withdrawn", closedAt: NOW } });
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("an approved invitation whose link has not gone is closed, so no link follows him into the group", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv2", status: "accepted" }]);
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    await adoptGuestWhoJoined("o1", "u1", NOW);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["inv2"] }, status: "accepted", linkSentAt: null, handedOverAt: null },
+      data: { status: "withdrawn" },
+    });
+  });
+
+  it("someone who is not a guest: nothing to adopt, but a waiting invitation is still closed", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv1", status: "open" }]);
+    keep.keepGuestAsMember.mockResolvedValue(false);
+    expect(await adoptGuestWhoJoined("o1", "u1", NOW)).toBe(false);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("closing the invitations failing never undoes the adoption", async () => {
+    db.clubInvitation.findMany.mockRejectedValue(new Error("db down"));
+    keep.keepGuestAsMember.mockResolvedValue(true);
+    expect(await adoptGuestWhoJoined("o1", "u1", NOW)).toBe(true);
   });
 });
 

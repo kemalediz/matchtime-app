@@ -15,7 +15,8 @@
  *                          club, Send the invite link, Not now).
  *   onInviteCodeReported   the Pi read the group's invite code (or could not).
  *   deliverWaitingLinks    a link was pasted: approved guests waiting get it.
- *   adoptInvitedGuest      he joined the WhatsApp group: an ordinary member.
+ *   adoptGuestWhoJoined    he is in the WhatsApp group (any route): an
+ *                          ordinary member; waiting invitations closed.
  *
  * PRIVACY. The link is written into ONE message: `link_dm`, queued by
  * `queueLinkDm`, to the phone of the invitation's own user, only once both
@@ -687,15 +688,69 @@ export async function withdrawInvitationsForConsent(userId: string, now: Date = 
 // ── He joined the group ────────────────────────────────────────────────
 
 /**
- * WhatsApp says he joined the club's group (the group-join event). A guest
- * the club invited (both yeses) becomes an ordinary member: his guest marks
- * cleared by `keepGuestAsMember`, the one writer of that change. Anyone
- * else's join is left exactly as the route always handled it.
+ * He is in the club's WhatsApp group: the group-join event (an organiser's
+ * add or the invite link alike) or the participant sweep saw him there.
+ *
+ * A GUEST WHO JOINS IS A MEMBER, HOWEVER HE GOT IN (Sutton FC, 8 Dec 2026).
+ * Until then only a guest with an accepted invitation was adopted; Sidney,
+ * a partner guest from Monday night vets whom the organiser added by hand
+ * (no invitation), stayed a guest row after joining. Now every guest row is
+ * made ordinary, by `keepGuestAsMember` (the one writer of that change): it
+ * clears only the guest marks, so his seed, his Elo and every game and
+ * rating the club holds stay his. The partner club is not touched (his
+ * membership there, the GuestPlace of his guest game).
+ *
+ * Then any invitation of this club still waiting is closed: see
+ * `closeInvitationsOnJoin`. A failure there is logged and never undoes the
+ * adoption. True when a guest row was made ordinary.
  */
-export async function adoptInvitedGuest(orgId: string, userId: string): Promise<boolean> {
-  const invited = await db.clubInvitation.findFirst({ where: { orgId, userId, status: "accepted" }, select: { id: true } });
-  if (!invited) return false;
-  return keepGuestAsMember(orgId, userId);
+export async function adoptGuestWhoJoined(orgId: string, userId: string, now: Date = new Date()): Promise<boolean> {
+  const adopted = await keepGuestAsMember(orgId, userId);
+  try {
+    await closeInvitationsOnJoin(orgId, userId, now);
+  } catch (err) {
+    console.error(`[club-invite] org ${orgId}: closing ${userId}'s invitations on his join failed:`, err instanceof Error ? err.message : "failed");
+  }
+  return adopted;
+}
+
+/**
+ * He joined: an invitation of this club that could still message him is
+ * closed, with no message to anyone. An open one (the question, or a yes
+ * waiting on the other side), and an approved one whose link has not gone
+ * and was not handed to the organisers. Both close as "withdrawn", the
+ * silent close the status CHECK allows (as a not-played game and a
+ * withdrawn consent close them; there is no "joined" status), and their DMs
+ * not handed to the Pi yet are cancelled. An accepted one whose link went,
+ * or that was handed over, is the record of how he got in and is left.
+ * The number closed.
+ */
+export async function closeInvitationsOnJoin(orgId: string, userId: string, now: Date = new Date()): Promise<number> {
+  const rows = await db.clubInvitation.findMany({
+    where: { orgId, userId, OR: [{ status: "open" }, { status: "accepted", linkSentAt: null, handedOverAt: null }] },
+    select: { id: true, status: true },
+  });
+  if (rows.length === 0) return 0;
+  await cancelQueuedPlatformDms({
+    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed"],
+    refIds: rows.map((r) => r.id),
+    reason: "he joined the club's group",
+    now,
+  });
+  const open = rows.filter((r) => r.status === "open").map((r) => r.id);
+  const approved = rows.filter((r) => r.status === "accepted").map((r) => r.id);
+  let n = 0;
+  if (open.length > 0) n += (await db.clubInvitation.updateMany({ where: { id: { in: open }, status: "open" }, data: { status: "withdrawn", closedAt: now } })).count;
+  if (approved.length > 0) {
+    n += (
+      await db.clubInvitation.updateMany({
+        where: { id: { in: approved }, status: "accepted", linkSentAt: null, handedOverAt: null },
+        data: { status: "withdrawn" },
+      })
+    ).count;
+  }
+  if (n > 0) console.log(`[club-invite] org ${orgId}: ${n} invitation(s) of ${userId} closed, he joined the group`);
+  return n;
 }
 
 // ── The sweep ──────────────────────────────────────────────────────────

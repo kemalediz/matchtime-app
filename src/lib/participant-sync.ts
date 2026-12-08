@@ -22,7 +22,8 @@
  *     only a real name (`usableWhatsAppName`: never a number shown as a
  *     name). A new user is named the same way.
  *   - Membership upsert as PLAYER; restores soft-removed (leftAt) rows;
- *     always stamps lastSeenInGroupAt.
+ *     always stamps lastSeenInGroupAt. A guest row seen in the group is
+ *     made an ordinary member (`adoptGuestWhoJoined`, 8 Dec 2026).
  *   - Stamps `Organisation.lastParticipantSweepAt` when the roster was
  *     non-empty (2026-09-09). This function is that column's ONLY
  *     writer — see the note at the bottom.
@@ -33,6 +34,7 @@ import { db } from "./db";
 import { linkJoinerToPlaceholder } from "./placeholder-link";
 import { usableWhatsAppName } from "./resolve-sender";
 import { notifyPossibleDuplicates } from "./possible-duplicate-notice";
+import { isGuestMembership } from "./guest-membership";
 import {
   snapshotPhone,
   parseParticipantSnapshot,
@@ -171,6 +173,17 @@ export async function importParticipants(
       if (existing.leftAt !== null) {
         restoredMembership += 1;
         membershipChanged = true;
+      }
+      // A guest seen in the group is a member, exactly as on a group-join
+      // (Sutton FC, 8 Dec 2026): the join event may have been missed, and
+      // the participant list is the same proof. No message from the sweep.
+      if (isGuestMembership(existing)) {
+        try {
+          const { adoptGuestWhoJoined } = await import("./pool/club-invitation");
+          if (await adoptGuestWhoJoined(orgId, user.id, now)) membershipChanged = true;
+        } catch (err) {
+          console.error(`[participant-sync] org ${orgId}: adopting guest ${user.id} failed:`, err instanceof Error ? err.message : "failed");
+        }
       }
     }
 
