@@ -16,6 +16,8 @@ import {
   inviteQuestionAnswered,
   isGuestInviteOrigin,
   parseGuestJoinAboutKey,
+  laterTakeBackOpen,
+  GUEST_INVITE_TAKE_BACK_HOURS,
 } from "../guest-group-invite-rules";
 import { isGuestGroupInviteEnabled } from "../../guest-group-invite-flag";
 
@@ -270,5 +272,26 @@ describe("not now: asked again after his next game, at most three asks per club"
     const two = [later({ matchId: "m1", closedAt: new Date("2026-12-02T11:00:00Z") }), later({ matchId: "m2" })];
     expect(guestAsksSoFar([...two, withdrawn], new Set(["mx"]))).toBe(2);
     expect(guestAskBlocked([...two, withdrawn], new Set(["mx"]), NEXT)).toBe(false);
+  });
+});
+
+describe("taking back a not now (Kemal, 8 Dec 2026: within 24 hours)", () => {
+  const SAID = new Date("2026-12-09T10:30:00Z");
+  const row = (over: Record<string, unknown> = {}) => ({ status: "declined", declinedBy: "player", origin: GUEST_INVITE_ORIGIN, closedAt: SAID, later: true, ...over });
+  const at = (h: number) => new Date(SAID.getTime() + h * 3600_000);
+
+  it("is 24 hours", () => expect(GUEST_INVITE_TAKE_BACK_HOURS).toBe(24));
+  it("open for his own not now, up to 24 hours after he said it", () => {
+    expect(laterTakeBackOpen(row(), at(0.1))).toBe(true);
+    expect(laterTakeBackOpen(row(), at(24))).toBe(true);
+    expect(laterTakeBackOpen(row(), at(24.01))).toBe(false);
+  });
+  it("never for a firm no, a club's no, another origin, an open question or a closing time in the future", () => {
+    expect(laterTakeBackOpen(row({ later: false }), at(1))).toBe(false);
+    expect(laterTakeBackOpen(row({ declinedBy: "club" }), at(1))).toBe(false);
+    expect(laterTakeBackOpen(row({ origin: "after-game" }), at(1))).toBe(false);
+    expect(laterTakeBackOpen(row({ status: "open" }), at(1))).toBe(false);
+    expect(laterTakeBackOpen(row({ closedAt: null }), at(1))).toBe(false);
+    expect(laterTakeBackOpen(row(), at(-1))).toBe(false);
   });
 });

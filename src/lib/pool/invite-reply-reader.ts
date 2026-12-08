@@ -7,7 +7,12 @@
  * guest be sent the invite), and this is his private reply. Yes, no,
  * later (a guest's "not now", Kemal 8 Dec 2026: asked again after his next
  * game) or neither, with a confidence. An organiser cannot answer later:
- * his "not now" is a no, as it always was.
+ * his "not now" is a no, as it always was. When unsure between no and
+ * later the reader picks no (Kemal, 8 Dec 2026 14:17): a polite "no thanks,
+ * maybe another time" is a firm no; only a clear "not now" is later. Within
+ * 24 hours of a guest's "not now" his next reply is read the same way, with
+ * that earlier answer shown, so "actually no" or "actually yes" takes it
+ * back (`guest-invite-reply.ts`).
  *
  * It decides nothing. `guest-invite-reply.ts` decides whether the DM may be
  * an answer at all (an open question, the message he answers) and acts
@@ -47,28 +52,31 @@ export const INVITE_REPLY_SYSTEM_PROMPT = `Someone sent MatchTime, a WhatsApp bo
 - to a guest who played a game with the club: would he like to join the club's WhatsApp group, to hear about its future games?
 - to an organiser of the club: a guest who played would like to join the group; shall MatchTime send them the invite?
 
-Above his message you get the time now, who was asked, the club, the question with when it was sent, and whether he swipe-replied to it.
+Above his message you get the time now, who was asked, the club, the question with when it was sent, and whether he swipe-replied. When the guest already answered "not now", you also get that earlier answer and MatchTime's reply to it (that it will ask again after his next game).
 
 Say what his message answers to that question. Pick one:
-- "yes": he says yes. Yes, sure, go on, please do, ok, a thumbs up, or a yes with thanks or a question ("yes please, how often do you play?").
-- "no": he says no and leaves it there. No thanks, I'm fine, I'll pass, not for me, not interested. From an organiser, "not now" and "not this one" are a no too.
-- "later": a guest says not now but leaves the door open. Not now, maybe later, not at the moment, not yet, ask me another time, after Christmas. Only the guest can answer "later": from an organiser it is "no".
+- "yes": he wants it. Yes, sure, go on, please do, ok, a thumbs up, or a yes with thanks or a question ("yes please, how often do you play?").
+- "no": he does not want it. No thanks, I'm fine, I'll pass, not for me, not interested, and a polite no with a vague softener on the end ("no thanks, maybe another time"). MatchTime never asks him again. From an organiser, "not now" and "not this one" are a no too.
+- "later": a guest clearly says not now and keeps the door open. Not now, maybe later, not at the moment, not yet, ask me another time, after Christmas. MatchTime asks him again after his next game. Only a guest can answer "later": from an organiser it is "no".
 - "neither": anything else. Thanks on its own, a greeting, a question with no answer in it, a "maybe" or "let me think" that is still deciding, a message about a game (I'm in, I'm out, can't make Thursday), a request to stop MatchTime's messages, or anything about something else.
 
 How to read it:
 - Read the message as a whole. Typos and slang count ("ye go on", "nah ur alright"). Sarcasm is not a yes.
-- "later" is about when, "no" is about whether. "Not now, thanks" is later; "no thanks" is no; "no thanks, maybe another time" is later, because he leaves it open. A "maybe" with no time in it is still deciding: neither.
-- A swipe-reply to the question is about it. A plain message is about it unless its words are plainly about something else: MatchTime checked that the question is the newest message it sent him.
+- "no" or "later": "later" is a clear "not now", about when: the message itself puts it off ("not now", "maybe later", "not yet", a time or a passing reason). "no" is about whether: a message that says no or no thanks stays a no when a vague "maybe another time" or "maybe one day" is added, because that is politeness, not a request to be asked again. When unsure between "no" and "later", pick "no".
+- A "maybe" on its own, with no no and no time in it, is still deciding: neither.
+- After his earlier "not now", his message is usually about MatchTime's reply to it. Only a clear change of mind answers: "actually yes, add me" is yes; "actually no, don't ask again" is no. Agreeing with the reply ("ok", "thanks", a thumbs up) is neither, never a yes. Saying not now again is later.
+- A swipe-reply to the question, or to MatchTime's reply to his "not now", is about it. A plain message is about it unless its words are plainly about something else: MatchTime checked that nothing newer went to him.
 - A no to a game ("can't make it Thursday", "I'm out") is not an answer about the group: neither. "No worries" and "no problem" are thanks, not a no.
 - Turkish is as common as English: read it the same way.
 
 Examples (English | Turkish):
 yes: "yes" | "evet"; "yes please" | "evet lütfen"; "sure, add me" | "olur, ekle beni"; "go on then 👍" | "tamam"; "yeah why not" | "neden olmasın"; "yes, send it" (an organiser) | "evet, gönder"
-no: "no thanks" | "hayır, sağ ol"; "I'm ok thanks" | "gerek yok, teşekkürler"; "not for me" | "bana göre değil"; "I'll pass" | "istemiyorum, sağ ol"; "no, leave it" (an organiser) | "yok, gönderme"; "not now" (an organiser) | "şimdi değil" (an organiser)
-later: "not now" | "şimdi değil"; "maybe later" | "belki sonra"; "not at the moment, thanks" | "şu an değil, sağ ol"; "no thanks, maybe another time" | "şimdilik hayır, belki ileride"
+no: "no thanks" | "hayır, sağ ol"; "I'm ok thanks" | "gerek yok, teşekkürler"; "not for me" | "bana göre değil"; "I'll pass" | "istemiyorum, sağ ol"; "no thanks, maybe another time" | "yok sağ ol, belki başka zaman"; "no, leave it" (an organiser) | "yok, gönderme"; "not now" (an organiser) | "şimdi değil" (an organiser)
+later: "not now" | "şimdi değil"; "maybe later" | "belki sonra"; "not at the moment, thanks" | "şu an değil, sağ ol"; "ask me after Christmas" | "yılbaşından sonra sor"
+after his earlier "not now": "actually yes, add me" is yes | "aslında evet, ekle beni" is yes; "actually no, don't ask again" is no | "yok, bir daha sorma" is no; "ok 👍" is neither | "tamam 👍" is neither
 neither: "thanks" | "teşekkürler"; "how many are in the group?" | "grupta kaç kişi var?"; "maybe, let me think" | "bakarım, düşüneyim"; "I'm out on Thursday" | "perşembe yokum"; "no worries" | "sorun değil"; "stop messaging me" | "bana mesaj atmayın"; "who is this?" | "kimsin?"
 
-Confidence is how sure you are, from 0 to 1. Below 0.8 MatchTime does nothing with it. What a mistake costs: a wrong "yes" passes on an agreement nobody gave (the other side must still agree before any invite goes); a wrong "no" closes the question for good; a wrong "later" closes it until his next game; a wrong "neither" only leaves it open, the cheapest. Between "no" and "later", when unsure, pick "later": being asked once more costs less than never.
+Confidence is how sure you are, from 0 to 1. Below 0.8 MatchTime does nothing with it. What a mistake costs: a wrong "yes" passes on an agreement nobody gave (the other side must still agree before any invite goes); a wrong "later" asks again someone who said no; a wrong "no" closes the question for good; a wrong "neither" only leaves it open, the cheapest.
 
 Answer with the JSON object only: {"answer": "yes", "no", "later" or "neither", "confidence": a number from 0 to 1, "reasoning": at most 100 characters}.`;
 
@@ -92,8 +100,12 @@ export interface InviteReplyContext {
   /** The question as the model sees it (`inviteQuestionForModel`). */
   question: string;
   askedAt: Date;
-  /** He swipe-replied to the question. */
+  /** He swipe-replied to the question (or to MatchTime's reply to his
+   *  "not now"). */
   quoted: boolean;
+  /** He already answered "not now", within the take-back window (Kemal,
+   *  8 Dec 2026): when, and MatchTime's reply to it as it was sent. */
+  earlier?: { answer: "later"; at: Date; reply: string | null };
 }
 
 export interface InviteReplyReading {
@@ -123,7 +135,13 @@ export function buildInviteReplyUserTurn(text: string, ctx: InviteReplyContext):
     `Asked to: ${ctx.role === "guest" ? "the guest who played" : "an organiser of the club"}`,
     `Club: ${ctx.club}`,
     `MatchTime's question, sent ${when(ctx.askedAt)}:\n${ctx.question.trim()}`,
-    `He swipe-replied to: ${ctx.quoted ? "the question" : "nothing (a plain message)"}`,
+    ...(ctx.earlier
+      ? [
+          `His earlier answer, ${when(ctx.earlier.at)}: not now`,
+          ...(ctx.earlier.reply?.trim() ? [`MatchTime's reply to it:\n${withoutLinks(ctx.earlier.reply).trim()}`] : []),
+        ]
+      : []),
+    `He swipe-replied to: ${ctx.quoted ? (ctx.earlier ? "the question or MatchTime's reply to his not now" : "the question") : "nothing (a plain message)"}`,
     `${REPLY_HEADER}\n${text.trim()}`,
   ].join("\n\n");
 }

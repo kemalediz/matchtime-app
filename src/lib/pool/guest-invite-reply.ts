@@ -24,6 +24,16 @@
  *                  never told a no.
  * No new path can send a link: every write is one of those functions.
  *
+ * TAKING BACK A "NOT NOW" (Kemal, 8 Dec 2026). For 24 hours after a guest's
+ * "not now" (`laterTakeBackOpen`) the question and MatchTime's reply to it
+ * stay one conversation he may answer, read by the same reader with his
+ * earlier answer shown. "Actually no" is a firm no (`takeBackLater` "no":
+ * the not now marker removed, never asked again; he is told so in one
+ * line). "Actually yes" is his yes (`takeBackLater` "join": reopened with
+ * his yes in one transaction, the state machine's own step, so the
+ * organisers are asked and must still agree). "Ok", thanks, or a second
+ * "not now" change nothing.
+ *
  * WHEN A DM IS READ AT ALL. Only with GUEST_GROUP_INVITE_ENABLED on; only
  * for an open question that went to the number this DM came from (the DM
  * itself proves it is his, as `pool/reply.ts` does); and only when it is
@@ -48,13 +58,16 @@ import { e164Digits } from "../phone";
 import { queuePlatformDm } from "../platform-jobs";
 import { answerJoinRequestInHq } from "../pool-ask-words";
 import { sameWhatsAppMessage } from "../quoted-message";
-import { answerAsClub, answerAsPlayer, invitationsAwaitingClub } from "./club-invitation";
+import { answerAsClub, answerAsPlayer, invitationsAwaitingClub, takeBackLater } from "./club-invitation";
 import { guestLanguageFor } from "./guest-group-invite-notify";
 import {
   GUEST_INVITE_ORIGIN,
   GUEST_INVITE_REPLY_WINDOW_DAYS,
+  GUEST_INVITE_TAKE_BACK_HOURS,
   GUEST_JOIN_ABOUT_PREFIX,
+  guestInviteLaterKey,
   inviteQuestionAnswered,
+  laterTakeBackOpen,
   parseGuestJoinAboutKey,
 } from "./guest-group-invite-rules";
 import { inviteQuestionForModel, readInviteReply } from "./invite-reply-reader";
@@ -65,6 +78,7 @@ type Env = Record<string, string | undefined>;
 export type GuestInviteReplyHandled =
   | "guest-invite-yes"
   | "guest-invite-no"
+  | "guest-invite-firm-no"
   | "guest-invite-later"
   | "guest-invite-which"
   | "guest-invite-duplicate"
@@ -91,13 +105,33 @@ export interface GuestInviteReplyInput {
   env?: Env;
 }
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const sameText = (a: string | null | undefined, b: string | null | undefined) => !!a?.trim() && !!b?.trim() && a.trim() === b.trim();
 
-/** One question out to him, as the rules see it, with what acting needs. */
+/**
+ * One question out to him, as the rules see it, with what acting needs.
+ * `jobIds`: the DMs that make up this conversation (never "another DM").
+ * A guest's `earlier`: he answered "not now" within the take-back window
+ * (Kemal, 8 Dec 2026); the conversation then also holds MatchTime's reply
+ * to it, and `sentAt` is its newest message.
+ */
 type Ask =
-  | { key: string; sentAt: Date; quoted: boolean; role: "guest"; invitationId: string; orgId: string; club: string; text: string | null; jobId: string; phone: string }
-  | { key: string; sentAt: Date; quoted: boolean; role: "organiser"; invitationId: string; orgId: string; text: string | null; jobId: string; phone: string };
+  | {
+      key: string;
+      sentAt: Date;
+      quoted: boolean;
+      role: "guest";
+      invitationId: string;
+      orgId: string;
+      club: string;
+      text: string | null;
+      askedAt: Date;
+      jobIds: string[];
+      phone: string;
+      earlier?: { answer: "later"; at: Date; reply: string | null };
+    }
+  | { key: string; sentAt: Date; quoted: boolean; role: "organiser"; invitationId: string; orgId: string; text: string | null; jobIds: string[]; phone: string };
 
 const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
 
@@ -105,7 +139,7 @@ const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
  *  by the reply itself and the bench-offer guard (`dmAnswersInviteQuestion`). */
 async function findAnswered(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], now: Date): Promise<{ asks: Ask[]; ask: Ask; quoted: boolean } | null> {
   const since = new Date(now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS);
-  const asks = [...(await guestAsks(input, phones, since)), ...(await organiserAsks(input, phones, since))];
+  const asks = [...(await guestAsks(input, phones, since, now)), ...(await organiserAsks(input, phones, since))];
   if (asks.length === 0) return null;
   const newestOtherDmAt = await newestOtherDm(input.userId, phones, asks);
   const pick = inviteQuestionAnswered({
@@ -152,6 +186,8 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
   // Taken back when the DM goes on to the other handlers, so a re-delivery
   // goes on the same way; kept when it was handled here.
   const release = () => db.sentNotification.deleteMany({ where: { key: marker } }).catch(() => undefined);
+  // Only ever release a marker this call wrote (a re-delivery's is not ours).
+  let claimed = false;
   try {
     if (!isGuestGroupInviteEnabled(env)) return null;
     const phones = phonesOf(input.phones);
@@ -185,6 +221,7 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
     // answered "duplicate", never passed on to the Q&A.
     try {
       await db.sentNotification.create({ data: { key: marker, kind: "guest-invite-reply" } });
+      claimed = true;
     } catch {
       return { handled: "guest-invite-duplicate", invitationId: ask.invitationId, outcome: "duplicate" };
     }
@@ -196,8 +233,9 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
         role: ask.role,
         club: clubName,
         question: inviteQuestionForModel(ask.role, clubName, ask.role === "guest" ? ask.text : null),
-        askedAt: ask.sentAt,
+        askedAt: ask.role === "guest" ? ask.askedAt : ask.sentAt,
         quoted,
+        ...(ask.role === "guest" && ask.earlier ? { earlier: ask.earlier } : {}),
       }),
     );
     console.log(`[guest-invite-reply] ${input.userId}: ${ask.role} reply to invitation ${ask.invitationId} read ${reading.answer} (${reading.confidence.toFixed(2)})`);
@@ -228,6 +266,10 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
     return done;
   } catch (err) {
     console.error(`[guest-invite-reply] ${input.userId}: reply not read:`, err instanceof Error ? err.message : "failed");
+    // A failed write (the state machine's transaction, a queue) rolled back
+    // or never happened: the DM carries on, and a re-delivery is read again
+    // rather than answered "duplicate" (review of 9e66d549).
+    if (claimed) await release();
     return null;
   }
 }
@@ -256,23 +298,70 @@ function replyToOrganiser(orgId: string, phone: string, text: string) {
 }
 
 /** His open guest questions (his own yes not given yet) whose DM reached
- *  this number in the window. */
-async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date): Promise<Ask[]> {
+ *  this number in the window; and each "not now" of his he may still take
+ *  back (`laterTakeBackOpen`: within 24 hours, the marker still there), as
+ *  one conversation: the question and MatchTime's reply to his "not now". */
+async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date, now: Date): Promise<Ask[]> {
+  const takeBackFrom = new Date(now.getTime() - GUEST_INVITE_TAKE_BACK_HOURS * HOUR_MS);
   const invs = await db.clubInvitation.findMany({
-    where: { userId: input.userId, status: "open", origin: GUEST_INVITE_ORIGIN, playerYesAt: null },
-    select: { id: true, orgId: true, org: { select: { name: true } } },
+    where: {
+      userId: input.userId,
+      origin: GUEST_INVITE_ORIGIN,
+      OR: [
+        { status: "open", playerYesAt: null },
+        { status: "declined", declinedBy: "player", closedAt: { gte: takeBackFrom } },
+      ],
+    },
+    select: { id: true, orgId: true, status: true, declinedBy: true, closedAt: true, org: { select: { name: true } } },
   });
   if (invs.length === 0) return [];
+  const declined = invs.filter((i) => i.status === "declined");
+  const marked = new Set(
+    declined.length
+      ? (await db.sentNotification.findMany({ where: { key: { in: declined.map((i) => guestInviteLaterKey(i.id)) } }, select: { key: true } })).map((r) => r.key)
+      : [],
+  );
+  const takeBack = (i: (typeof invs)[number]) =>
+    i.status === "declined" &&
+    laterTakeBackOpen({ status: i.status, declinedBy: i.declinedBy ?? null, origin: GUEST_INVITE_ORIGIN, closedAt: i.closedAt ?? null, later: marked.has(guestInviteLaterKey(i.id)) }, now);
+  const live = invs.filter((i) => i.status !== "declined" || takeBack(i));
+  if (live.length === 0) return [];
   const jobs = await db.platformJob.findMany({
-    where: { kind: "dm", purpose: "club-invite-ask", refId: { in: invs.map((i) => i.id) }, phone: { in: phones }, sentAt: { not: null, gte: since } },
-    select: { id: true, refId: true, sentAt: true, waMessageId: true, text: true, phone: true },
+    where: { kind: "dm", purpose: { in: ["club-invite-ask", "club-invite-reply"] }, refId: { in: live.map((i) => i.id) }, phone: { in: phones }, sentAt: { not: null, gte: since } },
+    select: { id: true, refId: true, purpose: true, sentAt: true, waMessageId: true, text: true, phone: true },
   });
+  const quotes = (j: { waMessageId: string | null; text: string | null }) =>
+    !!input.quote && ((!!input.quote.id && sameWhatsAppMessage(input.quote.id, j.waMessageId)) || sameText(input.quote.text, j.text));
   const out: Ask[] = [];
-  for (const j of jobs) {
-    const i = invs.find((x) => x.id === j.refId);
-    if (!i || !j.sentAt || !j.phone) continue;
-    const quoted = !!input.quote && ((!!input.quote.id && sameWhatsAppMessage(input.quote.id, j.waMessageId)) || sameText(input.quote.text, j.text));
-    out.push({ key: `guest:${i.id}`, sentAt: j.sentAt, quoted, role: "guest", invitationId: i.id, orgId: i.orgId, club: i.org.name, text: j.text, jobId: j.id, phone: j.phone });
+  for (const i of live) {
+    const mine = jobs.filter((j): j is typeof j & { sentAt: Date; phone: string } => j.refId === i.id && !!j.sentAt && !!j.phone);
+    const questions = mine.filter((j) => j.purpose !== "club-invite-reply");
+    if (i.status !== "declined") {
+      for (const j of questions) {
+        out.push({ key: `guest:${i.id}`, sentAt: j.sentAt, quoted: quotes(j), role: "guest", invitationId: i.id, orgId: i.orgId, club: i.org.name, text: j.text, askedAt: j.sentAt, jobIds: [j.id], phone: j.phone });
+      }
+      continue;
+    }
+    // A "not now" he may take back: the question proves it reached this
+    // number; the conversation is the question and MatchTime's replies.
+    const question = [...questions].sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime())[0];
+    if (!question || !i.closedAt) continue;
+    const closedAt = i.closedAt;
+    const reply = mine.filter((j) => j.purpose === "club-invite-reply" && j.sentAt.getTime() >= closedAt.getTime()).sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime())[0];
+    out.push({
+      key: `guest-later:${i.id}`,
+      sentAt: new Date(Math.max(...mine.map((j) => j.sentAt.getTime()))),
+      quoted: mine.some(quotes),
+      role: "guest",
+      invitationId: i.id,
+      orgId: i.orgId,
+      club: i.org.name,
+      text: question.text,
+      askedAt: question.sentAt,
+      jobIds: mine.map((j) => j.id),
+      phone: question.phone,
+      earlier: { answer: "later", at: closedAt, reply: reply?.text ?? null },
+    });
   }
   return out;
 }
@@ -296,7 +385,7 @@ async function organiserAsks(input: { userId: string; quote: GuestInviteReplyInp
     const id = parseGuestJoinAboutKey(j.aboutKey);
     if (!id || !j.sentAt || !j.phone) continue;
     const quoted = !!input.quote && (input.quote.botJobId === j.id || sameText(input.quote.text, j.text));
-    const ask: Ask = { key: `club:${id}:${j.id}`, sentAt: j.sentAt, quoted, role: "organiser", invitationId: id, orgId: j.orgId, text: j.text, jobId: j.id, phone: j.phone };
+    const ask: Ask = { key: `club:${id}:${j.id}`, sentAt: j.sentAt, quoted, role: "organiser", invitationId: id, orgId: j.orgId, text: j.text, jobIds: [j.id], phone: j.phone };
     const had = byInvitation.get(id);
     // A quoted copy wins; otherwise the newest.
     if (!had || (quoted && !had.quoted) || (quoted === had.quoted && j.sentAt > had.sentAt)) byInvitation.set(id, ask);
@@ -308,8 +397,8 @@ async function organiserAsks(input: { userId: string; quote: GuestInviteReplyInp
  *  BotJob, a platform job or a scheduled DM, only ones really sent. Run
  *  only when a question is out. */
 async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Promise<Date | null> {
-  const botIds = asks.filter((a) => a.role === "organiser").map((a) => a.jobId);
-  const platformIds = asks.filter((a) => a.role === "guest").map((a) => a.jobId);
+  const botIds = asks.filter((a) => a.role === "organiser").flatMap((a) => a.jobIds);
+  const platformIds = asks.filter((a) => a.role === "guest").flatMap((a) => a.jobIds);
   const [bot, platform, scheduled] = await Promise.all([
     db.botJob.findFirst({ where: { kind: "dm", phone: { in: phones }, sentAt: { not: null }, id: { notIn: botIds } }, orderBy: { sentAt: "desc" }, select: { sentAt: true } }),
     db.platformJob.findFirst({ where: { kind: "dm", phone: { in: phones }, sentAt: { not: null }, id: { notIn: platformIds } }, orderBy: { sentAt: "desc" }, select: { sentAt: true } }),
@@ -320,10 +409,17 @@ async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Pro
 }
 
 async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no" | "later", userId: string, now: Date, env: Env): Promise<GuestInviteReplyResult | null> {
-  const result = await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : answer, now, env });
+  // Within 24 hours of his "not now" (Kemal, 8 Dec 2026): a no makes it a
+  // firm no, a yes reopens it as his yes. Saying not now again changes
+  // nothing, so the DM carries on.
+  if (ask.earlier && answer === "later") return null;
+  const result = ask.earlier
+    ? await takeBackLater({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : "no", now, env })
+    : await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : answer, now, env });
   // Closed meanwhile, already a member, not his: not an answer to anything
   // open, so the DM goes on to the other handlers (review of 4a579542, 6).
   if (result !== "waiting-club" && result !== "link-sent" && result !== "passed-on" && result !== "declined" && result !== "later" && result !== "later-last") return null;
+  const firmNo = !!ask.earlier && result === "declined";
   const lang = await guestLanguageFor(userId, ask.orgId);
   const c = guestGroupInviteCopy(lang);
   // His one line, to the number the question went to. When both have said
@@ -331,15 +427,23 @@ async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | 
   const line =
     result === "waiting-club"
       ? c.reply_yes_waiting({ club: ask.club })
-      : result === "declined"
-        ? c.reply_no({ club: ask.club })
-        : result === "later"
-          ? c.reply_later({ club: ask.club })
-          : result === "later-last"
-            ? c.reply_later_last({ club: ask.club })
-            : null;
+      : firmNo
+        ? c.reply_no_firm({ club: ask.club })
+        : result === "declined"
+          ? c.reply_no({ club: ask.club })
+          : result === "later"
+            ? c.reply_later({ club: ask.club })
+            : result === "later-last"
+              ? c.reply_later_last({ club: ask.club })
+              : null;
   if (line) await queuePlatformDm({ phone: ask.phone, purpose: "club-invite-reply", refId: ask.invitationId, text: line });
-  const handled: GuestInviteReplyHandled = result === "declined" ? "guest-invite-no" : result === "later" || result === "later-last" ? "guest-invite-later" : "guest-invite-yes";
+  const handled: GuestInviteReplyHandled = firmNo
+    ? "guest-invite-firm-no"
+    : result === "declined"
+      ? "guest-invite-no"
+      : result === "later" || result === "later-last"
+        ? "guest-invite-later"
+        : "guest-invite-yes";
   return { handled, invitationId: ask.invitationId, outcome: result };
 }
 

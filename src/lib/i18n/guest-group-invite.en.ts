@@ -33,6 +33,9 @@ export const guestGroupInviteEn = {
   reply_later: (p: { club: string }) => `👍 No problem, I'll ask again after your next game with *${p.club}*.`,
   /** His "not now" on the last ask this club may make: nothing more is promised. */
   reply_later_last: (p: { club: string }) => `👍 No problem, I won't ask again. Thanks for playing with *${p.club}*.`,
+  /** His typed no within 24 hours of his "not now" (Kemal, 8 Dec 2026): now
+   *  a firm no, never asked again. */
+  reply_no_firm: (p: { club: string }) => `👍 Got it, I won't ask you again. Thanks for playing with *${p.club}*.`,
   /** My invitations: the third button on a guest's question, next to Join and No thanks. */
   inv_not_now: "Not now",
   /** My invitations, after his Not now tap. */

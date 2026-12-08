@@ -53,6 +53,22 @@ describe("the prompt", () => {
   });
 });
 
+describe("unsure between no and later: no (Kemal, 8 Dec 2026 14:17)", () => {
+  it("never tells the model to pick later when unsure", () => {
+    expect(INVITE_REPLY_SYSTEM_PROMPT).not.toMatch(/pick "?later"?/i);
+    expect(INVITE_REPLY_SYSTEM_PROMPT).toMatch(/unsure between "no" and "later", pick "no"/);
+  });
+  it("a no thanks with a vague softener is a no example, not a later one", () => {
+    const line = (a: string) => INVITE_REPLY_SYSTEM_PROMPT.split("\n").find((l) => l.startsWith(`${a}: `)) ?? "";
+    expect(line("no")).toContain('"no thanks, maybe another time"');
+    expect(line("later")).not.toContain("no thanks");
+  });
+  it("explains a take-back after his not now: only a clear change of mind counts", () => {
+    expect(INVITE_REPLY_SYSTEM_PROMPT).toContain(`"actually no, don't ask again"`);
+    expect(INVITE_REPLY_SYSTEM_PROMPT).toContain('"actually yes, add me"');
+  });
+});
+
 describe("what the model is shown", () => {
   it("the guest's own question, with its signed link hidden", () => {
     const user = buildInviteReplyUserTurn("yes please", CTX);
@@ -62,6 +78,15 @@ describe("what the model is shown", () => {
     expect(user).toContain("Asked to: the guest who played");
     expect(user).toContain("He swipe-replied to: nothing (a plain message)");
     expect(user.endsWith("HIS REPLY:\nyes please")).toBe(true);
+  });
+  it("after his not now: his earlier answer and MatchTime's reply to it, links hidden", () => {
+    const reply = "👍 No problem, I'll ask again after your next game with *FNF*. https://matchtime.ai/r/SIGNED999";
+    const user = buildInviteReplyUserTurn("actually no", { ...CTX, earlier: { answer: "later", at: new Date("2026-12-09T10:30:00Z"), reply } });
+    expect(user).toContain("His earlier answer, Wed 9 Dec, 10:30: not now");
+    expect(user).toContain("MatchTime's reply to it:\n👍 No problem, I'll ask again after your next game with *FNF*. <link>");
+    expect(user).not.toContain("SIGNED999");
+    expect(user.endsWith("HIS REPLY:\nactually no")).toBe(true);
+    expect(buildInviteReplyUserTurn("x", CTX)).not.toContain("earlier answer");
   });
   it("an organiser's question is a fixed wording that names nobody", () => {
     const q = inviteQuestionForModel("organiser", "FNF", "🙋 Sidney B (guest from Vets) played ... https://x");

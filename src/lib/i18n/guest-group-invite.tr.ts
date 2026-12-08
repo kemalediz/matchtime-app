@@ -18,6 +18,7 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   reply_no: (p) => `👍 Sorun değil. *${p.club}* ile oynadığın için tekrar teşekkürler.`,
   reply_later: (p) => `👍 Sorun değil, *${p.club}* ile bir sonraki maçından sonra tekrar soracağım.`,
   reply_later_last: (p) => `👍 Sorun değil, bir daha sormayacağım. *${p.club}* ile oynadığın için teşekkürler.`,
+  reply_no_firm: (p) => `👍 Anlaşıldı, bir daha sormayacağım. *${p.club}* ile oynadığın için teşekkürler.`,
   inv_not_now: "Şimdi değil",
   inv_later: "Sorun değil. Onlarla bir sonraki maçından sonra tekrar soracağız.",
   inv_later_last: "Sorun değil. Bir daha sormayacağız.",

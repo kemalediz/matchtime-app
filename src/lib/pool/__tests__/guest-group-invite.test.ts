@@ -25,7 +25,7 @@ const db = vi.hoisted(() => ({
   membership: { findUnique: vi.fn(), findMany: vi.fn() },
   guestPlace: { findFirst: vi.fn() },
   platformJob: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
-  sentNotification: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+  sentNotification: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
   match: { findUnique: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -49,7 +49,7 @@ vi.mock("../guest-report", async (orig) => ({
 }));
 
 import { askGuestsToJoinGroups } from "../guest-group-invite";
-import { adoptInvitedGuest, answerAsClub, answerAsPlayer, deliverInviteLink, sweepClubInvitations } from "../club-invitation";
+import { adoptInvitedGuest, answerAsClub, answerAsPlayer, deliverInviteLink, sweepClubInvitations, takeBackLater } from "../club-invitation";
 
 // Tue 8 Dec 2026, 20:00 London; asked Wed 9 Dec from 10:00.
 const KICKOFF = new Date("2026-12-08T20:00:00Z");
@@ -113,6 +113,7 @@ beforeEach(() => {
   db.sentNotification.create.mockResolvedValue({});
   db.sentNotification.findMany.mockResolvedValue([]);
   db.sentNotification.findUnique.mockResolvedValue(null);
+  db.sentNotification.deleteMany.mockResolvedValue({ count: 1 });
   db.platformJob.findFirst.mockResolvedValue(null);
   db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
   notice.sendAdminNotice.mockResolvedValue({ channel: "dm", queued: 1 });
@@ -557,5 +558,84 @@ describe("review 2: handed-over invitations leave the retry", () => {
     const queries = db.clubInvitation.findMany.mock.calls.map((c) => c[0].where).filter((w) => w.status === "accepted");
     expect(queries).toContainEqual({ status: "accepted", linkSentAt: null, origin: "guest-after-game", handedOverAt: null });
     expect(queries.some((w) => w.org?.featurePlayerPool === true && w.NOT?.origin === "guest-after-game" && !("handedOverAt" in w))).toBe(true);
+  });
+});
+
+describe("taking back a not now within 24 hours (Kemal, 8 Dec 2026)", () => {
+  const SAID = new Date("2026-12-09T10:30:00Z");
+  const LATER_ROW = { ...GUEST, status: "declined", declinedBy: "player", closedAt: SAID };
+  const SOON = new Date(SAID.getTime() + 3 * 3600_000);
+  const TOO_LATE = new Date(SAID.getTime() + 25 * 3600_000);
+
+  it("his no: the not now marker is removed, so he is never asked again; nobody told", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "no", now: SOON, env: ON })).toBe("declined");
+    expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-later:inv1" } });
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("his no when the marker is already gone (taken back a moment ago): closed", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    db.sentNotification.deleteMany.mockResolvedValue({ count: 0 });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "no", now: SOON, env: ON })).toBe("closed");
+  });
+
+  it("his yes: reopened and his yes stored in ONE transaction with the marker removed; the organisers are asked as in the normal yes", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("waiting-club");
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-later:inv1" } });
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "declined", declinedBy: "player", closedAt: SAID, clubYesAt: null, playerYesAt: null },
+      data: { status: "open", declinedBy: null, closedAt: null, playerYesAt: SOON },
+    });
+    // Both agree: only HIS yes; the organisers' question goes, no link.
+    expect(notice.sendAdminNotice).toHaveBeenCalledTimes(1);
+    expect(notice.sendAdminNotice.mock.calls[0][0].aboutKey).toBe("guest-join:inv1");
+    expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
+  });
+
+  it("his yes when the marker is gone: rolled back, closed, nobody asked", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    db.sentNotification.deleteMany.mockResolvedValue({ count: 0 });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("closed");
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("his yes when the row changed meanwhile: the transaction is rolled back (the marker comes back), closed", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    db.clubInvitation.updateMany.mockResolvedValue({ count: 0 });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("closed");
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("his yes while a newer question of the club is open (the one open per club index): closed", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    db.$transaction.mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("closed");
+    expect(notice.sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("his yes when he is a member already: member, nothing written", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("member");
+    expect(db.sentNotification.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("after 24 hours, a firm no, a club's no, not his, or the flag off: nothing changes", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "no", now: TOO_LATE, env: ON })).toBe("closed");
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: OFF })).toBe("closed");
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u2", answer: "join", now: SOON, env: ON })).toBe("not-yours");
+    db.clubInvitation.findUnique.mockResolvedValue({ ...LATER_ROW, declinedBy: "club" });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("closed");
+    db.clubInvitation.findUnique.mockResolvedValue({ ...LATER_ROW, status: "open", declinedBy: null, closedAt: null });
+    expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "no", now: SOON, env: ON })).toBe("closed");
+    expect(db.sentNotification.deleteMany).not.toHaveBeenCalled();
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
   });
 });

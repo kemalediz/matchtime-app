@@ -264,3 +264,25 @@ export function guestAskBlocked(past: readonly PastGuestInvitation[], notPlayedM
   if (counted.length >= GUEST_INVITE_MAX_ASKS) return true;
   return counted.some((i) => !reopenedBy(i, kickoff));
 }
+
+// ── Taking back a "not now" (Kemal, 8 Dec 2026: "actually no" or "actually
+//    yes" within 24 hours) ────────────────────────────────────────────────
+
+/** For this long after his "not now" a reply in words may take it back: a
+ *  no makes it a firm no (the marker removed), a yes reopens it as his yes. */
+export const GUEST_INVITE_TAKE_BACK_HOURS = 24;
+
+/**
+ * May his "not now" on this invitation still be taken back at `now`? Only
+ * his own "not now" on a guest's question (declined by him, the marker
+ * still there), up to `GUEST_INVITE_TAKE_BACK_HOURS` after he said it.
+ * (pure)
+ */
+export function laterTakeBackOpen(
+  i: { status: string; declinedBy: string | null; origin: string | null; closedAt: Date | null; later: boolean },
+  now: Date,
+): boolean {
+  if (!i.later || i.status !== "declined" || i.declinedBy !== "player" || !isGuestInviteOrigin(i.origin) || !i.closedAt) return false;
+  const since = now.getTime() - i.closedAt.getTime();
+  return since >= 0 && since <= GUEST_INVITE_TAKE_BACK_HOURS * HOUR_MS;
+}

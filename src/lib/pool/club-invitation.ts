@@ -81,6 +81,7 @@ import {
   guestAsksSoFar,
   guestInviteLaterKey,
   isGuestInviteOrigin,
+  laterTakeBackOpen,
 } from "./guest-group-invite-rules";
 import { handOverToOrganisers, handedOver, tellClubGuestWantsJoin } from "./guest-group-invite-notify";
 import { consentWithdrawn } from "./invitation-consent";
@@ -202,8 +203,15 @@ async function step(
       })
     : (await db.clubInvitation.updateMany({ where, data: s.patch })).count;
   if (count !== 1) return { ok: false, effects: [] };
-  const next: InvitationRow = { ...inv, ...s.patch } as InvitationRow;
-  for (const effect of s.effects) {
+  await runEffects({ ...inv, ...s.patch } as InvitationRow, s.effects, now, env);
+  return { ok: true, effects: s.effects };
+}
+
+/** What a step that won asks for: the link, the organisers' question, the
+ *  closing DM. Each failure is logged; none undoes the step. */
+async function runEffects(next: InvitationRow, effects: InvitationEffect[], now: Date, env: Env): Promise<void> {
+  const inv = next;
+  for (const effect of effects) {
     try {
       if (effect === "send-link") await deliverInviteLink(next.id, now, env);
       else if (effect === "tell-club-wants-join") {
@@ -216,7 +224,6 @@ async function step(
       console.error(`[club-invite] ${effect} for invitation ${inv.id} failed:`, err instanceof Error ? err.message : "failed");
     }
   }
-  return { ok: true, effects: s.effects };
 }
 
 // ── The guest's answer (My invitations) ────────────────────────────────
@@ -261,6 +268,66 @@ export async function answerAsPlayer(args: { invitationId: string; userId: strin
   // With the platform switch off the link is held (`deliverInviteLink`): he
   // is still waiting, and the sweep sends it once the pool is on again.
   return done.effects.includes("send-link") && flowOn(inv.origin, env) ? "link-sent" : "waiting-club";
+}
+
+/** Thrown inside a transaction to roll it back (the marker comes back). */
+class TakeBackLost extends Error {}
+
+/**
+ * His "not now" taken back within `GUEST_INVITE_TAKE_BACK_HOURS` (Kemal,
+ * 8 Dec 2026), from a reply in words (`guest-invite-reply.ts`):
+ *
+ *   no    a firm no: the "not now" marker is removed, so the invitation is
+ *         exactly what a "No thanks" leaves and no later game asks again
+ *         (`guestAskBlocked`). Nobody is told anything.
+ *   join  reopened as HIS yes, in one transaction with the marker removed
+ *         (the marker is the lock: of two replies at once only one finds
+ *         it): the row goes back to open with his yes, compare-and-set on
+ *         the row as read. The step is the state machine's own player-yes,
+ *         so its effects are the normal yes flow: the organisers are asked
+ *         and must still agree before any link goes.
+ *
+ * "declined" (firm no), the normal yes results, "member", or "closed" when
+ * it can no longer be taken back (over 24 hours, a firm no already, the
+ * race lost, a newer question of the club open: the one-open index).
+ */
+export async function takeBackLater(args: { invitationId: string; userId: string; answer: "join" | "no"; now?: Date; env?: Env }): Promise<PlayerAnswerResult> {
+  const now = args.now ?? new Date();
+  const env = args.env ?? process.env;
+  const inv = (await db.clubInvitation.findUnique({ where: { id: args.invitationId }, select: INVITATION_SELECT })) as InvitationRow | null;
+  if (!inv || inv.userId !== args.userId) return "not-yours";
+  if (!isGuestGroupInviteEnabled(env)) return "closed";
+  // The marker itself is checked by removing it, below.
+  if (!laterTakeBackOpen({ ...inv, later: true }, now)) return "closed";
+  const markerKey = guestInviteLaterKey(inv.id);
+
+  if (args.answer === "no") {
+    const { count } = await db.sentNotification.deleteMany({ where: { key: markerKey } });
+    return count === 1 ? "declined" : "closed";
+  }
+
+  if (await isMemberOf(inv.orgId, inv.userId)) return "member";
+  const reopened: InvitationRow = { ...inv, status: "open", declinedBy: null, closedAt: null };
+  const s = invitationStep(reopened, { kind: "player-yes", at: now });
+  if (!s.ok) return "closed";
+  const data = { status: "open", declinedBy: null, closedAt: null, ...s.patch };
+  try {
+    await db.$transaction(async (tx) => {
+      const gone = await tx.sentNotification.deleteMany({ where: { key: markerKey } });
+      if (gone.count !== 1) throw new TakeBackLost();
+      const r = await tx.clubInvitation.updateMany({
+        where: { id: inv.id, status: "declined", declinedBy: "player", closedAt: inv.closedAt, clubYesAt: inv.clubYesAt, playerYesAt: inv.playerYesAt },
+        data,
+      });
+      if (r.count !== 1) throw new TakeBackLost();
+    });
+  } catch (err) {
+    if (err instanceof TakeBackLost || (err as { code?: string })?.code === "P2002") return "closed";
+    throw err;
+  }
+  await runEffects({ ...reopened, ...s.patch } as InvitationRow, s.effects, now, env);
+  if (s.effects.includes("send-link") && flowOn(inv.origin, env)) return guestLinkOutcome(inv.id);
+  return "waiting-club";
 }
 
 /** How many times this club has asked him (this ask included). */
