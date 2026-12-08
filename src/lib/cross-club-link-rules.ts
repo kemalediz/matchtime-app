@@ -89,10 +89,8 @@ export function firstNameOf(name: string | null | undefined): string | null {
   return first ? first : null;
 }
 
-/** MatchTime's synthetic addresses (same test as `mergePlayersCore`'s). */
-export function isPlaceholderEmail(e: string | null | undefined): boolean {
-  return !e || /@placeholder\.matchtime$|@matchtime\.local$/i.test(e);
-}
+/** MatchTime's synthetic addresses: the one shared test (placeholder-email.ts). */
+export { isPlaceholderEmail } from "./placeholder-email";
 
 export function decideCrossClubLink(f: CrossClubLinkFacts): CrossClubLinkVerdict {
   const { drop, keep } = f;

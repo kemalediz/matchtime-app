@@ -27,6 +27,7 @@ import { repointSquadMonthRows } from "./squad-month";
 import { higherRole, isMemberRole } from "./role-change-rules";
 import { recordRoleChange } from "./role-change";
 import { rekeyStoredMomResults, storeMomRecordsFromPostText } from "./mom-result-merge";
+import { isPlaceholderEmail } from "./placeholder-email";
 
 /**
  * `Membership.matchRating`'s schema default, and Elo's genuine "no
@@ -109,8 +110,6 @@ export async function mergePlayersCore(
   // old code kept the placeholder email and threw away avatar/password —
   // even though 8f now re-points their OAuth Account to the keeper. A
   // placeholder email is any of our synthetic domains; a real one wins.
-  const isPlaceholderEmail = (e: string | null | undefined) =>
-    !e || /@placeholder\.matchtime$|@matchtime\.local$/i.test(e);
   if (isPlaceholderEmail(keep.email) && !isPlaceholderEmail(drop.email)) {
     patch.email = drop.email;
     if (!keep.emailVerified && drop.emailVerified) patch.emailVerified = drop.emailVerified;

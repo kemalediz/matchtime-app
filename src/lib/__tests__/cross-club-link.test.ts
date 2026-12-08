@@ -30,6 +30,7 @@ function makeTx(over: {
     email: string | null;
     password: string | null;
     onboarded?: boolean;
+    phoneNumber?: string | null;
     emailVerified?: Date | null;
     isSuperadmin?: boolean;
   } | null;
@@ -150,6 +151,26 @@ describe("loadCrossClubLinkFacts", () => {
   ])("counts a record that %s as its own sign in", async (_l, extra) => {
     const dropUser = { id: "drop", email: "manual-x@placeholder.matchtime", password: null, onboarded: false, emailVerified: null, isSuperadmin: false, ...extra };
     const f = await loadCrossClubLinkFacts(makeTx({ dropUser }), { orgId: A, dropUserId: "drop", phone: PHONE });
+    expect(f.drop.hasOwnSignIn).toBe(true);
+  });
+});
+
+// The Eren shape (2026-12-08): onboarded from a legacy seed, a
+// `@matchday.local` address, no phone and no credential. Nobody signs in as
+// it, so it is club A's record to link like any placeholder. A phone on it
+// still counts as a sign in.
+describe("loadCrossClubLinkFacts: a record nobody can sign in as", () => {
+  const eren = { id: "drop", email: "eren@matchday.local", password: null, onboarded: true, phoneNumber: null, emailVerified: null, isSuperadmin: false };
+  it("onboarded with no phone and no credential is not a sign in", async () => {
+    const f = await loadCrossClubLinkFacts(makeTx({ dropUser: eren }), { orgId: A, dropUserId: "drop", phone: PHONE });
+    expect(f.drop.hasOwnSignIn).toBe(false);
+  });
+  it("onboarded with a phone is", async () => {
+    const f = await loadCrossClubLinkFacts(makeTx({ dropUser: { ...eren, phoneNumber: "+447700900111" } }), { orgId: A, dropUserId: "drop", phone: PHONE });
+    expect(f.drop.hasOwnSignIn).toBe(true);
+  });
+  it("a session row still is", async () => {
+    const f = await loadCrossClubLinkFacts(makeTx({ dropUser: eren, sessions: 1 }), { orgId: A, dropUserId: "drop", phone: PHONE });
     expect(f.drop.hasOwnSignIn).toBe(true);
   });
 });

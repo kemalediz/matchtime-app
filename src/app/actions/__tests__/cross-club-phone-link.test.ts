@@ -237,7 +237,10 @@ describe("the rules, through the actions", () => {
 
 describe("#314's account guard holds on the link path", () => {
   it("a club-A record somebody signed in on (onboarded) is refused before any offer", async () => {
-    users.find((u) => u.id === "zenoA")!.onboarded = true;
+    // Signed in by phone: onboarded AND holding the number he signs in with
+    // (onboarded with no phone and no credential is a seed nobody signs in
+    // as, which IS the club's: player-account-takeover.test.ts, Eren).
+    Object.assign(users.find((u) => u.id === "zenoA")!, { onboarded: true, phoneNumber: "+447700900099" });
     as("adminA");
     const offer = await updatePlayerPhone("zenoA", A, PHONE);
     expect(offer).toEqual({ ok: false, error: en.pg_err_player_owns_account });
@@ -245,7 +248,10 @@ describe("#314's account guard holds on the link path", () => {
   });
 
   it("linkPlayerByPhone called directly cannot merge away a record somebody signed in on", async () => {
-    users.find((u) => u.id === "zenoA")!.onboarded = true;
+    // Signed in by phone: onboarded AND holding the number he signs in with
+    // (onboarded with no phone and no credential is a seed nobody signs in
+    // as, which IS the club's: player-account-takeover.test.ts, Eren).
+    Object.assign(users.find((u) => u.id === "zenoA")!, { onboarded: true, phoneNumber: "+447700900099" });
     as("adminA");
     const link = await linkPlayerByPhone("zenoA", A, PHONE);
     expect(link.ok).toBe(false);

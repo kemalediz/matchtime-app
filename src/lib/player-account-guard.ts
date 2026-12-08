@@ -18,12 +18,16 @@
  * "Has signed in" is traced from what the code actually writes:
  *   - `onboarded` is set true by every sign-in that proves the phone:
  *     WhatsApp code sign-in and sign-up (phone-signup.ts), the claim flow
- *     (claim.ts) and the /welcome form (players.ts completeOnboarding);
+ *     (claim.ts) and the /welcome form (players.ts completeOnboarding).
+ *     It counts while the record holds a phone: onboarded with no phone
+ *     and no other credential is a legacy seed nobody can sign in as
+ *     (2026-12-08, see `hasOwnSignIn`);
  *   - an OAuth `Account` row (Google, the platform owner's fallback);
  *   - a `password` or an `emailVerified` stamp (legacy; none today);
  *   - a real email: every record MatchTime makes for a player it has not
  *     met uses a synthetic `@placeholder.matchtime` / `@matchtime.local`
- *     address, so anything else came from the person.
+ *     address (or the legacy `@matchday.local`), so anything else came
+ *     from the person.
  * Sessions are JWT (auth.ts), so there are no Session rows to consult.
  *
  * Second rule (createPlayer / addPlayerToMatch / the setup wizard): a
@@ -40,17 +44,19 @@ import { isGuestMembership } from "@/lib/guest-membership";
 import { db } from "./db";
 import { t, type Strings } from "./i18n/t";
 import { isClubApproved } from "./club-approval-state";
+import { isPlaceholderEmail } from "./placeholder-email";
 
-/** Every synthetic address MatchTime mints for a player it has not met. */
-const PLACEHOLDER_EMAIL = /@placeholder\.matchtime$|@matchtime\.local$/i;
-
-export function isPlaceholderEmail(email: string | null | undefined): boolean {
-  return !email || PLACEHOLDER_EMAIL.test(email);
-}
+/** Every synthetic address MatchTime mints for a player it has not met
+ *  (placeholder-email.ts, the one shared definition). */
+export { isPlaceholderEmail };
 
 export interface OwnershipFacts {
   email: string | null;
   onboarded: boolean;
+  /** Does the record hold a phone number? A phone is how a player signs in
+   *  (a WhatsApp code, or a link DM'd to it). Absent means unknown, and
+   *  unknown fails closed: `onboarded` then counts on its own. */
+  hasPhone?: boolean;
   password: string | null;
   emailVerified: Date | null;
   isSuperadmin: boolean;
@@ -74,10 +80,24 @@ export interface OwnershipFacts {
  */
 export const GUEST_PLACE_CAUSES = ["partner-ask", "organiser-pick", "bench-claim", "bench-moved-up", "rolling-squad", "format-switch"] as const;
 
-/** Has this person ever signed in as this record? (pure) */
+/**
+ * Can somebody sign in as this record? (pure)
+ *
+ * `onboarded` counts only while the record has a phone, or its phone is
+ * unknown (2026-12-08, the Eren merge at Sutton FC). Every sign-in a player
+ * has goes through the phone: the WhatsApp code and every sign-in link are
+ * sent to `User.phoneNumber`. A record that is onboarded but holds no phone,
+ * no OAuth account, no password, no verified email and only a placeholder
+ * address has no way in at all (the 30 legacy `@matchday.local` seeds of
+ * the 2026-04 Sutton rebuild are exactly this). Such a record is the club's
+ * like any placeholder: giving it a number creates the first sign-in rather
+ * than taking over somebody's. Once it has a phone, the 2026-10-18 rule is
+ * back in full: the club may not change the number of a record somebody
+ * signs in on.
+ */
 export function hasOwnSignIn(f: OwnershipFacts): boolean {
   return (
-    f.onboarded ||
+    (f.onboarded && f.hasPhone !== false) ||
     f.accountCount > 0 ||
     !!f.password ||
     !!f.emailVerified ||
@@ -122,6 +142,7 @@ export async function loadOwnershipFacts(userId: string): Promise<OwnershipFacts
     select: {
       email: true,
       onboarded: true,
+      phoneNumber: true,
       password: true,
       emailVerified: true,
       isSuperadmin: true,
@@ -148,6 +169,8 @@ export async function loadOwnershipFacts(userId: string): Promise<OwnershipFacts
   return {
     email: u.email,
     onboarded: u.onboarded,
+    // Only an explicit null is "no phone"; anything unloaded fails closed.
+    hasPhone: u.phoneNumber !== null,
     password: u.password,
     emailVerified: u.emailVerified,
     isSuperadmin: u.isSuperadmin,

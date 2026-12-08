@@ -164,7 +164,7 @@ import {
   removeProvisionalPlayer,
   addPlayerToMatch,
 } from "@/app/actions/players";
-import { clubOwnsUser, hasOwnSignIn } from "@/lib/player-account-guard";
+import { clubOwnsUser, hasOwnSignIn, isPlaceholderEmail } from "@/lib/player-account-guard";
 
 const ADMIN = "admin";
 const CLUB = "org-attacker";
@@ -248,6 +248,84 @@ describe("ownership (pure)", () => {
   });
 });
 
+// THE EREN CASE (Sutton FC, 2026-12-08). A legacy seed record:
+// onboarded=true from the 2026-04 Sutton rebuild, a `@matchday.local`
+// address, no phone, no password, no OAuth account, no verified email.
+// Nobody can sign in as it (sign-in is a code or link sent to the phone),
+// so `onboarded` alone must not make it somebody's own account.
+describe("a record nobody can sign in as is the club's, whatever `onboarded` says", () => {
+  const eren = {
+    email: "eren@matchday.local",
+    onboarded: true,
+    hasPhone: false,
+    password: null,
+    emailVerified: null,
+    isSuperadmin: false,
+    accountCount: 0,
+    memberships: [{ orgId: CLUB, guestFromOrgId: null }],
+  };
+  it("@matchday.local is one of MatchTime's placeholder addresses", () => {
+    expect(isPlaceholderEmail("eren@matchday.local")).toBe(true);
+    expect(isPlaceholderEmail("EREN@MATCHDAY.LOCAL")).toBe(true);
+    expect(isPlaceholderEmail("eren@matchday.local.evil.com")).toBe(false);
+    expect(isPlaceholderEmail("eren@gmail.com")).toBe(false);
+  });
+  it("Eren's exact shape has no sign in and is owned by his only club", () => {
+    expect(hasOwnSignIn(eren)).toBe(false);
+    expect(clubOwnsUser(eren, CLUB)).toBe(true);
+  });
+  it.each([
+    ["a phone (sign in by WhatsApp code or link)", { hasPhone: true }],
+    ["an unknown phone (fails closed)", { hasPhone: undefined }],
+    ["an OAuth account", { accountCount: 1 }],
+    ["a password", { password: "x" }],
+    ["a verified email", { emailVerified: new Date() }],
+    ["a real email", { email: "eren@gmail.com" }],
+    ["superadmin", { isSuperadmin: true }],
+  ])("still his own once he has %s", (_l, over) => {
+    expect(hasOwnSignIn({ ...eren, ...over })).toBe(true);
+    expect(clubOwnsUser({ ...eren, ...over }, CLUB)).toBe(false);
+  });
+  it("still not the club's when he is at another club too", () => {
+    expect(clubOwnsUser({ ...eren, memberships: [...eren.memberships, { orgId: OTHER, guestFromOrgId: null }] }, CLUB)).toBe(false);
+  });
+
+  describe("the actions", () => {
+    beforeEach(() => {
+      addUser("eren", { name: "Eren", email: "eren@matchday.local", onboarded: true, phoneNumber: null });
+      addMem("eren", CLUB);
+      addUser("dup", { name: null, email: "wa-447700900888@placeholder.matchtime", phoneNumber: "+447700900888" });
+      addMem("dup", CLUB);
+    });
+    it("the no-name duplicate with his number merges into Eren (the live refusal)", async () => {
+      expect(await mergePlayers(CLUB, "eren", "dup")).toEqual({ ok: true });
+      expect(mergeCore).toHaveBeenCalledWith(expect.anything(), "eren", "dup", expect.anything());
+    });
+    it("the club can fix his name, then give him his number (after which the number is his sign in)", async () => {
+      store.users.delete("dup");
+      expect(await updatePlayerName("eren", CLUB, "Eren K")).toEqual({ ok: true });
+      expect(await updatePlayerPhone("eren", CLUB, "+447700900888")).toEqual({ ok: true, phoneNumber: "+447700900888" });
+      expect(await updatePlayerName("eren", CLUB, "Someone")).toEqual({ ok: false, error: en.pg_err_player_owns_account });
+    });
+    it("once Eren has a number, he signs in with it, and the club can no longer change it or hand him another record's", async () => {
+      store.users.get("eren")!.phoneNumber = "+447700900333";
+      expect(await updatePlayerPhone("eren", CLUB, ATTACKER_PHONE)).toEqual({ ok: false, error: en.pg_err_player_owns_account });
+      expect(await updatePlayerName("eren", CLUB, "X")).toEqual({ ok: false, error: en.pg_err_player_owns_account });
+      expect(userUpdate).not.toHaveBeenCalled();
+    });
+    it.each([
+      ["an OAuth account", { accounts: 1 }],
+      ["a password", { password: "hash" }],
+      ["a verified email", { emailVerified: new Date() }],
+      ["a real email", { email: "eren@gmail.com" }],
+    ])("with %s the merge that would hand him the duplicate's number is refused", async (_l, over) => {
+      Object.assign(store.users.get("eren")!, over);
+      expect(await mergePlayers(CLUB, "eren", "dup")).toEqual({ ok: false, error: en.pg_err_player_owns_account });
+      expect(mergeCore).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("step 1: attaching a stranger by number is refused", () => {
   it("createPlayer with a number that belongs to someone outside the club attaches nobody and names nobody", async () => {
     const res = await createPlayer(CLUB, "Anything", VICTIM_PHONE);
@@ -320,7 +398,7 @@ describe("step 2: changing the number or name of a record the club does not own"
   });
 
   it("refuses a phone change on a record that signed in, even if only in this club", async () => {
-    addUser("mine", { name: "Mine", onboarded: true });
+    addUser("mine", { name: "Mine", onboarded: true, phoneNumber: "+447700900444" });
     addMem("mine", CLUB);
     const res = await updatePlayerPhone("mine", CLUB, ATTACKER_PHONE);
     expect(res).toEqual({ ok: false, error: en.pg_err_player_owns_account });

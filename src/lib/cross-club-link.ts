@@ -61,11 +61,12 @@ export async function loadCrossClubLinkFacts(
     email: string | null;
     password: string | null;
     onboarded: boolean | null;
+    phoneNumber?: string | null;
     emailVerified: Date | null;
     isSuperadmin: boolean | null;
   } | null = await tx.user.findUnique({
     where: { id: dropUserId },
-    select: { id: true, email: true, password: true, onboarded: true, emailVerified: true, isSuperadmin: true },
+    select: { id: true, email: true, password: true, onboarded: true, phoneNumber: true, emailVerified: true, isSuperadmin: true },
   });
   const dropMem: { guestFromOrgId: string | null; guestMatchId?: string | null } | null = await tx.membership.findUnique({
     where: { userId_orgId: { userId: dropUserId, orgId } },
@@ -109,7 +110,8 @@ export async function loadCrossClubLinkFacts(
       otherClubMemberships,
       rowsOutsideOrg: counts.reduce((a, b) => a + b, 0),
       // #314's definition (player-account-guard.ts `hasOwnSignIn`): onboarded
-      // (signed in by phone), an OAuth account, a password, a verified or
+      // (signed in by phone; with no phone and nothing else it is a legacy
+      // seed nobody signs in as, 2026-12-08), an OAuth account, a password, a verified or
       // real email, or a superadmin. Plus any Session row.
       hasOwnSignIn:
         sessions > 0 ||
@@ -117,6 +119,8 @@ export async function loadCrossClubLinkFacts(
           hasOwnSignIn({
             email: dropUser.email,
             onboarded: dropUser.onboarded === true,
+            // Only an explicit null is "no phone"; unloaded fails closed.
+            hasPhone: dropUser.phoneNumber !== null,
             password: dropUser.password,
             emailVerified: dropUser.emailVerified ?? null,
             isSuperadmin: dropUser.isSuperadmin === true,
