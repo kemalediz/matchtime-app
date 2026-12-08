@@ -8,11 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   POOL_DETAILS,
   applyDetails,
-  POOL_DISTANCE_ASK,
   detailsAskRefIds,
   detailsInScope,
   detailsSummary,
-  distanceAskDue,
   distanceAskRefId,
   hoursPending,
   secondAskDue,
@@ -197,37 +195,9 @@ describe("applyDetails: how far he will travel", () => {
   });
 });
 
-describe("the one-off distance question to members who never gave one (Kemal, 8 Dec 14:17)", () => {
-  const base = {
-    status: "active",
-    consentAt: new Date("2026-11-20T10:00:00Z"),
-    staffTest: false,
-    hasPhone: true,
-    maxMiles: 3,
-    answeredSinceDistanceAsked: false,
-    askedSinceDistanceAsked: false,
-    distanceAskQueued: false,
-  };
-  it("an active, consented member on the default 3 miles who was never asked: due", () => {
-    expect(distanceAskDue(base)).toBe(true);
-  });
-  it("not active (paused, stopped, waiting to confirm), no consent, a staff test or no number: never", () => {
-    for (const status of ["paused", "stopped", "pending-verify"]) expect(distanceAskDue({ ...base, status })).toBe(false);
-    expect(distanceAskDue({ ...base, consentAt: null })).toBe(false);
-    expect(distanceAskDue({ ...base, staffTest: true })).toBe(false);
-    expect(distanceAskDue({ ...base, hasPhone: false })).toBe(false);
-  });
-  it("a distance other than the default means he gave one: never", () => {
-    for (const maxMiles of [1, 5, 10, 15]) expect(distanceAskDue({ ...base, maxMiles })).toBe(false);
-  });
-  it("asked or answered since the question started asking the distance (8 Dec), or this one queued already: never", () => {
-    expect(distanceAskDue({ ...base, answeredSinceDistanceAsked: true })).toBe(false);
-    expect(distanceAskDue({ ...base, askedSinceDistanceAsked: true })).toBe(false);
-    expect(distanceAskDue({ ...base, distanceAskQueued: true })).toBe(false);
-  });
+describe("the one-off distance question's refIds (Kemal, 8 Dec 14:17)", () => {
   it("its own refId, once per profile, under the later question's purpose so his answer reaches the same reader", () => {
     expect(distanceAskRefId("p1")).toBe("pool-details-ask:p1:distance");
     expect(detailsAskRefIds("p1")).toEqual(["pool-details-ask:p1", "pool-details-ask:p1:distance"]);
-    expect(POOL_DISTANCE_ASK.askedSince.toISOString()).toBe("2026-12-08T12:19:16.000Z");
   });
 });

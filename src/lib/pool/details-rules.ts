@@ -24,8 +24,8 @@
  *                   validator runs again before anything is saved.
  *   travelMilesFrom the miles he said, on the form's own choices.
  *   detailsSummary  what is saved, for the one reply that says so.
- *   distanceAskDue  the ONE-OFF distance question (8 Dec 2026,
- *                   scripts/pool-distance-ask-once.ts) is due for him.
+ *   distanceAskRefId the ONE-OFF distance question's refId (8 Dec 2026;
+ *                   who is asked: `distance-ask-rules.ts`).
  *
  * HOW FAR HE WILL TRAVEL (Kemal, 2026-12-08): the short form never asks it,
  * so every short-form profile sat on the default 3 miles and a player 11.7
@@ -46,7 +46,7 @@
  */
 import { WEEK_ORDER } from "./form-state";
 import type { AvailabilityRange, PoolTravelMiles } from "./rules";
-import { DEFAULT_POOL_TRAVEL_MILES, POOL_TRAVEL_MILES, parseMinutes } from "./rules";
+import { POOL_TRAVEL_MILES, parseMinutes } from "./rules";
 import { DEFAULT_POOL_SPORT, SPORT_LEVELS, formatsOf, type PoolSportChoiceKey, type SportLevel } from "./sports";
 
 export const POOL_DETAILS = Object.freeze({
@@ -72,34 +72,6 @@ export const distanceAskRefId = (profileId: string) => `pool-details-ask:${profi
  *  `DETAILS_ASK_PURPOSE`: the later question and the distance one. */
 export const detailsAskRefIds = (profileId: string): string[] => [detailsAskRefId(profileId), distanceAskRefId(profileId)];
 
-export const POOL_DISTANCE_ASK = Object.freeze({
-  /** When the welcome's and the later question started asking the distance
-   *  (commit 3b6aa7d0). A question sent, or an answer saved, since then
-   *  means he was asked already. */
-  askedSince: new Date("2026-12-08T12:19:16Z"),
-});
-
-/**
- * The one-off distance question is due: an ACTIVE, consented member with a
- * number, not a staff test, still on the default travel distance, never
- * asked about it (no details question or welcome since the distance went
- * in, no answer saved since then, this one never queued). Everything else
- * means he gave a distance, was asked one, or may not be messaged.
- */
-export function distanceAskDue(p: {
-  status: string;
-  consentAt: Date | null;
-  staffTest: boolean;
-  hasPhone: boolean;
-  maxMiles: number;
-  answeredSinceDistanceAsked: boolean;
-  askedSinceDistanceAsked: boolean;
-  distanceAskQueued: boolean;
-}): boolean {
-  if (p.status !== "active" || !p.consentAt || p.staffTest || !p.hasPhone) return false;
-  if (p.maxMiles !== DEFAULT_POOL_TRAVEL_MILES) return false;
-  return !p.answeredSinceDistanceAsked && !p.askedSinceDistanceAsked && !p.distanceAskQueued;
-}
 
 const WHOLE_DAY = 24 * 60;
 
