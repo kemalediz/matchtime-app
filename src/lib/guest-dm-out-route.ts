@@ -38,6 +38,7 @@
  */
 import { db } from "./db";
 import { GUEST_MEMBER_WHERE, ORDINARY_MEMBER_WHERE, partnerHomeClubOf } from "./guest-membership";
+import { hasPoolProfile } from "./pool/friend-profile";
 
 const LIVE: Array<"UPCOMING" | "TEAMS_GENERATED" | "TEAMS_PUBLISHED"> = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"];
 
@@ -116,5 +117,5 @@ export async function dmOutReachesGuestMatch(userId: string, matchId: string, no
   // A pool offer or a friend link: the pool reader, unless an organiser
   // placed him on any game (1 would take his OUT there).
   if (byOrganiser.length > 0) return false;
-  return (await db.poolProfile.count({ where: { userId } })) > 0;
+  return hasPoolProfile(userId);
 }

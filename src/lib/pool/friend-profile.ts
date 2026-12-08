@@ -14,6 +14,12 @@ export async function friendPoolFacts(userId: string, orgId: string): Promise<{ 
   return { language: profile?.language ?? null, displayName: profile?.displayName ?? null, blockedByClub: !!block };
 }
 
+/** Whether he has a pool profile at all (the guest DM OUT route asks this,
+ *  `guest-dm-out-route.ts`). */
+export async function hasPoolProfile(userId: string): Promise<boolean> {
+  return (await db.poolProfile.count({ where: { userId } })) > 0;
+}
+
 export async function markPoolActive(userId: string, now: Date): Promise<void> {
   await db.poolProfile.updateMany({ where: { userId }, data: { lastActiveAt: now } });
 }
