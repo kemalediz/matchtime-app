@@ -1145,3 +1145,40 @@ Approvals since the morning: Banstead, Kingswood & Nork post APPROVED (LIVE). Ri
 WhatsApp: nothing sent or queued (7 Dec no-send rule). Ray's son: no reply to the age question yet, no booking.
 RUNNING COUNT (today): joined 8. Posts today 12: LIVE 6 (Leatherhead, Surrey News, SW London community, London What's on, Merton & Sutton, Banstead Kingswood & Nork), PENDING 5 (Riddlesdown, Tooting, Bromley and Croydon, What is on in Sutton, That Surrey Life), DECLINED 1 (New Malden). $0.
 Next: Tue 8 Dec daily expansion; Wed 9 Dec Nextdoor; Fri 11 Dec Morden News and Views, Surrey News; Surrey & Hampshire once approved.
+
+## Tue 8 Dec daily expansion (~10:00 to 11:10, CS2)
+Prod read only (08:40, 10:00, 11:01, 11:07): Sutton FC Tue 8 Dec 21:30, 7-a-side, Goals North Cheam: 12/14 confirmed (2 places), 1 dropped, bench 0, no fee. Next Sutton match Tue 15 Dec 21:30 (cmtbrql0h0006009kihhtu153), 0/14, not posted yet (no per-game code for it).
+Text (fb1 "in Sutton" / "in Sutton, Surrey"; fb2 "near Sutton, South London" outside Sutton): "⚽ Players needed in Sutton / Tonight, Tuesday 8 Dec, 9:30pm: friendly 7-a-side at Goals North Cheam (SM3 9BY). 2 places open. / All levels, 18 and over. Your first game is free. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=fb1|fb2&g=727b3d0d". my_pending_content empty before every post; text zoomed and read back in the composer, card "Tuesday 7-a-side in Sutton, first game free" checked each time; no autocomplete changes.
+Weekly groups (last posted Tue 1 Dec, weekly cadence kept):
+- Sutton Connected (suttonconnected, fb1): POSTED ~10:05, LIVE (Published 5).
+- Sutton and Surrey News and information (1943332982711738, fb2): POSTED, LIVE (Published 5).
+- Wallington UK - News, Events (welovewonderfulwallington, fb1): POSTED, LIVE (Published 5).
+- Sutton, Surrey - United Kingdom 6.9K (1385271422481689, fb2): POSTED, LIVE (Published 5).
+- Players & Friendlies South London-North Kent (959561385957722, fb2): POSTED, LIVE (Published 5).
+- WHATS ON IN SUTTON (1405763439641012, fb1): POSTED, LIVE (Published 5).
+- The Wallington News (TheWallingtonNews, fb2): POSTED, PENDING admin approval.
+- Croydon's Best Events (411432218887097, fb1): POSTED, LIVE (Published 2).
+- Richmond and Kingston Upon Thames Community and Business Group (RichmondAndKingston, fb2): POSTED, LIVE (Published 2).
+- New Malden - It takes a village (2655003214767480, fb2): POSTED, LIVE (Published 2).
+- Kingston Upon Thames (2268960680, fb2; the 1 Dec post was approved): POSTED, LIVE (Published 2).
+- Sutton, Surrey - United Kingdom 69K (1630132867312401): today's "Tuesday Weekly Advertising" thread by Laurence Lowne (permalink 4746970332295290, posted ~09:50, found via his group profile; group search does not list it). COMMENT posted ~10:40 with the same text, fb1, shown "a few seconds ago" (comments 18 to 19).
+Newly approved since last night:
+- TADWORTH COMMUNITY GROUP (202577033199278, private 8.4K, Preston Hawe estate area, local service adverts OK): membership approved; POSTED fb1, LIVE ("Just now" in the feed, pending empty).
+- Chessington, Surbiton, Epsom, Claygate News & Events Surrey: participation approved, but business ads MONDAYS only. Post Mon 14 Dec (for Tue 15 Dec).
+- Surrey & Hampshire community Chat (1335705900634503): a "Now you can post" welcome came yesterday, but my_pending_content still says participant review pending. Not posted.
+Searched: New Addington, South London advertise events, London business advertising, events in South London, Crystal Palace/South Norwood, Sydenham/Penge, Surrey community events, Surrey business advertising Reigate, Business networking London. About and rules read before each join.
+JOINED (8, all public, no questions):
+- Business Advertising - London & South England (no rules) (londonsouthenglandbusinesses, 16.2K, advertise businesses in London and the South of England, no rules): JOINED. POSTED fb2, LIVE (Published 1).
+- London Business Advertising (666124963490603, 21.1K, "Live in and around London? Advertise your business", rules: kindness, genuine profile): JOINED. POSTED fb2, LIVE (Published 1).
+- Events in South London (1398770477115402, 1.4K, share South London events): JOINED. POSTED fb2, PENDING then APPROVED (notification), LIVE.
+- Events in London (528698160518791, 11.1K, events, no rules): JOINED. POSTED fb2, PENDING then APPROVED (notification), LIVE.
+- Crystal Palace & South Norwood Adverts (872398992826287, 3.7K, "Ask, advertise, sell, swap", no rules): JOINED. POSTED fb2, PENDING then APPROVED (notification), LIVE.
+- Surrey UK Stall Holders And Small Businesses (892708274158315, 4.5K, no rules): JOINED. POSTED fb1 ("in Sutton, Surrey"), PENDING (new participant review).
+- Surrey Business Advertising (Reigate, Horley, Crawley & Surrounding Areas) (841078435936028, 19.0K, business adverts only, Surrey people and businesses): JOINED; welcome and rules dialog acknowledged. POSTED fb1 ("in Sutton, Surrey"), PENDING then APPROVED (notification), LIVE.
+- London Business Network (1391496631116364, 13.5K, London business owners network, no rules): JOINED. POSTED fb2, LIVE (Published 1).
+SKIPPED: New Addington Businesses (255052327911163, "keep it local", New Addington businesses), London Events (148028565389759, rule 1 no promotions), SYDENHAM LOCAL (SE26 discoveries only), Surrey Business & Service Providers (surreybusiness, CC directory listing required), Surrey Community Group (141075049397902, no promotions), London and area business advertising (249770055130745, rule 1 no promotions), Organisers and Stall Holders, Sydenham and Penge local groups (local only).
+Facebook comments on our posts: none in notifications. Photo tags (Redhill Business Link, Warlingham group): not opened.
+Nextdoor (Tuesday, no post): on the Wed 2 Dec post (5 places, Event card) Ray Rehman's thread: he said his son is 24 and has signed up; "cool all done thanks"; our reply said he is on the list. Kemal himself commented ~09:30 today: "Hi Ray, tonight there is a match, i think Matchtime sent a message about that". Susan Adams and Ray Rehman reacted (~09:00). The 8 Dec Event reminder fired ("Your event is today"). No other comments. Note: that 2 Dec post's link reads "matchtime.ai/play?nd&g=727b3d0d" (Nextdoor strips "src=", known; /play reads bare ?nd).
+Other platforms: none (no new free noticeboards; nothing needing an account).
+RUNNING COUNT (today): joined 8 (all members; 1 post in participant review). Posts today 20 plus 1 thread comment: LIVE 18 (11 weekly groups minus Wallington News = 10, Tadworth, Business Advertising London & South England, London Business Advertising, Events in South London, Events in London, Crystal Palace & South Norwood Adverts, Surrey Business Advertising Reigate, London Business Network), PENDING 2 (The Wallington News, Surrey UK Stall Holders). 69K thread comment LIVE. $0.
+Next: nightly 19:07 check (recount; bump only if places still open); Wed 9 Dec Nextdoor (point at Tue 15 Dec if tonight fills), Woodmansterne and Hackbridge (Wednesday); Fri 11 Dec Morden News and Views, Surrey News; Mon 14 Dec Chessington Surbiton Epsom Claygate and the Monday groups; Surrey & Hampshire community Chat once review clears; Tue 15 Dec weekly groups again.
