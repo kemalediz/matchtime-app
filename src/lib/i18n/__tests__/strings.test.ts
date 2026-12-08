@@ -2033,6 +2033,7 @@ const SAMPLES: SampleArgs = {
   xaskw_ambiguous: { ref: "MTREF", choice: "CHOICELIST" },
   xask_picked_dm: { asker: "FNFCLUB", day: "DAYLABEL", venue: "VENUEX", fee: "FEEX", payLink: true, out: true },
   guest_matchday_dm: { club: "FNFCLUB", day: "DAYLABEL", venue: "VENUEX", team: "TEAMX", fee: "FEEX", payLink: true, out: true },
+  guest_teams_line: { club: "FNFCLUB", team: "TEAMX" },
   xask_guests_title: null,
   xask_guest_row: { name: "NAMEX", club: "SUTTONCLUB" },
   xask_keep_button: { club: "FNFCLUB" },

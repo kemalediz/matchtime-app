@@ -1326,14 +1326,14 @@ export const en = {
     const head = `🤝 *Partner clubs: how it works*`;
     const n = p.active === 1 ? `1 partner club` : `${p.active} partner clubs`;
     if (p.audience === "admin") {
-      const body = `Partner clubs lend each other players. Once you're paired, an organiser can ask your partner clubs and the player pool for players, together or separately, on WhatsApp or on the match page. Their players who answer go on your bench as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. Your players can answer their asks too.`;
+      const body = `Partner clubs lend each other players. Once you're paired, an organiser can ask your partner clubs and the player pool for players, together or separately, on WhatsApp or on the match page. Their players who answer go on your bench as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when your club sends one, and the rating request after the game. Your players can answer their asks too.`;
       const status =
         p.active === 0
           ? `❌ Your club has no partner clubs yet. Find clubs near you and send a request on your settings page:\n${p.url}`
           : `✅ It's on: your club has ${n}. Ask me in your club's WhatsApp group (for example *@Match Time find players from partner clubs for Thursday*), or tick them on the match page. Your partner clubs are here:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Your club can team up with nearby clubs to lend each other players. When a partner club is a player short, its ask may be posted here: if you fancy a game, reply IN to that post or tap its link, and MatchTime confirms with you by DM. An IN that isn't a reply to the ask is for our own game. When we're short, their players may join our bench as guests. Playing for a partner club? You're not in their group, so MatchTime DMs you a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. After you play for a partner club, MatchTime DMs you once with a link to join the player pool, if you'd like more games.`;
+    const body = `Your club can team up with nearby clubs to lend each other players. When a partner club is a player short, its ask may be posted here: if you fancy a game, reply IN to that post or tap its link, and MatchTime confirms with you by DM. An IN that isn't a reply to the ask is for our own game. When we're short, their players may join our bench as guests. Playing for a partner club? You're not in their group, so MatchTime DMs you a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. You also get the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when the club sends one, and the rating request after the game. After you play for a partner club, MatchTime DMs you once with a link to join the player pool, if you'd like more games.`;
     const status =
       p.active === 0
         ? `❌ This club has no partner clubs yet.` + (p.audience === "group" ? ` An admin can find clubs nearby on the settings page:\n${p.url}` : ``)
@@ -1357,7 +1357,7 @@ export const en = {
     const head = `🌍 *The MatchTime player pool: how it works*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then.`;
+      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when your club sends one, and the rating request after the game.`;
       const status = !p.platformOpen
         ? `⏳ The pool isn't open yet. Once it opens, you can switch it on for your club in your settings.`
         : !p.clubFlag
@@ -6240,6 +6240,10 @@ export const en = {
    *  published, else null. */
   guest_matchday_dm: (p: { club: string; day: string; venue: string | null; team: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
     `⚽ Reminder: you're playing for *${p.club}*: ${p.day}${guestVenueEn(p.venue)}.${p.team ? ` You're on *${p.team}*.` : ""}${guestTailEn(p)}`,
+  /** Under the team sheet a guest gets by DM (8 Dec 2026, guest-matchday.ts):
+   *  his side, or that he is in but on no team yet. */
+  guest_teams_line: (p: { club: string; team: string | null }) =>
+    p.team ? `You're playing for *${p.club}* on *${p.team}*.` : `You're in for *${p.club}* but not on a team yet.`,
   xask_guests_title: "Guests on this game",
   xask_guest_row: (p: { name: string; club: string }) => `${p.name}, guest from ${p.club}`,
   xask_keep_button: (p: { club: string }) => `Add to ${p.club}`,

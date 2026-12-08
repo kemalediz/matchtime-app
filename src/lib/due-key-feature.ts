@@ -58,6 +58,8 @@ export function featureForDueKey(key: string): DueKeyFeature | null {
   if (seg.startsWith("format-up")) return "attendance";
   // The guests' match-day DM (8 Dec 2026): where and when his game is.
   if (seg.startsWith("guest-matchday")) return "attendance";
+  // His team sheet by DM (8 Dec 2026): teams exist only where they are made.
+  if (seg.startsWith("guest-teams")) return "teamBalancing";
   if (seg.startsWith("bench-prompt")) return "bench";
   if (seg.startsWith("mom-")) return "momVoting";
   if (seg.startsWith("badges")) return "badgeAnnouncements";

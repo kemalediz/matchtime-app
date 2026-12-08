@@ -184,14 +184,16 @@ export function badgeLedgerOf(instr: unknown): BadgeLedgerRow[] | null {
 /**
  * Server-side bookkeeping never reaches the Pi: the badges ledger, the
  * roster-shown and week-list markers, and a Man of the Match post's stored
- * result (`momResult`, 2026-11-16), whatever the instruction's kind. (From 2026-10-14
+ * result (`momResult`, 2026-11-16) and a guest DM's team-sheet marker
+ * (`teamsShown`, 2026-12-08), whatever the instruction's kind. (From 2026-10-14
  * to 2026-10-16 a club whose organisers announce got its badges post in
  * the admin group or by DM, carrying the ledger; since then every club's
  * badges post goes in the players' group, but any kind is still handled.)
  */
 export function withoutServerBookkeeping<T extends object>(instr: T): T {
-  if (!("badgeLedger" in instr || "rosterShown" in instr || "weekListShown" in instr || "momResult" in instr)) return instr;
-  const rest = { ...instr } as T & { badgeLedger?: unknown; rosterShown?: unknown; weekListShown?: unknown; momResult?: unknown };
+  if (!("badgeLedger" in instr || "rosterShown" in instr || "weekListShown" in instr || "momResult" in instr || "teamsShown" in instr)) return instr;
+  const rest = { ...instr } as T & { badgeLedger?: unknown; rosterShown?: unknown; weekListShown?: unknown; momResult?: unknown; teamsShown?: unknown };
+  delete rest.teamsShown;
   delete rest.badgeLedger;
   delete rest.rosterShown;
   delete rest.weekListShown;

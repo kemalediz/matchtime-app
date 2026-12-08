@@ -1107,14 +1107,14 @@ export const tr: Strings = {
   onbHelpPartners: (p) => {
     const head = `🤝 *Partner kulüpler nasıl çalışır*`;
     if (p.audience === "admin") {
-      const body = `Partner kulüpler birbirine oyuncu verir. Eşleştikten sonra bir organizatör, partner kulüplerinizden ve oyuncu havuzundan birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından oyuncu isteyebilir. Yanıt veren oyuncular yedek listenize misafir olarak girer. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Sizin oyuncularınız da onların isteklerine yanıt verebilir.`;
+      const body = `Partner kulüpler birbirine oyuncu verir. Eşleştikten sonra bir organizatör, partner kulüplerinizden ve oyuncu havuzundan birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından oyuncu isteyebilir. Yanıt veren oyuncular yedek listenize misafir olarak girer. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır. Sizin oyuncularınız da onların isteklerine yanıt verebilir.`;
       const status =
         p.active === 0
           ? `❌ Kulübünün henüz partner kulübü yok. Yakınındaki kulüpleri bul ve ayarlar sayfasından istek gönder:\n${p.url}`
           : `✅ Açık: kulübünün ${p.active} partner kulübü var. Kulübünün WhatsApp grubunda benden iste (örneğin *@Match Time perşembe için partner kulüplerden oyuncu bul*) ya da maç sayfasında onları işaretle. Partner kulüplerin burada:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Kulübümüz yakındaki kulüplerle birbirine oyuncu vermek için eşleşebilir. Bir partner kulübün bir oyuncusu eksik olduğunda isteği buraya gelebilir: oynamak istersen o mesajı yanıtlayıp VARIM yaz ya da bağlantısına dokun, MatchTime sana özelden döner. İsteğe yanıt olmayan bir VARIM bizim kendi maçımız içindir. Biz eksik kalınca da onların oyuncuları yedek listemize misafir olarak girebilir. Bir partner kulüpte mi oynuyorsun? Onların grubunda olmadığın için MatchTime saati, sahayı ve belirlenmişse ücreti sana bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Bir partner kulüpte oynadıktan sonra MatchTime sana bir kez, daha çok maç istersen oyuncu havuzuna katılman için bir bağlantı gönderir.`;
+    const body = `Kulübümüz yakındaki kulüplerle birbirine oyuncu vermek için eşleşebilir. Bir partner kulübün bir oyuncusu eksik olduğunda isteği buraya gelebilir: oynamak istersen o mesajı yanıtlayıp VARIM yaz ya da bağlantısına dokun, MatchTime sana özelden döner. İsteğe yanıt olmayan bir VARIM bizim kendi maçımız içindir. Biz eksik kalınca da onların oyuncuları yedek listemize misafir olarak girebilir. Bir partner kulüpte mi oynuyorsun? Onların grubunda olmadığın için MatchTime saati, sahayı ve belirlenmişse ücreti sana bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulüp gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alırsın. Bir partner kulüpte oynadıktan sonra MatchTime sana bir kez, daha çok maç istersen oyuncu havuzuna katılman için bir bağlantı gönderir.`;
     const status =
       p.active === 0
         ? `❌ Bu kulübün henüz partner kulübü yok.` + (p.audience === "group" ? ` Bir yönetici yakındaki kulüpleri ayarlar sayfasında bulabilir:\n${p.url}` : ``)
@@ -1126,7 +1126,7 @@ export const tr: Strings = {
     const head = `🌍 *MatchTime oyuncu havuzu nasıl çalışır*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra.`;
+      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.`;
       const status = !p.platformOpen
         ? `⏳ Havuz henüz açılmadı. Açılınca kulübün için ayarlardan açabilirsin.`
         : !p.clubFlag
@@ -4481,6 +4481,8 @@ export const tr: Strings = {
   xask_picked_dm: (p) => `✅ *${p.asker}* için oynuyorsun: ${p.day}${guestVenueTr(p.venue)}.${guestTailTr(p)}`,
   guest_matchday_dm: (p) =>
     `⚽ Hatırlatma: *${p.club}* için oynuyorsun: ${p.day}${guestVenueTr(p.venue)}.${p.team ? ` Takımın: *${p.team}*.` : ""}${guestTailTr(p)}`,
+  guest_teams_line: (p) =>
+    p.team ? `*${p.club}* için oynuyorsun, takımın: *${p.team}*.` : `*${p.club}* kadrosundasın ama henüz bir takımda değilsin.`,
   xask_guests_title: "Bu maçtaki misafirler",
   xask_guest_row: (p) => `${p.name}, misafir: ${p.club}`,
   xask_keep_button: (p) => `${p.club} kulübüne ekle`,

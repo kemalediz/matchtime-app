@@ -53,7 +53,7 @@ import {
 } from "./recruit-chase";
 import { composeChaseText, type ChaseKind } from "./message-analyzer";
 import { resolveTeamLabels } from "./team-labels";
-import { guestMatchdayDms } from "./guest-matchday";
+import { guestGearReminderDms, guestMatchdayDms, guestRatingContext } from "./guest-matchday";
 import {
   buildDirectPayCollectorNudge,
   buildFeeAskDm,
@@ -308,6 +308,10 @@ export type DueInstruction =
       text: string;
       matchId?: string;
       targetUser?: string;
+      /** A guest's match-day DM that carries the team sheet (guest-matchday.ts):
+       *  /api/whatsapp/due-posts records this key when it claims the DM.
+       *  Server-side; stripped before the Pi sees it. */
+      teamsShown?: { key: string };
       /** A badges post relayed to an admin by DM (organisers announce,
        *  2026-10-14 to 2026-10-16; nothing emits it now, badges post in the
        *  players' group): as on `group-message`. Server-side; stripped
@@ -3309,24 +3313,27 @@ async function computeForMatch(
   //       chases. The organisers were told nothing is posted for its games.
   //       A month in sign-up still gets it: its game is on, and the reminder
   //       counts nobody.
+  //       GUESTS (Kemal, 8 Dec 2026): a guest is not in the group, so each
+  //       live confirmed guest who has not opted out of match DMs gets the
+  //       same words by DM, in his language, on his own claim
+  //       `<matchId>:football-gear-reminder:<userId>` (guest-matchday.ts),
+  //       whether or not the group's post has gone yet.
   {
     const key = `${matchId}:football-gear-reminder`;
     const isFootball = sport.name.trim().toLowerCase().startsWith("football");
-    if (
+    const gearDue =
       features.gearReminder !== false &&
       !heldMonth &&
-      !sentKeys.has(key) &&
       isFootball &&
       hoursUntilMatch <= 2 &&
       hoursUntilMatch >= 1.5 &&
-      (m.status === "UPCOMING" || m.status === "TEAMS_GENERATED" || m.status === "TEAMS_PUBLISHED")
-    ) {
-      out.push({
-        kind: "group-message",
-        key,
-        matchId,
-        text: buildGearReminder({ timeLabel: format(m.date, "HH:mm"), venue: activity.venue, lang }),
-      });
+      (m.status === "UPCOMING" || m.status === "TEAMS_GENERATED" || m.status === "TEAMS_PUBLISHED");
+    const gearText = (l: Lang | string | null) => buildGearReminder({ timeLabel: format(m.date, "HH:mm"), venue: activity.venue, lang: l });
+    if (gearDue && !sentKeys.has(key)) {
+      out.push({ kind: "group-message", key, matchId, text: gearText(lang) });
+    }
+    if (gearDue) {
+      out.push(...(await guestGearReminderDms(m, { now, sentKeys, quiet: features.quietHours, text: gearText })));
     }
   }
 
@@ -3809,6 +3816,11 @@ async function computeForMatch(
         // 2026-09-22 Kemal finished at 23:42 and Sait at 23:10, and both
         // were DMed at 08:06 anyway.
         const { engaged } = await loadRatingEngagement();
+        // A partner guest (8 Dec 2026): his home club's language and his
+        // home club's rating opt-out, as his match-day DM. One read, only
+        // for those about to be asked; anyone else keeps the club's rules.
+        const toAsk = rateDmCandidates.filter((a) => !engaged.has(a.userId) && !sentKeys.has(`${matchId}:rate-dm:${a.userId}`));
+        const guestCtx = await guestRatingContext(activity.orgId, matchId, toAsk.map((a) => a.userId));
 
         for (const a of confirmed) {
           if (!a.user.phoneNumber) continue;
@@ -3817,6 +3829,9 @@ async function computeForMatch(
           if (engaged.has(a.userId)) continue;
           const key = `${matchId}:rate-dm:${a.userId}`;
           if (sentKeys.has(key)) continue;
+          const guest = guestCtx.get(a.userId);
+          if (guest?.optedOut) continue;
+          const dmLang = guest?.lang ?? lang;
           const token = signMagicLinkToken({
             userId: a.userId,
             purpose: "rate-match",
@@ -3840,8 +3855,8 @@ async function computeForMatch(
             phone: a.user.phoneNumber.replace(/^\+/, ""),
             text: buildRatingDm({
               activityName: activity.name,
-              dateLabel: dayLabel(lang, m.date),
-              lang,
+              dateLabel: dayLabel(dmLang, m.date),
+              lang: dmLang,
               mvpLabel: sport.mvpLabel,
               rateUrl: await buildShortMagicLinkUrl(token),
               statsUrl: await buildShortMagicLinkUrl(statsToken),
@@ -3866,8 +3881,10 @@ async function computeForMatch(
         // (the whole squad rated overnight) the promo does not post at
         // all, which is right: it announces DMs that in that case nobody
         // received.
+        // A partner guest opted out at home is never asked, so the promo
+        // does not wait for him.
         const expectedRateDmKeys = rateDmCandidates
-          .filter((a) => !engaged.has(a.userId))
+          .filter((a) => !engaged.has(a.userId) && !guestCtx.get(a.userId)?.optedOut)
           .map((a) => `${matchId}:rate-dm:${a.userId}`);
         const allRateDmsSent =
           expectedRateDmKeys.length > 0 &&
@@ -3944,9 +3961,12 @@ async function computeForMatch(
             firstDmAt.set(r.key.slice(rateDmPrefix.length), new Date(r.createdAt));
           }
         }
+        // A partner guest's reminder in his home club's language, as his first DM.
+        const reminderGuests = await guestRatingContext(activity.orgId, matchId, candidates.map((a) => a.userId));
         for (const a of candidates) {
           if (!a.user.phoneNumber) continue;
           if (rated.has(a.userId)) continue;
+          if (reminderGuests.get(a.userId)?.optedOut) continue;
           const due = dueRatingReminder({
             matchAt: m.date,
             windowHours,
@@ -3969,7 +3989,7 @@ async function computeForMatch(
             activityName: activity.name,
             mvpLabel: sport.mvpLabel,
             url: await buildShortMagicLinkUrl(token),
-            lang,
+            lang: reminderGuests.get(a.userId)?.lang ?? lang,
             ...(momByOrganisers ? { momVote: false } : {}),
           });
           out.push({

@@ -16,18 +16,25 @@ const dbMock = vi.hoisted(() => ({
   membership: { findMany: vi.fn() },
   organisation: { findMany: vi.fn() },
   match: { findUnique: vi.fn() },
+  sentNotification: { findMany: vi.fn() },
 }));
 vi.mock("../db", () => ({ db: dbMock }));
 const outRoute = vi.hoisted(() => ({ dmOutReachesGuestMatch: vi.fn() }));
 vi.mock("../guest-dm-out-route", () => outRoute);
 
-import { guestMatchdayDms } from "../guest-matchday";
+import { guestGearReminderDms, guestMatchdayDms, guestRatingContext } from "../guest-matchday";
+import { guestTeamsFingerprint } from "../guest-matchday-rules";
 
 const KICKOFF = new Date("2026-12-08T21:30:00Z");
 const AT_17 = new Date("2026-12-08T17:05:00Z");
 
 type Row = { userId: string; status: string; phone?: string | null };
-const att = (r: Row) => ({ userId: r.userId, status: r.status, user: { phoneNumber: r.phone === undefined ? `+4477009${r.userId.padEnd(5, "0").slice(0, 5)}` : r.phone } });
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const att = (r: Row) => ({
+  userId: r.userId,
+  status: r.status,
+  user: { name: cap(r.userId), phoneNumber: r.phone === undefined ? `+4477009${r.userId.padEnd(5, "0").slice(0, 5)}` : r.phone },
+});
 
 function game(over: { status?: string; venue?: string; fee?: number | null; collects?: boolean; rows?: Row[]; teams?: Array<{ userId: string; team: string }> } = {}) {
   return {
@@ -43,7 +50,7 @@ function game(over: { status?: string; venue?: string; fee?: number | null; coll
       { userId: "deniz", status: "BENCH" },
       { userId: "emre", status: "DROPPED" },
     ]).map(att),
-    teamAssignments: over.teams ?? [],
+    teamAssignments: (over.teams ?? []).map((x) => ({ ...x, user: { name: cap(x.userId) } })),
     activity: {
       orgId: "sutton",
       venue: over.venue ?? "Goals Sutton",
@@ -78,6 +85,7 @@ beforeEach(() => {
   });
   dbMock.organisation.findMany.mockResolvedValue([{ id: "fnf", language: "tr" }]);
   dbMock.match.findUnique.mockResolvedValue(null);
+  dbMock.sentNotification.findMany.mockResolvedValue([]);
   outRoute.dmOutReachesGuestMatch.mockResolvedValue(true);
 });
 
@@ -162,15 +170,158 @@ describe("what it says", () => {
     expect(dms[0].text).toMatch(/^⚽ Reminder: you're playing for \*Sutton FC\*: Tue 8 Dec, 21:30\. £8/);
   });
 
-  it("teams published: his side's name, in his language; teams only generated: no team", async () => {
+  it("teams made (generated or published): his side's name, in his language, the same rule as the group", async () => {
     const teams = [
       { userId: "cem", team: "RED" },
       { userId: "sidney", team: "YELLOW" },
     ];
-    const pub = Object.fromEntries((await run(game({ status: "TEAMS_PUBLISHED", teams }))).map((d) => [d.targetUser, d.text]));
-    expect(pub.cem).toContain("You're on *Red*.");
-    expect(pub.sidney).toContain("Takımın: *Sarı*.");
-    const gen = await run(game({ status: "TEAMS_GENERATED", teams }));
-    for (const d of gen) expect(d.text).not.toMatch(/You're on|Takımın/);
+    for (const status of ["TEAMS_GENERATED", "TEAMS_PUBLISHED", "UPCOMING"]) {
+      const by = Object.fromEntries((await run(game({ status, teams }))).map((d) => [d.targetUser, d.text]));
+      expect(by.cem).toContain("You're on *Red*.");
+      expect(by.sidney).toContain("Takımın: *Sarı*.");
+    }
+  });
+});
+
+const TEAMS = [
+  { userId: "cem", team: "RED" },
+  { userId: "bob", team: "RED" },
+  { userId: "sidney", team: "YELLOW" },
+];
+const fp = (u: string, sheet = TEAMS) => guestTeamsFingerprint(u, sheet);
+const MATCHDAY_SENT = ["m1:guest-matchday:cem", "m1:guest-matchday:sidney"];
+
+describe("the team sheet folded into the match-day DM", () => {
+  it("teams exist before his match-day DM: it carries the sheet, and records the sheet as his", async () => {
+    const dms = await run(game({ teams: TEAMS }));
+    const cem = dms.find((d) => d.targetUser === "cem")!;
+    expect(cem.key).toBe("m1:guest-matchday:cem");
+    expect(cem.text).toBe(
+      "⚽ Reminder: you're playing for *Sutton FC*: Tue 8 Dec, 21:30 at Goals Sutton. You're on *Red*. £8 a game, pay link after the game. Can't make it after all? Reply *OUT* here.\n\n" +
+        "⚽ *Teams for tonight*: 21:30 at Goals Sutton\n\n*Red*:\n1. Cem\n2. Bob\n\n*Yellow*:\n1. Sidney",
+    );
+    expect(cem.teamsShown).toEqual({ key: `m1:guest-teams:cem:${fp("cem")}` });
+    // No separate follow-up in the same poll.
+    expect(dms.filter((d) => d.key.includes(":guest-teams:"))).toEqual([]);
+    const sidney = dms.find((d) => d.targetUser === "sidney")!;
+    expect(sidney.text).toContain("⚽ *Bu akşamın takımları*, 21:30, Goals Sutton");
+  });
+
+  it("no teams: the plain DM, nothing recorded", async () => {
+    const dms = await run();
+    for (const d of dms) expect(d.teamsShown).toBeUndefined();
+  });
+});
+
+describe("the teams follow-up DM", () => {
+  it("after the match-day DM went: the group's sheet plus a line naming his team, in his language", async () => {
+    const dms = await run(game({ teams: TEAMS }), new Date("2026-12-08T18:50:00Z"), MATCHDAY_SENT);
+    const by = Object.fromEntries(dms.map((d) => [d.targetUser, d]));
+    expect(by.cem).toMatchObject({ kind: "dm", matchId: "m1", key: `m1:guest-teams:cem:${fp("cem")}` });
+    expect(by.cem.text).toBe(
+      "⚽ *Teams for tonight*: 21:30 at Goals Sutton\n\n*Red*:\n1. Cem\n2. Bob\n\n*Yellow*:\n1. Sidney\n\nYou're playing for *Sutton FC* on *Red*.",
+    );
+    expect(by.sidney.text).toContain("*Sutton FC* için oynuyorsun, takımın: *Sarı*.");
+    expect(by.cem.teamsShown).toBeUndefined();
+  });
+
+  it("a confirmed guest the sheet left out is told he is not on a team yet, and named under the sheet", async () => {
+    const teams = TEAMS.filter((x) => x.userId !== "cem");
+    const dms = await run(game({ teams }), new Date("2026-12-08T18:50:00Z"), MATCHDAY_SENT);
+    const cem = dms.find((d) => d.targetUser === "cem")!;
+    expect(cem.text).toContain("Not on a team yet: Cem");
+    expect(cem.text.endsWith("You're in for *Sutton FC* but not on a team yet.")).toBe(true);
+  });
+
+  it("this sheet already went: nothing, and no read of past sends needed beyond the keys", async () => {
+    const sent = [...MATCHDAY_SENT, `m1:guest-teams:cem:${fp("cem")}`, `m1:guest-teams:sidney:${fp("sidney")}`];
+    expect(await run(game({ teams: TEAMS }), new Date("2026-12-08T19:30:00Z"), sent)).toEqual([]);
+  });
+
+  it("remade: a new sheet goes again, but not within 15 minutes of his last one", async () => {
+    const remade = [
+      { userId: "cem", team: "YELLOW" },
+      { userId: "bob", team: "RED" },
+      { userId: "sidney", team: "RED" },
+    ];
+    const now = new Date("2026-12-08T19:00:00Z");
+    const oldKeys = [`m1:guest-teams:cem:${fp("cem")}`, `m1:guest-teams:sidney:${fp("sidney")}`];
+    dbMock.sentNotification.findMany.mockResolvedValue([
+      { key: oldKeys[0], createdAt: new Date("2026-12-08T18:50:00Z") },
+      { key: oldKeys[1], createdAt: new Date("2026-12-08T18:40:00Z") },
+    ]);
+    const dms = await run(game({ teams: remade }), now, [...MATCHDAY_SENT, ...oldKeys]);
+    // Cem had his 10 minutes ago: waits. Sidney's was 20 minutes ago: goes.
+    expect(dms.map((d) => d.targetUser)).toEqual(["sidney"]);
+    expect(dms[0].key).toBe(`m1:guest-teams:sidney:${fp("sidney", remade)}`);
+    expect(dbMock.sentNotification.findMany.mock.calls[0][0].where).toEqual({ matchId: "m1", key: { startsWith: "m1:guest-teams:" } });
+  });
+
+  it("at or after kickoff: nothing", async () => {
+    expect(await run(game({ teams: TEAMS }), KICKOFF, MATCHDAY_SENT)).toEqual([]);
+  });
+
+  it("in the club's quiet hours: nothing", async () => {
+    const dms = await guestMatchdayDms(game({ teams: TEAMS }), {
+      now: new Date("2026-12-08T18:50:00Z"),
+      sentKeys: new Set(MATCHDAY_SENT),
+      quiet: { enabled: true, from: "18:00", to: "23:00" } as never,
+    });
+    expect(dms).toEqual([]);
+  });
+
+  it("a bench or dropped guest gets no sheet; an opted-out guest neither", async () => {
+    dbMock.membership.findMany.mockImplementation(({ where }: { where: { guestMatchId?: string; userId: { in: string[] } } }) => {
+      if (where.guestMatchId) return Promise.resolve(GUEST_ROWS.map((g) => (g.userId === "cem" ? { ...g, subMatchInviteDm: false } : g)).filter((g) => where.userId.in.includes(g.userId)));
+      return Promise.resolve([{ userId: "sidney", orgId: "fnf", subMatchInviteDm: true }]);
+    });
+    const teams = [...TEAMS, { userId: "deniz", team: "YELLOW" }, { userId: "emre", team: "RED" }];
+    const dms = await run(game({ teams }), new Date("2026-12-08T18:50:00Z"), MATCHDAY_SENT);
+    expect(dms.map((d) => d.targetUser)).toEqual(["sidney"]);
+  });
+});
+
+describe("the gear reminder for guests", () => {
+  const text = (lang: string) => `gear:${lang}`;
+  it("one DM per live confirmed opted-in guest, in his language, keyed per guest", async () => {
+    const dms = await guestGearReminderDms(game(), { now: new Date("2026-12-08T19:40:00Z"), sentKeys: new Set(), text });
+    expect(dms.map((d) => [d.targetUser, d.key, d.text]).sort()).toEqual([
+      ["cem", "m1:football-gear-reminder:cem", "gear:en"],
+      ["sidney", "m1:football-gear-reminder:sidney", "gear:tr"],
+    ]);
+  });
+
+  it("claimed already, opted out, or in quiet hours: not sent", async () => {
+    const sent = new Set(["m1:football-gear-reminder:cem"]);
+    expect((await guestGearReminderDms(game(), { now: new Date("2026-12-08T19:40:00Z"), sentKeys: sent, text })).map((d) => d.targetUser)).toEqual(["sidney"]);
+    dbMock.membership.findMany.mockImplementation(({ where }: { where: { guestMatchId?: string; userId: { in: string[] } } }) => {
+      if (where.guestMatchId) return Promise.resolve(GUEST_ROWS.filter((g) => where.userId.in.includes(g.userId)));
+      return Promise.resolve([{ userId: "sidney", orgId: "fnf", subMatchInviteDm: false }]);
+    });
+    expect((await guestGearReminderDms(game(), { now: new Date("2026-12-08T19:40:00Z"), sentKeys: sent, text }))).toEqual([]);
+    const quiet = { enabled: true, from: "19:00", to: "23:00" } as never;
+    expect(await guestGearReminderDms(game(), { now: new Date("2026-12-08T19:40:00Z"), sentKeys: new Set(), quiet, text })).toEqual([]);
+  });
+});
+
+describe("the rating DM for guests: his language and his home club's opt-out", () => {
+  it("a partner guest: his home club's language; opted out of ratings at home: marked", async () => {
+    dbMock.membership.findMany.mockImplementation(({ where }: { where: { guestMatchId?: string; userId: { in: string[] } } }) => {
+      if (where.guestMatchId) return Promise.resolve([{ userId: "sidney", guestFromOrgId: "fnf" }, { userId: "cem", guestFromOrgId: null }].filter((g) => where.userId.in.includes(g.userId)));
+      return Promise.resolve([{ userId: "sidney", orgId: "fnf", subRatingDm: false }]);
+    });
+    const ctx = await guestRatingContext("sutton", "m1", ["sidney", "cem", "bob"]);
+    expect(ctx.get("sidney")).toEqual({ lang: "tr", optedOut: true });
+    // A pool guest has no home club: the match club's rules (not in the map).
+    expect(ctx.has("cem")).toBe(false);
+    // Read without `leftAt`: by the morning after he is a past guest.
+    const where = dbMock.membership.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ orgId: "sutton", guestMatchId: "m1" });
+    expect(where.leftAt).toBeUndefined();
+  });
+
+  it("a failed read: an empty map (the club's rules, as before)", async () => {
+    dbMock.membership.findMany.mockRejectedValue(new Error("down"));
+    expect((await guestRatingContext("sutton", "m1", ["sidney"])).size).toBe(0);
   });
 });

@@ -21,6 +21,9 @@ describe("featureForDueKey", () => {
     ["m1:bench-prompt:u1", "bench"],
     ["m1:ask-score", "teamBalancing"],
     ["m1:badges", "badgeAnnouncements"],
+    ["m1:guest-matchday:u1", "attendance"],
+    ["m1:guest-teams:u1:abc123", "teamBalancing"],
+    ["m1:football-gear-reminder:u1", "attendance"],
   ])("%s -> %s", (key, feature) => {
     expect(featureForDueKey(key)).toBe(feature);
   });

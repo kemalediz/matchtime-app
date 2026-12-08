@@ -43,6 +43,13 @@ describe("withoutServerBookkeeping", () => {
     expect(out).toEqual({ kind: "group-message", key: "m1:evening-update:2026-11-07", text: "x" });
   });
 
+  it("strips a guest DM's team-sheet marker (2026-12-08)", () => {
+    const i = { kind: "dm", key: "m1:guest-matchday:cem", phone: "44", text: "hi", matchId: "m1", teamsShown: { key: "m1:guest-teams:cem:abc" } };
+    const out = withoutServerBookkeeping(i);
+    expect(out).not.toHaveProperty("teamsShown");
+    expect(out).toMatchObject({ kind: "dm", key: "m1:guest-matchday:cem", text: "hi" });
+  });
+
   it("leaves an instruction without bookkeeping as it was", () => {
     const i: DueInstruction = { kind: "dm", key: "k", phone: "44", text: "x" };
     expect(withoutServerBookkeeping(i)).toBe(i);

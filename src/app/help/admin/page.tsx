@@ -597,7 +597,10 @@ export default async function AdminGuidePage() {
         is in a reminder with the time, the venue, his team once the teams are
         out, and the fee, when one is set. It goes at 17:00 on match day (the
         evening before for a game before 18:00), or later if the club has
-        quiet hours then. When a partner club is short, its
+        quiet hours then. He also gets the team sheet by DM when the teams
+        are made and whenever they change before kickoff, the kit reminder
+        when your club sends one, and the rating request after the game.
+        When a partner club is short, its
         ask can be posted in your group, and your players can answer it by
         replying <code>IN</code>{" "}to that post or tapping its link. MatchTime
         confirms with them by DM, so your group stays quiet. An{" "}
@@ -613,7 +616,7 @@ export default async function AdminGuidePage() {
         MatchTime (for example{" "}
         <code>@Match Time ask the player pool for 2 players</code>), with
         your partner clubs or on its own. Pool players decide each time and
-        play as guests, and get the same reminder by DM. Your own players can join the pool too, to get games
+        play as guests, and get the same DMs. Your own players can join the pool too, to get games
         elsewhere.
       </p>
       {isPoolNearMissEnabled() && (

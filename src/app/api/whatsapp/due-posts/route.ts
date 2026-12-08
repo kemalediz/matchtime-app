@@ -75,6 +75,7 @@ import { momAnnouncedResultOf } from "@/lib/mom-announce-rules";
 import type { Prisma } from "@/generated/prisma/client";
 import { recordScheduledHqQuestion } from "@/lib/admin-group-log";
 import { ROSTER_SHOWN_KIND, rosterShownKey } from "@/lib/roster-shown";
+import { GUEST_TEAMS_SHOWN_KIND, teamsShownMarkOf } from "@/lib/guest-matchday-rules";
 import { bridgePlatformDmsForLegacyPi } from "@/lib/platform-jobs";
 import { clubPostsWhere } from "@/lib/club-posting";
 import { sendDueUnpaidLists } from "@/lib/unpaid-list";
@@ -270,6 +271,25 @@ async function recordRosterShown(instr: Claimable, now: Date): Promise<void> {
     });
   } catch (err) {
     console.error(`[due-posts] could not record the roster as shown for ${instr.key}:`, err);
+  }
+}
+
+/**
+ * A guest's match-day DM that carries the team sheet (guest-matchday.ts,
+ * 8 Dec 2026) records the sheet as his once claimed, under the key the
+ * teams follow-up would use, so the follow-up does not send it again and
+ * its 15-minute gap counts from here. Best effort: a failure costs one
+ * repeated sheet at worst, never the DM.
+ */
+async function recordTeamsShown(instr: Claimable): Promise<void> {
+  const mark = teamsShownMarkOf(instr);
+  if (!mark) return;
+  try {
+    await db.sentNotification.create({
+      data: { key: mark.key, kind: GUEST_TEAMS_SHOWN_KIND, matchId: mark.matchId, targetUser: mark.targetUser },
+    });
+  } catch (err) {
+    console.error(`[due-posts] could not record the team sheet as shown for ${instr.key}:`, err);
   }
 }
 
@@ -545,6 +565,7 @@ export async function GET(request: Request) {
       });
       await recordMomResult(instr, now);
       await recordRosterShown(instr, now);
+      await recordTeamsShown(instr);
       await recordMonthListShown(instr);
       await recordHqQuestion(org.id, instr, now);
     },
