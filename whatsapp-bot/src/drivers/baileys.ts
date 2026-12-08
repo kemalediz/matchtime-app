@@ -144,6 +144,7 @@ import makeWASocket, {
   DEFAULT_CONNECTION_CONFIG,
   fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
+  S_WHATSAPP_NET,
   // Aliased: the repo's eslint runs React's rules-of-hooks over everything
   // and reads any `useX()` as a hook. See `baileys/main.ts`.
   useMultiFileAuthState as loadMultiFileAuthState,
@@ -269,6 +270,8 @@ import type { PictureReader } from "../picture-reader.js";
 import { createLivePictureReader } from "../picture-live.js";
 import { withTimeout } from "../with-timeout.js";
 import { createInboundWatchdog } from "../baileys/watchdog.js";
+import type { WatchdogExitRecord } from "../baileys/watchdog-rules.js";
+import { runWatchdogShutdown } from "../graceful-shutdown.js";
 
 /** The part of Baileys' `WASocket` this driver touches. */
 export interface BaileysSocketLike extends LifecycleSocket {
@@ -311,7 +314,7 @@ export interface BaileysSocketLike extends LifecycleSocket {
    * that has wedged holds it, and the probe then times out.
    */
   messageMutex?: { mutex<T>(code: () => Promise<T>): Promise<T> };
-  /** A raw IQ, answered by the server. The probe's fallback (a ping). */
+  /** A raw IQ, answered by the server. The probe's fallback: a ping, as Baileys' keepalive sends it. */
   query?(node: { tag: string; attrs: Record<string, string>; content?: unknown }, timeoutMs?: number): Promise<unknown>;
 }
 
@@ -1777,13 +1780,16 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       const batch = Array.isArray(messages) ? [...messages] : [];
       // The earliest point an inbound message is visible to us: the watchdog
       // counts silence from here, before anything on the chain can stall.
-      if (batch.length > 0) {
+      // Our own sends (fromMe, including the 'append' echo of each send) are
+      // not inbound: they prove nothing about messages reaching us.
+      const fromOthers = batch.filter((m) => m?.key?.fromMe !== true);
+      if (fromOthers.length > 0) {
         try {
           watchdog?.noteInbound();
         } catch {
           /* never the reason a message is lost */
         }
-        for (const m of batch) {
+        for (const m of fromOthers) {
           const chat = m?.key?.remoteJid;
           if (chat && isGroupJid(chat)) lastInboundGroup = chat;
         }
@@ -1944,7 +1950,8 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       );
     } else if (sock.query) {
       server = sock
-        .query({ tag: "iq", attrs: { to: "s.whatsapp.net", type: "get", xmlns: "w:p" }, content: [{ tag: "ping", attrs: {} }] })
+        // Exactly Baileys' own keepalive (socket.js): S_WHATSAPP_NET is "@s.whatsapp.net".
+        .query({ tag: "iq", attrs: { to: S_WHATSAPP_NET, type: "get", xmlns: "w:p" }, content: [{ tag: "ping", attrs: {} }] })
         .then(() => "ping");
     } else {
       server = Promise.reject(new Error("the socket offers no probe"));
@@ -2460,23 +2467,32 @@ const CONTACTS_SAVE_DELAY_MS = 60_000;
 const POLLS_FILE = "matchtime-polls.json";
 
 /**
- * When the inbound watchdog last exited the process (`baileys/watchdog.ts`),
- * so a bot that restarts still sick only logs for 10 minutes instead of
- * looping. In the checkout root, beside `bot.log`; untracked, never deleted.
+ * When the inbound watchdog last exited the process and how many times in a
+ * row (`baileys/watchdog.ts`), for the escalating backoff: a bot that keeps
+ * coming back sick waits 10 minutes, 30 minutes, 2 hours, then only logs. In the checkout root, beside `bot.log`; untracked, never deleted.
  * `MT_WATCHDOG_STATE_PATH` overrides it, `MT_WATCHDOG=0` turns the watchdog off.
  */
 const WATCHDOG_STATE_FILE = ".watchdog-last-exit.json";
 
-/** The watchdog's exit store: `{ "atMs": <epoch ms> }`, or null. */
-export function watchdogExitStore(path: string): { load(): number | null; save(at: number): void } {
+/**
+ * The watchdog's exit store: `{ "atMs": <epoch ms>, "count": <exits in a
+ * row> }`, or null. A file with no count (the first version) reads as one exit.
+ */
+export function watchdogExitStore(path: string): {
+  load(): WatchdogExitRecord | null;
+  save(rec: WatchdogExitRecord): void;
+} {
   const io = jsonFileIO(path);
   return {
     load() {
-      const v = io.load() as { atMs?: unknown } | null;
-      return v && typeof v.atMs === "number" && Number.isFinite(v.atMs) ? v.atMs : null;
+      const v = io.load() as { atMs?: unknown; count?: unknown } | null;
+      if (!v || typeof v.atMs !== "number" || !Number.isFinite(v.atMs)) return null;
+      const count = v.count === undefined ? 1 : v.count;
+      if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return null;
+      return { atMs: v.atMs, count };
     },
-    save(at) {
-      io.save({ atMs: at, atIso: new Date(at).toISOString() });
+    save(rec) {
+      io.save({ atMs: rec.atMs, count: rec.count, atIso: new Date(rec.atMs).toISOString() });
     },
   };
 }
@@ -2597,6 +2613,8 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
           probe: () => (driver ? driver.healthProbe() : Promise.reject(new Error("no driver yet"))),
           pendingSendStarts: () => driver?.pendingSendStarts() ?? [],
           exitStore: watchdogExitStore(env.MT_WATCHDOG_STATE_PATH ?? join(BOT_DIR, "..", WATCHDOG_STATE_FILE)),
+          // index.ts's graceful shutdown (graceful-shutdown.ts), capped at 20s.
+          shutdown: () => runWatchdogShutdown(),
         });
   if (!watchdog) console.warn("[watchdog] MT_WATCHDOG=0: the inbound watchdog is OFF");
 

@@ -75,8 +75,23 @@ describe("initScheduler is idempotent across repeat `ready` events", () => {
       warn.mockRestore();
     }
     expect(warns.join("\n")).not.toMatch(/scheduler/i);
-    expect(logs.join("\n")).toMatch(/\[scheduler\] .*refresh/i);
-    expect(logs.join("\n")).not.toMatch(/ignoring a repeat/);
+    // The same org count: silent (it fires every 5 minutes).
+    expect(logs.join("\n")).not.toMatch(/\[scheduler\]/);
+  });
+
+  it("logs a refresh only when the org count changes", () => {
+    const logs: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.map(String).join(" ")));
+    try {
+      initScheduler(fakeClient, orgs);
+      initScheduler(fakeClient, [...orgs, ...orgs]);
+      initScheduler(fakeClient, [...orgs, ...orgs]);
+    } finally {
+      log.mockRestore();
+    }
+    const lines = logs.filter((l) => l.startsWith("[scheduler]"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/org list refreshed: 1 -> 2 org\(s\)/);
   });
 
   it("can be started again after stopScheduler", async () => {

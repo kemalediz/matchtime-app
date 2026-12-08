@@ -157,8 +157,11 @@ export function initScheduler(waDriver: WaDriver, orgConfigs: Org[]) {
   // still wrong. One interval, ever; stopScheduler() is the only reset.
   // A repeat call is routine, not a fault: index.ts calls this on every
   // 5-minute org refresh to hand over the current org list (8 Dec 2026).
+  // Logged only when the number of orgs changes.
   if (intervalId) {
-    console.log(`[scheduler] org list refreshed (${orgConfigs.length} org(s)); the poll keeps running`);
+    if (orgConfigs.length !== orgs.length) {
+      console.log(`[scheduler] org list refreshed: ${orgs.length} -> ${orgConfigs.length} org(s); the poll keeps running`);
+    }
     driver = waDriver;
     orgs = orgConfigs;
     return;

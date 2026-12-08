@@ -45,6 +45,7 @@ import {
 } from "./org-refresh.js";
 import { initScheduler, stopScheduler } from "./scheduler.js";
 import { installLogTimestamps } from "./log-timestamps.js";
+import { makeGracefulShutdown, setWatchdogShutdown } from "./graceful-shutdown.js";
 import { getDmPacer, noteDmAccountWarning } from "./dm-pacer.js";
 import { setActiveClubCatchUp, wireClubCatchUp } from "./club-catch-up.js";
 import {
@@ -71,6 +72,7 @@ import {
   isRecoverySweepRunning,
   startBatchFlushTimer,
   stopBatchFlushTimer,
+  flushBuffersForShutdown,
   applyMessageChangeLocally,
   adjustForServer,
   restoreMessageChanges,
@@ -1129,6 +1131,21 @@ async function main() {
   // to one DM a minute for 24 hours, saved to disk before a fatal exit).
   getDmPacer();
   driver.onAccountWarning?.((w) => noteDmAccountWarning(w));
+
+  // What the Baileys inbound watchdog runs before it exits (capped at 20s
+  // there): the SIGTERM steps below, plus a flush of the analysis buffers so
+  // a buffered IN/OUT is not lost. driver.close() flushes the contacts writer.
+  setWatchdogShutdown(
+    makeGracefulShutdown({
+      stopScheduler,
+      stopTimers: () => {
+        stopBatchFlushTimer();
+        stopOrgRefreshTimer();
+      },
+      flushBuffers: (budgetMs) => flushBuffersForShutdown(budgetMs),
+      closeDriver: () => driver.close(),
+    }),
+  );
 
   driver.onClose((reason: string) => {
     console.log("Client disconnected:", reason);

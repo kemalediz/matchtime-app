@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  WATCHDOG_EXIT_HOLDS_MS,
   WATCHDOG_MAX_DEFER_MS,
-  WATCHDOG_MIN_EXIT_GAP_MS,
   WATCHDOG_SEND_GRACE_MS,
   WATCHDOG_SILENCE_MS,
   decideWatchdog,
@@ -9,6 +9,7 @@ import {
 } from "./watchdog-rules.js";
 
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 const NOW = 1_000_000_000_000;
 
 function input(over: Partial<WatchdogInput> = {}): WatchdogInput {
@@ -18,7 +19,7 @@ function input(over: Partial<WatchdogInput> = {}): WatchdogInput {
     lastInboundAt: NOW - 1 * MIN,
     consecutiveFailures: 0,
     pendingSendStarts: [],
-    lastWatchdogExitAt: null,
+    lastExit: null,
     deferringSince: null,
     ...over,
   };
@@ -34,65 +35,69 @@ describe("decideWatchdog: when the bot should exit", () => {
     expect(decideWatchdog(input({ openedAt: null, consecutiveFailures: 5 })).action).toBe("none");
   });
 
-  it("one failed probe with recent inbound traffic is not enough", () => {
+  it("one failed probe is never enough, even after hours of silence", () => {
+    // A quiet night plus one long messageMutex hold (history sync, app-state
+    // resync) must not restart a healthy bot (review of 94c8ec79).
     expect(decideWatchdog(input({ consecutiveFailures: 1 })).action).toBe("none");
+    expect(decideWatchdog(input({ consecutiveFailures: 1, lastInboundAt: NOW - 8 * HOUR })).action).toBe("none");
+    expect(decideWatchdog(input({ consecutiveFailures: 1, lastInboundAt: null })).action).toBe("none");
   });
 
   it("exits after two failed probes in a row", () => {
     const d = decideWatchdog(input({ consecutiveFailures: 2 }));
     expect(d.action).toBe("exit");
-    expect(d.reason).toMatch(/2 .*in a row/);
-  });
-
-  it("exits on ONE failed probe when nothing inbound arrived for 20 minutes of an open connection", () => {
-    const d = decideWatchdog(input({ consecutiveFailures: 1, lastInboundAt: NOW - WATCHDOG_SILENCE_MS }));
-    expect(d.action).toBe("exit");
-    expect(d.reason).toMatch(/no inbound message for 1200s/);
-  });
-
-  it("counts silence from the open when nothing ever arrived on this connection", () => {
-    expect(
-      decideWatchdog(input({ consecutiveFailures: 1, lastInboundAt: null, openedAt: NOW - WATCHDOG_SILENCE_MS })).action,
-    ).toBe("exit");
-    // Open for 19 minutes only: not yet 20 minutes of silence.
-    expect(
-      decideWatchdog(input({ consecutiveFailures: 1, lastInboundAt: null, openedAt: NOW - 19 * MIN })).action,
-    ).toBe("none");
-    // An inbound from before this open does not shorten the silence either way.
-    expect(
-      decideWatchdog(
-        input({ consecutiveFailures: 1, lastInboundAt: NOW - 90 * MIN, openedAt: NOW - 10 * MIN }),
-      ).action,
-    ).toBe("none");
+    expect(d.reason).toMatch(/2 times in a row/);
   });
 });
 
-describe("decideWatchdog: never in a loop", () => {
-  it("only logs when the watchdog itself exited less than 10 minutes ago", () => {
-    const d = decideWatchdog(
-      input({ consecutiveFailures: 2, lastWatchdogExitAt: NOW - WATCHDOG_MIN_EXIT_GAP_MS + 1 }),
-    );
+describe("decideWatchdog: silence is only ever noted", () => {
+  it("notes 20 minutes with nothing inbound on an open connection, and still does nothing", () => {
+    const d = decideWatchdog(input({ lastInboundAt: NOW - WATCHDOG_SILENCE_MS }));
+    expect(d.action).toBe("none");
+    expect(d.silentForMs).toBe(WATCHDOG_SILENCE_MS);
+  });
+
+  it("counts silence from the open when nothing arrived on this connection", () => {
+    expect(decideWatchdog(input({ lastInboundAt: NOW - 90 * MIN, openedAt: NOW - 10 * MIN })).silentForMs).toBeUndefined();
+    expect(decideWatchdog(input({ lastInboundAt: null, openedAt: NOW - 25 * MIN })).silentForMs).toBe(25 * MIN);
+  });
+});
+
+describe("decideWatchdog: escalating backoff, never a loop", () => {
+  it("holds for 10 minutes, then 30 minutes, then 2 hours after consecutive watchdog exits", () => {
+    expect(WATCHDOG_EXIT_HOLDS_MS).toEqual([10 * MIN, 30 * MIN, 2 * HOUR]);
+    const cases: Array<[count: number, hold: number]> = [
+      [1, 10 * MIN],
+      [2, 30 * MIN],
+      [3, 2 * HOUR],
+    ];
+    for (const [count, hold] of cases) {
+      const d1 = decideWatchdog(input({ consecutiveFailures: 2, lastExit: { atMs: NOW - hold + 1, count } }));
+      expect(d1.action, `count ${count} inside the hold`).toBe("hold");
+      const d2 = decideWatchdog(input({ consecutiveFailures: 2, lastExit: { atMs: NOW - hold, count } }));
+      expect(d2.action, `count ${count} after the hold`).toBe("exit");
+    }
+  });
+
+  it("after the fourth consecutive exit it only logs, however long ago that was", () => {
+    const d = decideWatchdog(input({ consecutiveFailures: 2, lastExit: { atMs: NOW - 48 * HOUR, count: 4 } }));
     expect(d.action).toBe("hold");
-    expect(d.reason).toMatch(/in a row/);
+    expect(d.reason).toMatch(/2 times in a row/);
   });
 
-  it("exits again once 10 minutes have passed since the last watchdog exit", () => {
-    expect(
-      decideWatchdog(input({ consecutiveFailures: 2, lastWatchdogExitAt: NOW - WATCHDOG_MIN_EXIT_GAP_MS })).action,
-    ).toBe("exit");
+  it("no recorded exit, or a count of 0 (reset by a passing probe): exits", () => {
+    expect(decideWatchdog(input({ consecutiveFailures: 2, lastExit: null })).action).toBe("exit");
+    expect(decideWatchdog(input({ consecutiveFailures: 2, lastExit: { atMs: NOW - MIN, count: 0 } })).action).toBe("exit");
   });
 
-  it("ignores a recorded exit time in the future (a clock jump), rather than holding forever", () => {
-    expect(decideWatchdog(input({ consecutiveFailures: 2, lastWatchdogExitAt: NOW + 60 * MIN })).action).toBe(
-      "exit",
-    );
+  it("ignores a recorded exit time in the future (a clock jump) for the timed holds", () => {
+    expect(decideWatchdog(input({ consecutiveFailures: 2, lastExit: { atMs: NOW + HOUR, count: 1 } })).action).toBe("exit");
   });
 });
 
 describe("decideWatchdog: never mid-send", () => {
   it("defers while a send that started under a minute ago is still in flight", () => {
-    const d = decideWatchdog(input({ consecutiveFailures: 2, pendingSendStarts: [NOW - 5_000] }));
-    expect(d.action).toBe("defer");
+    expect(decideWatchdog(input({ consecutiveFailures: 2, pendingSendStarts: [NOW - 5_000] })).action).toBe("defer");
   });
 
   it("a send pending for a minute or more is stuck, not mid-way, and does not hold the exit", () => {
@@ -104,19 +109,15 @@ describe("decideWatchdog: never mid-send", () => {
   it("stops deferring after two minutes, even if fresh sends keep starting", () => {
     expect(
       decideWatchdog(
-        input({
-          consecutiveFailures: 2,
-          pendingSendStarts: [NOW - 1_000],
-          deferringSince: NOW - WATCHDOG_MAX_DEFER_MS,
-        }),
+        input({ consecutiveFailures: 2, pendingSendStarts: [NOW - 1_000], deferringSince: NOW - WATCHDOG_MAX_DEFER_MS }),
       ).action,
     ).toBe("exit");
   });
 
-  it("the restart guard wins over a send in flight (it never exits, so a send is safe)", () => {
+  it("a hold wins over a send in flight (it never exits, so a send is safe)", () => {
     expect(
       decideWatchdog(
-        input({ consecutiveFailures: 2, pendingSendStarts: [NOW - 1_000], lastWatchdogExitAt: NOW - MIN }),
+        input({ consecutiveFailures: 2, pendingSendStarts: [NOW - 1_000], lastExit: { atMs: NOW - MIN, count: 1 } }),
       ).action,
     ).toBe("hold");
   });

@@ -1529,6 +1529,34 @@ export async function flushGroupAndWait(
   }
 }
 
+/**
+ * Before a watchdog exit (graceful-shutdown.ts): send every group's buffered
+ * messages to the server now, retries included, waiting for a flush already
+ * running first, all within `budgetMs`. A bare IN/OUT sitting in the buffer
+ * would otherwise be lost with the process. Never throws. Resolves with the
+ * number of groups it tried.
+ */
+export async function flushBuffersForShutdown(budgetMs: number): Promise<number> {
+  const driver = sharedDriver;
+  if (!driver) return 0;
+  const groups = new Set<string>();
+  for (const [g, buf] of bufferByGroup) if (buf.length > 0) groups.add(g);
+  for (const g of inFlightPromise.keys()) groups.add(g);
+  if (groups.size === 0) return 0;
+  const deadline = Date.now() + budgetMs;
+  console.log(`[smart] shutdown: flushing ${groups.size} group(s) before exit`);
+  await Promise.all(
+    [...groups].map(async (g) => {
+      const running = inFlightPromise.get(g);
+      if (running && !(await settlesWithin(running, deadline - Date.now()))) return;
+      if ((bufferByGroup.get(g)?.length ?? 0) === 0) return;
+      const flush = flushGroup(driver, g).catch((err) => console.error("[smart] shutdown flush failed:", err));
+      await settlesWithin(flush, deadline - Date.now());
+    }),
+  );
+  return groups.size;
+}
+
 // ─── Timer ──────────────────────────────────────────────────────────
 /**
  * `groupIds` may be a function (2026-09-17). The list used to be an

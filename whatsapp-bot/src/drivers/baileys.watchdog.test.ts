@@ -92,6 +92,30 @@ describe("the watchdog hooks", () => {
     expect(t.watch.inbound).toBe(1); // an empty batch is not inbound traffic
   });
 
+  it("never counts our own sends (fromMe, the 'append' echo) as inbound", async () => {
+    const t = await started();
+    t.sock().emit("messages.upsert", { messages: [wa({ conversation: "sent by us" }, { fromMe: true })], type: "append" });
+    t.sock().emit("messages.upsert", { messages: [wa({ conversation: "sent by us" }, { fromMe: true, id: "B2" })], type: "notify" });
+    expect(t.watch.inbound).toBe(0);
+    // A batch with one real inbound message among our own still counts.
+    t.sock().emit("messages.upsert", {
+      messages: [wa({ conversation: "ours" }, { fromMe: true, id: "B3" }), wa({ conversation: "in" }, { id: "B4" })],
+      type: "notify",
+    });
+    expect(t.watch.inbound).toBe(1);
+  });
+
+  it("our own send never makes its group the probe's target", async () => {
+    const t = await started();
+    const s = t.sock();
+    s.groups[GROUP] = { id: GROUP, subject: "G", participants: [] } as never;
+    t.sock().emit("messages.upsert", { messages: [wa({ conversation: "in" })], type: "notify" });
+    t.sock().emit("messages.upsert", { messages: [wa({ conversation: "x" }, { fromMe: true, remoteJid: OTHER_GROUP, id: "E1" })], type: "append" });
+    await tick();
+    await t.driver.healthProbe();
+    expect(s.metadataCalls.at(-1)).toBe(GROUP);
+  });
+
   it("healthLine is the watchdog's summary", async () => {
     const t = await started();
     expect(t.driver.healthLine?.()).toBe("[watchdog] summary");
@@ -145,6 +169,12 @@ describe("the health probe", () => {
     };
     await expect(t.driver.healthProbe()).resolves.toMatch(/ping/);
     expect(queries).toHaveLength(1);
+    // Baileys' own keepalive: S_WHATSAPP_NET is "@s.whatsapp.net", with the @.
+    expect(queries[0]).toEqual({
+      tag: "iq",
+      attrs: { to: "@s.whatsapp.net", type: "get", xmlns: "w:p" },
+      content: [{ tag: "ping", attrs: {} }],
+    });
   });
 
   it("fails with no open socket", async () => {
@@ -218,8 +248,17 @@ describe("timeouts on the serial inbound chain", () => {
   });
 });
 
+describe("driver.close, the shutdown's last step", () => {
+  it("flushes the contacts writer (flushState)", async () => {
+    let flushed = 0;
+    const t = await started({ flushState: () => void flushed++ });
+    await t.driver.close();
+    expect(flushed).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe("the watchdog's exit store", () => {
-  it("round-trips the last exit time, and reads a missing or garbled file as none", async () => {
+  it("round-trips the last exit and its count, and reads a missing or garbled file as none", async () => {
     const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
@@ -228,13 +267,16 @@ describe("the watchdog's exit store", () => {
     const path = join(dir, ".watchdog-last-exit.json");
     const store = watchdogExitStore(path);
     expect(store.load()).toBeNull();
-    store.save(1_765_214_000_000);
-    expect(store.load()).toBe(1_765_214_000_000);
+    store.save({ atMs: 1_765_214_000_000, count: 2 });
+    expect(store.load()).toEqual({ atMs: 1_765_214_000_000, count: 2 });
     expect(JSON.parse(readFileSync(path, "utf8")).atIso).toMatch(/^20\d\d-/);
     writeFileSync(path, "not json");
     expect(store.load()).toBeNull();
-    writeFileSync(path, JSON.stringify({ atMs: "soon" }));
+    writeFileSync(path, JSON.stringify({ atMs: "soon", count: 1 }));
     expect(store.load()).toBeNull();
+    // The first version's file (no count) reads as one exit.
+    writeFileSync(path, JSON.stringify({ atMs: 5 }));
+    expect(store.load()).toEqual({ atMs: 5, count: 1 });
   });
 });
 
@@ -246,5 +288,7 @@ describe("the real driver wires the watchdog", () => {
     expect(real).toMatch(/createInboundWatchdog\(/);
     expect(real).toMatch(/env\.MT_WATCHDOG === "0"/);
     expect(real).toMatch(/makeBaileysDriver\(\{\s*connection,\s*watchdog,/);
+    // The graceful shutdown is index.ts's, handed over, never duplicated here.
+    expect(real).toMatch(/shutdown: \(\) => runWatchdogShutdown\(\)/);
   });
 });
