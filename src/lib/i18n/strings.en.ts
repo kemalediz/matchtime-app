@@ -2237,6 +2237,8 @@ export const en = {
   dm_free_place: (p: { day: string }): string => `You're on a free place for ${p.day}, no need to pay.`,
   collect_nothing_changed: `Nothing to change`,
   collect_free: `Free place`,
+  /** A free place MatchTime gave by itself: a newcomer's first game (8 Dec 2026). */
+  collect_free_first_game: `Free place, first game`,
   collect_mark_free: `Mark free`,
   collect_undo_free: `Undo free`,
   collect_marked_free: `Marked as a free place`,

@@ -1737,6 +1737,7 @@ export const tr: Strings = {
   dm_free_place: (p) => `${p.day} maçı için ücretsiz yerdesin, ödeme yapman gerekmiyor.`,
   collect_nothing_changed: `Değişecek bir şey yok`,
   collect_free: `Ücretsiz yer`,
+  collect_free_first_game: `Ücretsiz yer, ilk maç`,
   collect_mark_free: `Ücretsiz yap`,
   collect_undo_free: `Ücretsizi geri al`,
   collect_marked_free: `Ücretsiz yer olarak işaretlendi`,

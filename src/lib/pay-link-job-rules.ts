@@ -17,7 +17,9 @@
  *
  * The exclusions are the release's own (collector, monthly regular, paid,
  * free place) plus what can only change after it: a direct payment chosen,
- * a drop, a fee withdrawn, collection switched off, a cancelled match. The daily chase reads the
+ * a drop, a fee withdrawn, collection switched off, a cancelled match,
+ * and a newcomer's first game at a club that gives it free (Kemal, 8 Dec
+ * 2026, first-game-free-rules.ts), so a race cannot slip a link to him. The daily chase reads the
  * same columns live at 18:00, so it needs no such check.
  */
 import { MONTHLY_PAYMENT_METHOD, isFeeWaived } from "./fee-waiver-rules";
@@ -41,6 +43,7 @@ export function parsePayLinkAboutKey(key: string | null | undefined): { matchId:
 export type PayLinkNotOwedReason =
   | "paid"
   | "fee-waived"
+  | "first-game-free"
   | "direct-pending"
   | "not-confirmed"
   | "monthly"
@@ -73,6 +76,9 @@ export function payLinkNotOwedReason(input: {
   userId: string;
   attendance: PayLinkAttendance | null;
   match: PayLinkMatch | null;
+  /** This match is his first game at a club that gives it free
+   *  (`firstGameFreeUserIds`). Absent: not known to be. */
+  firstGameFree?: boolean;
 }): PayLinkNotOwedReason | null {
   const { userId, attendance: a, match: m } = input;
   if (a?.paidAt) return "paid";
@@ -82,6 +88,7 @@ export function payLinkNotOwedReason(input: {
   if (!a || a.status !== "CONFIRMED") return "not-confirmed";
   if (a.paymentMethod === MONTHLY_PAYMENT_METHOD) return "monthly";
   if (isFeeWaived(a)) return "fee-waived";
+  if (input.firstGameFree) return "first-game-free";
   if (a.directPendingAt) return "direct-pending";
   return null;
 }

@@ -34,6 +34,9 @@ import { withOrgAiBudget } from "./ai-budget";
 import { MONTHLY_PAYMENT_METHOD, isMonthlyRow, recordPaygFeeDeclined, stagePaygFeeForReply } from "./monthly-week";
 import { isFeeWaived } from "./fee-waiver-rules";
 import { payLinkAboutKey } from "./pay-link-job-rules";
+import { firstGameFreeUserIds } from "./first-game-free";
+import { waiveMatchFee } from "./fee-waiver";
+import { FEE_WAIVER_REASON_FIRST_GAME } from "./fee-waiver-rules";
 import type Stripe from "stripe";
 
 /** DM each confirmed player (with a phone) a pay link, once. Idempotent
@@ -46,7 +49,12 @@ import type Stripe from "stripe";
  *  amount, at any hour and whatever the club's quiet hours. His reason:
  *  "people forget to pay in the next morning". `sendAfter` is never set.
  *  The send-time owe check (`pay-link-job.ts`) still drops a link to a
- *  player who no longer owes. `opts.now` is the release clock (tests). */
+ *  player who no longer owes. `opts.now` is the release clock (tests).
+ *
+ *  FIRST GAME FREE (Kemal, 8 Dec 2026): at a club that gives it
+ *  (first-game-free-rules.ts, Sutton FC), a player on his first game there
+ *  gets no pay link and no DM at all; his place is stamped free with reason
+ *  `first-game-free`, which the chase, /collect and the pay page read. */
 export async function releaseMatchPayments(matchId: string, opts: { now?: Date } = {}): Promise<number> {
   const now = opts.now ?? new Date();
   const match = await db.match.findUnique({
@@ -93,6 +101,19 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
   const collectorName =
     match.attendances.find((a) => a.user.id === collectorId)?.user.name?.trim() ||
     (await payCollectorName(collectorId).catch(() => null));
+  // First game free (Kemal, 8 Dec 2026): who among those who would owe is
+  // on his first game here. A failed read costs nobody a link; the
+  // send-time check (pay-link-job.ts) asks again before each one goes.
+  const owing = match.attendances.filter((a) => a.user.id !== collectorId && !isMonthlyRow(a) && !a.paidAt && !isFeeWaived(a));
+  const firstGame = await firstGameFreeUserIds({
+    orgId,
+    matchId,
+    matchDate: match.date,
+    userIds: owing.map((a) => a.user.id),
+  }).catch((err) => {
+    console.error(`[payments] match ${matchId}: first game check failed, links go as usual:`, err instanceof Error ? err.message : "failed");
+    return new Set<string>();
+  });
   let queued = 0;
   for (const a of match.attendances) {
     if (a.user.id === collectorId) continue; // collector collects, doesn't pay
@@ -107,6 +128,13 @@ export async function releaseMatchPayments(matchId: string, opts: { now?: Date }
     // A free place (fee-waiver.ts): they owe nothing, whenever the fee is
     // set. The chase and the fee headcount skip it on the same column.
     if (isFeeWaived(a)) continue;
+    // His first game at a club that gives it: free, and he is sent nothing.
+    if (firstGame.has(a.user.id)) {
+      await waiveMatchFee({ matchId, userId: a.user.id, byUserId: null, reason: FEE_WAIVER_REASON_FIRST_GAME, now, notify: false }).catch((err) =>
+        console.error(`[payments] match ${matchId}: could not stamp ${a.user.id}'s first game free:`, err instanceof Error ? err.message : "failed"),
+      );
+      continue;
+    }
     if (!a.user.phoneNumber) continue;
     await db.botJob.create({
       data: {

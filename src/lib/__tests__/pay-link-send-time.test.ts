@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   db: {
     attendance: { findMany: vi.fn() },
+    guestPlace: { findMany: vi.fn() },
     match: { findMany: vi.fn() },
     botJob: { deleteMany: vi.fn() },
     sentNotification: { findMany: vi.fn() },
@@ -188,6 +189,31 @@ describe("payLinkJobVerdicts: the send-time check on queued jobs", () => {
   it("a player with no attendance row any more is not sent the link", async () => {
     const v = await payLinkJobVerdicts([{ id: "j-gone", aboutKey: payLinkAboutKey("m1", "gone") }]);
     expect(v.get("j-gone")).toBe("drop");
+  });
+
+  it("Sutton FC, a newcomer's first game (Kemal, 8 Dec 2026): his queued link is dropped; a regular's goes", async () => {
+    const SUTTON = "cmnnwhdx30000zfr85q18lyy9";
+    h.db.match.findMany.mockResolvedValue([
+      {
+        id: "m1",
+        status: "COMPLETED",
+        feePerPlayer: 10.15,
+        paymentLinksReleasedAt: RELEASED,
+        date: new Date("2026-11-17T21:30:00Z"),
+        activity: { orgId: SUTTON, org: { paymentHolderId: "col", paymentCollectionEnabled: true } },
+      },
+    ]);
+    h.db.attendance.findMany
+      .mockResolvedValueOnce([
+        { matchId: "m1", userId: "wasim", ...owing },
+        { matchId: "m1", userId: "ali", ...owing },
+      ])
+      // Played here before: Ali only.
+      .mockResolvedValueOnce([{ userId: "ali" }]);
+    h.db.guestPlace.findMany.mockResolvedValue([]);
+    const v = await payLinkJobVerdicts(jobs);
+    expect(v.get("j-wasim")).toBe("drop");
+    expect(v.get("j-ali")).toBe("send");
   });
 
   it("no pay-link job: no reads at all", async () => {

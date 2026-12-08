@@ -5,7 +5,7 @@ import { requireMatchCollectorOrAdmin } from "@/app/actions/payments";
 import { gbp } from "@/lib/payments";
 import { PaymentRoster } from "@/components/pay/payment-roster";
 import { RefreshButton } from "@/components/pay/refresh-button";
-import { collectRowState } from "@/lib/fee-waiver-rules";
+import { collectRowState, isFirstGameFreePlace } from "@/lib/fee-waiver-rules";
 import { t } from "@/lib/i18n/t";
 import { MatchContextHeader } from "@/components/match/match-context-header";
 import { resolveTeamLabels } from "@/lib/team-labels";
@@ -55,6 +55,7 @@ export default async function CollectPage({
 
   // The collector collects — they don't pay themselves, so don't list them.
   const collectorId = match.activity.org.paymentHolderId;
+  const words = t(match.activity.org.language);
   const rows = match.attendances
     .filter((a) => a.userId !== collectorId)
     // Monthly squad (slice 5): a regular's place is paid for by the month.
@@ -66,6 +67,8 @@ export default async function CollectPage({
     // A free place (2026-10-16): owes nothing, so it is neither in
     // "N/M paid" nor in "collected". Paid wins (money moved).
     free: collectRowState(a, false) === "free",
+    // A first game made free by MatchTime (8 Dec 2026) says so.
+    freeLabel: isFirstGameFreePlace(a) ? words.collect_free_first_game : undefined,
     method: a.paymentMethod,
     directPending: a.directPendingAt != null && a.paidAt == null,
     // What the collector RECEIVES (base × qty), not the gross the player
@@ -84,7 +87,6 @@ export default async function CollectPage({
   const paidCount = owing.filter((r) => r.paid).length;
   const collected = owing.reduce((s, r) => s + (r.paid ? r.amount ?? 0 : 0), 0);
   const base = match.feePerPlayer;
-  const words = t(match.activity.org.language);
   const teamLabels = resolveTeamLabels(match, match.activity.org, match.activity.sport, match.activity.org.language);
 
   return (

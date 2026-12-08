@@ -447,6 +447,7 @@ const SAMPLES: SampleArgs = {
   dm_free_place: { day: "Fri 16 Oct" },
   collect_nothing_changed: null,
   collect_free: null,
+  collect_free_first_game: null,
   collect_mark_free: null,
   collect_undo_free: null,
   collect_marked_free: null,

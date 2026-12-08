@@ -27,6 +27,7 @@
  * (permanent), so under its line /play says "First game free for new
  * players". The offer comes only with the line: no line, no offer.
  */
+import { SUTTON_FC_ORG_ID, clubGivesFirstGameFree } from "../first-game-free-rules";
 import { templateTimeLabel } from "../club-graphics-layout";
 import { dayLabel, weekdayLabel } from "../i18n/dates";
 import { flexFormatCopy } from "../i18n/flex-format";
@@ -47,7 +48,13 @@ export interface CampaignGameClub {
 }
 
 /** Sutton Football Club (production org id). */
-const SUTTON_FC: CampaignGameClub = Object.freeze({ orgId: "cmnnwhdx30000zfr85q18lyy9", area: "Sutton", firstGameFree: true });
+const SUTTON_FC: CampaignGameClub = Object.freeze({
+  orgId: SUTTON_FC_ORG_ID,
+  area: "Sutton",
+  // The offer is the list the pay links read (first-game-free-rules.ts):
+  // the page promises exactly what the payments then do.
+  firstGameFree: clubGivesFirstGameFree(SUTTON_FC_ORG_ID),
+});
 
 /** Campaign code to the club whose game its posts sell: the Facebook posts
  *  (fb, fb1, fb2), Nextdoor (nd, 2026-11-13) and the Sutton News Group post

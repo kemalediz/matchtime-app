@@ -20,6 +20,7 @@
  *             the bug this fixes.
  */
 import { db } from "./db";
+import { firstGameFreeUserIds } from "./first-game-free";
 import { parsePayLinkAboutKey, payLinkNotOwedReason, type PayLinkAttendance, type PayLinkMatch } from "./pay-link-job-rules";
 
 export type PayLinkVerdict = "send" | "drop" | "hold";
@@ -38,6 +39,9 @@ export async function payLinkJobVerdicts(
   let matches: Map<string, PayLinkMatch>;
   let rows: Map<string, PayLinkAttendance>;
   let claimed: Set<string>;
+  // `<matchId>:<userId>` of the links to a first game at a club that gives
+  // it free (Kemal, 8 Dec 2026): dropped, never sent.
+  const firstGame = new Set<string>();
   try {
     const matchIds = [...new Set(links.map((l) => l.matchId))];
     const [ms, as, cs] = await Promise.all([
@@ -48,7 +52,8 @@ export async function payLinkJobVerdicts(
           status: true,
           feePerPlayer: true,
           paymentLinksReleasedAt: true,
-          activity: { select: { org: { select: { paymentHolderId: true, paymentCollectionEnabled: true } } } },
+          date: true,
+          activity: { select: { orgId: true, org: { select: { paymentHolderId: true, paymentCollectionEnabled: true } } } },
         },
       }),
       db.attendance.findMany({
@@ -82,6 +87,16 @@ export async function payLinkJobVerdicts(
     );
     rows = new Map(as.map((a) => [`${a.matchId}:${a.userId}`, { ...a, status: String(a.status) }]));
     claimed = new Set(cs.map((c) => c.key));
+    // Two reads per match, and only at a club that gives the first game free.
+    for (const m of ms) {
+      const free = await firstGameFreeUserIds({
+        orgId: m.activity.orgId,
+        matchId: m.id,
+        matchDate: m.date,
+        userIds: links.filter((l) => l.matchId === m.id).map((l) => l.userId),
+      });
+      for (const u of free) firstGame.add(`${m.id}:${u}`);
+    }
   } catch (err) {
     console.error("[pay-link] send-time check failed, holding the pay links this poll:", err instanceof Error ? err.message : "failed");
     for (const l of links) out.set(l.id, "hold");
@@ -97,6 +112,7 @@ export async function payLinkJobVerdicts(
       userId: l.userId,
       attendance: rows.get(`${l.matchId}:${l.userId}`) ?? null,
       match: matches.get(l.matchId) ?? null,
+      firstGameFree: firstGame.has(`${l.matchId}:${l.userId}`),
     });
     if (!reason) {
       out.set(l.id, "send");

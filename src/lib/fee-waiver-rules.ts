@@ -28,8 +28,19 @@ export const MONTHLY_PAYMENT_METHOD = "monthly";
 import { formatLondon } from "./london-time";
 import { selectRegistrationMatch } from "./registration-match-select";
 
-/** The one reason in use today. The column is a free-text code. */
+/** An organiser or the collector made the place free. The column is a
+ *  free-text code. */
 export const FEE_WAIVER_REASON_ORGANISER = "organiser";
+
+/** MatchTime made the place free by itself: a newcomer's first game at a
+ *  club that gives it (Kemal, 8 Dec 2026, first-game-free-rules.ts). */
+export const FEE_WAIVER_REASON_FIRST_GAME = "first-game-free";
+
+/** The free place is a newcomer's first game, given by MatchTime itself:
+ *  /collect names the reason. */
+export function isFirstGameFreePlace(a: { feeWaivedAt: Date | null; feeWaivedReason?: string | null }): boolean {
+  return a.feeWaivedAt != null && a.feeWaivedReason === FEE_WAIVER_REASON_FIRST_GAME;
+}
 
 export function isFeeWaived(a: { feeWaivedAt: Date | null }): boolean {
   return a.feeWaivedAt != null;

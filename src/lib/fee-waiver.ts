@@ -67,9 +67,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export async function waiveMatchFee(input: {
   matchId: string;
   userId: string;
-  byUserId: string;
+  /** Who made it free; null when MatchTime did by itself (a first game). */
+  byUserId: string | null;
   reason?: string;
   now: Date;
+  /** False: never DM the player about it (a first game made free at
+   *  release: he is sent nothing at all). Default true. */
+  notify?: boolean;
 }): Promise<WaiveOutcome> {
   const { matchId, userId } = input;
   const match = await db.match.findUnique({
@@ -99,7 +103,7 @@ export async function waiveMatchFee(input: {
   if (res.count > 0) {
     // Their pay link is already out: tell them, once, that they owe nothing.
     // Never with the club's payments off (2026-11-03, `payment-messages.ts`).
-    if (match.paymentLinksReleasedAt && paymentMessagesOn(match.activity.org)) {
+    if (input.notify !== false && match.paymentLinksReleasedAt && paymentMessagesOn(match.activity.org)) {
       const user = await db.user.findUnique({ where: { id: userId }, select: { phoneNumber: true } });
       if (user?.phoneNumber) {
         await db.botJob.create({

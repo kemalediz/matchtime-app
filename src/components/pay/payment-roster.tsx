@@ -12,6 +12,9 @@ export interface RosterRow {
   paid: boolean;
   /** A free place (2026-10-16): owes nothing. Never true for a paid row. */
   free?: boolean;
+  /** Why it is free, when the page names it (a first game). Absent: the
+   *  plain free place words. */
+  freeLabel?: string;
   method: string | null;
   directPending: boolean;
   amount: number | null;
@@ -92,7 +95,7 @@ export function PaymentRoster({ matchId, rows, words = ENGLISH }: { matchId: str
               ) : r.free ? (
                 <>
                   <Gift className="w-3.5 h-3.5 text-sky-500" />
-                  {words.free}
+                  {r.freeLabel ?? words.free}
                   {r.directPending ? " · Paying you directly" : ""}
                 </>
               ) : r.directPending ? (
