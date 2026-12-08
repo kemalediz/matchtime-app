@@ -14,6 +14,12 @@
  *
  * The switches (`flags.ts`) are checked first: with the global switch or
  * the club's flag off, no pool table is read at all.
+ *
+ * THE FURTHER WAVE (`near-miss.ts`, Kemal 8 Dec 2026): with
+ * POOL_NEAR_MISS_ENABLED on, the area read widens to
+ * `POOL_NEAR_MISS_MAX_MILES` and the selection also carries `further`
+ * (beyond their own limit, every other rule passed). Off: exactly as
+ * before, the widest travel option only and no `further`.
  */
 import { db } from "../db";
 import { boundingBox } from "../club-discovery-rules";
@@ -21,8 +27,9 @@ import { GUEST_DOOR_SELECT } from "../guest-door-rules";
 import { platformRoom } from "./caps";
 import { candidateRowsOf, matchContextOf, type RawOffer } from "./candidate-rows";
 import { poolOffersOpenForClub } from "./flags";
-import { OPEN_MATCH_STATUSES, selectCandidates, type PoolMatchContext, type Selection } from "./matching-rules";
+import { OPEN_MATCH_STATUSES, reachableCount, selectCandidates, type PoolMatchContext, type Selection } from "./matching-rules";
 import { nearBand, type PoolNearBand } from "./near-band";
+import { POOL_NEAR_MISS_MAX_MILES, isPoolNearMissEnabled } from "./near-miss";
 import { POOL_CAPS, POOL_TRAVEL_MILES } from "./rules";
 import type { SportLevel } from "./sports";
 
@@ -77,10 +84,14 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
   const ctx = matchContextOf(match, poolOffersOpenForClub(match.activity.org, opts.env), opts.levels ?? null);
   const gated = selectCandidates(ctx, [], now);
   if (gated.gate || !ctx.venue || !ctx.sport) return closed(gated.gate, ctx);
+  const further = isPoolNearMissEnabled(opts.env);
+  const pick = { further };
 
   // Coarse cut in SQL: his postcode area's centre inside the widest travel
-  // box; the exact distance is the rules'.
-  const box = boundingBox(ctx.venue, Math.max(...POOL_TRAVEL_MILES));
+  // box (the further wave's hard limit when it is on); the exact distance
+  // is the rules'.
+  const radius = further ? Math.max(POOL_NEAR_MISS_MAX_MILES, ...POOL_TRAVEL_MILES) : Math.max(...POOL_TRAVEL_MILES);
+  const box = further ? boundingBox(ctx.venue, radius, radius) : boundingBox(ctx.venue, radius);
   const profiles = await db.poolProfile.findMany({
     where: {
       status: "active",
@@ -102,7 +113,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
       availability: { select: { day: true, fromMin: true, toMin: true } },
     },
   });
-  if (profiles.length === 0) return { ctx, selection: selectCandidates(ctx, [], now) };
+  if (profiles.length === 0) return { ctx, selection: selectCandidates(ctx, [], now, now, pick) };
 
   const userIds = profiles.map((p) => p.userId as string);
   const kickoff = ctx.kickoff;
@@ -170,13 +181,14 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
       ownGames: ownGames.map((g) => ({ userId: g.userId, matchDate: g.match.date })),
     },
   );
-  return { ctx, selection: selectCandidates(ctx, rows, now) };
+  return { ctx, selection: selectCandidates(ctx, rows, now, now, pick) };
 }
+
 
 /** "Players near you" for the organiser: the band, never who. */
 export async function poolNearBand(matchId: string, opts: FindOptions = {}): Promise<PoolNearBand> {
   const found = await findPoolCandidates(matchId, opts);
-  return nearBand(found.selection.eligible.length);
+  return nearBand(reachableCount(found.selection));
 }
 
 /** How many more pool DMs may go at `now` (POOL_PLATFORM_CAPS). A hint

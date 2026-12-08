@@ -3781,7 +3781,8 @@ model PoolOffer {
   userId        String
   /// Distance from his area to the venue when he was picked.
   distanceMiles Float
-  /// 1 or 2 (rules.ts POOL_ROUND).
+  /// 1 or 2 (rules.ts POOL_ROUND); 3 for the further wave (pool/near-miss.ts,
+  /// migration 20261208150000_pool_further_wave).
   wave          Int       @default(1)
   /// The PlatformJob carrying the offer DM.
   platformJobId String?

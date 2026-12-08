@@ -181,7 +181,7 @@ ALTER TABLE "PoolOffer" ADD CONSTRAINT "PoolOffer_repliedVia_check"
   CHECK ("repliedVia" IS NULL OR "repliedVia" IN ('link', 'words'));
 ALTER TABLE "PoolOffer" DROP CONSTRAINT IF EXISTS "PoolOffer_wave_check";
 ALTER TABLE "PoolOffer" ADD CONSTRAINT "PoolOffer_wave_check"
-  CHECK ("wave" IN (1, 2));
+  CHECK ("wave" IN (1, 2, 3));
 ALTER TABLE "PoolOffer" DROP CONSTRAINT IF EXISTS "PoolOffer_distance_check";
 ALTER TABLE "PoolOffer" ADD CONSTRAINT "PoolOffer_distance_check"
   CHECK ("distanceMiles" >= 0);

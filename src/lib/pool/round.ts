@@ -20,7 +20,11 @@
  *                   cut-off, a wave 1 not sent yet, wave 2 thirty minutes
  *                   after wave 1. Nothing new goes after the cut-off, but
  *                   an offer already sent stays open until kickoff (Kemal,
- *                   2026-11-09).
+ *                   2026-11-09). With POOL_NEAR_MISS_ENABLED, the FURTHER
+ *                   wave (wave 3, `near-miss.ts`) when `waves.ts`
+ *                   `furtherWave` says it is due: players the venue is a
+ *                   little beyond the limit of, once the in-range players
+ *                   have had their chance. Same `sendWave`, same DM path.
  *   cancelPoolAsk   the organiser cancels the round (with its partner asks).
  *
  * THE MESSAGES (decision L5a.6, the minimal set): one offer DM per person;
@@ -45,11 +49,12 @@ import { askPlacesOpen, askRequestPlaces } from "../monthly-week-asks";
 import { queuePlatformDm } from "../platform-jobs";
 import { pausesForIgnored } from "./caps";
 import { ledgerEntryOf } from "./candidate-rows";
-import { findPoolCandidates } from "./candidates";
+import { findPoolCandidates, type FoundCandidates } from "./candidates";
 import { POOL_OFFER_PURPOSE, stampUnreportedDeliveries } from "./dispatch";
 import { isPoolOffersEnabled, poolOffersOpenForClub, poolSwitchUnread } from "./flags";
 import { buildPoolManageLink } from "./links";
-import { OPEN_MATCH_STATUSES, type CandidateExclusion } from "./matching-rules";
+import { OPEN_MATCH_STATUSES, reachableCount, type CandidateExclusion } from "./matching-rules";
+import { POOL_FURTHER_WAVE, isFurtherOffer, isPoolNearMissEnabled } from "./near-miss";
 import { loadMatchOfferFacts } from "./offer-facts";
 import { poolOfferText, poolPausedText } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
@@ -65,7 +70,7 @@ import {
 } from "./round-rules";
 import { POOL_CAPS, POOL_ROUND } from "./rules";
 import { eachUnderSavepoint } from "./savepoint";
-import { firstWaveSize, offerEndsAt, secondWave } from "./waves";
+import { firstWaveSize, furtherWave, offerEndsAt, secondWave } from "./waves";
 import { normaliseLang } from "../i18n/lang";
 import type { PoolAskVia } from "./vocab";
 
@@ -171,7 +176,8 @@ export async function requestPoolAsk(args: {
     places: args.places,
     clubAsks,
     matchId: args.matchId,
-    eligible: found.selection.eligible.length,
+    // In range, and a little further when that wave is on (`near-miss.ts`).
+    eligible: reachableCount(found.selection),
   });
   if (refusal) {
     console.log(`[pool] ask for match ${args.matchId} by ${args.orgId} refused: ${refusal}`);
@@ -192,8 +198,10 @@ export async function requestPoolAsk(args: {
     throw err;
   }
   console.log(`[pool] ask ${askId}: ${args.orgId} asks the pool for ${args.places} on match ${args.matchId} (${args.via}${args.roundId ? `, round ${args.roundId}` : ""})`);
-  const waveSent = (await sendWave(askId, 1, now, args.env)) > 0;
-  return { ok: true, askId, waveSent };
+  const wave1 = await sendWave(askId, 1, now, args.env);
+  // Nobody in range: the further wave may go at once (`furtherWave`).
+  const further = await sendFurtherWaveIfDue({ id: askId, matchId: args.matchId }, { placesOpen: args.places, cutoff }, now, args.env);
+  return { ok: true, askId, waveSent: wave1 + further > 0 };
 }
 
 /**
@@ -209,24 +217,45 @@ export async function requestPoolAsk(args: {
  * and write elsewhere); inside it each person is one savepoint step
  * (`savepoint.ts`), so one failure skips only that person.
  */
-async function sendWave(askId: string, wave: 1 | 2, now: Date, env: Env | undefined, size?: number): Promise<number> {
+async function sendWave(
+  askId: string,
+  wave: 1 | 2 | typeof POOL_FURTHER_WAVE,
+  now: Date,
+  env: Env | undefined,
+  size?: number,
+  /** The candidates just read for this decision (the further wave's). */
+  pre?: FoundCandidates,
+): Promise<number> {
   try {
     const ask = await db.poolAsk.findUnique({ where: { id: askId }, select: { id: true, matchId: true, orgId: true, places: true, status: true } });
     if (!ask || ask.status !== "open") return 0;
-    const found = await findPoolCandidates(ask.matchId, { now, env });
+    const found = pre ?? (await findPoolCandidates(ask.matchId, { now, env }));
     if (found.selection.gate || !found.ctx) return 0;
     const facts = await loadMatchOfferFacts(ask.matchId, now);
     if (!facts) return 0;
     const endsAt = offerEndsAt(found.ctx.kickoff);
-    const want = Math.min(POOL_ROUND.maxOffers, size ?? firstWaveSize(found.selection.eligible.length, ask.places));
-    const shortlist = found.selection.eligible.slice(0, want);
+    // The further wave offers those a little beyond their own limit; the
+    // others, those in range.
+    const isFurther = wave === POOL_FURTHER_WAVE;
+    const list = isFurther ? (found.selection.further ?? []) : found.selection.eligible;
+    const want = Math.min(POOL_ROUND.maxOffers, size ?? firstWaveSize(list.length, ask.places));
+    const shortlist = list.slice(0, want);
     if (shortlist.length === 0) return 0;
     const profiles = await db.poolProfile.findMany({
       where: { userId: { in: shortlist.map((p) => p.userId) } },
       select: { userId: true, language: true, staffTest: true, user: { select: { phoneNumber: true } } },
     });
     const byUser = new Map(profiles.map((p) => [p.userId as string, p]));
-    const prepared: Array<{ userId: string; distanceMiles: number; phone: string; lang: ReturnType<typeof normaliseLang>; manageLink: string; staffTest: boolean }> = [];
+    const prepared: Array<{
+      userId: string;
+      distanceMiles: number;
+      /** His own limit, on a further offer only (the DM says it). */
+      limitMiles: number | null;
+      phone: string;
+      lang: ReturnType<typeof normaliseLang>;
+      manageLink: string;
+      staffTest: boolean;
+    }> = [];
     for (const c of shortlist) {
       const profile = byUser.get(c.userId);
       const phone = profile?.user?.phoneNumber;
@@ -234,6 +263,7 @@ async function sendWave(askId: string, wave: 1 | 2, now: Date, env: Env | undefi
       prepared.push({
         userId: c.userId,
         distanceMiles: c.distanceMiles,
+        limitMiles: isFurther ? c.row.maxMiles : null,
         phone,
         lang: normaliseLang(profile.language),
         manageLink: await buildPoolManageLink(c.userId),
@@ -300,7 +330,7 @@ async function sendWave(askId: string, wave: 1 | 2, now: Date, env: Env | undefi
             } else {
               offer = await tx.poolOffer.create({ data: { ...fields, matchId: ask.matchId, userId: p.userId }, select: { id: true } });
             }
-            const text = poolOfferText(p.lang, { ...facts, places: ask.places, distanceMiles: p.distanceMiles }, {
+            const text = poolOfferText(p.lang, { ...facts, places: ask.places, distanceMiles: p.distanceMiles, limitMiles: p.limitMiles }, {
               tapLink: appUrl(poolOfferPath(offer.id)),
               manageLink: p.manageLink,
             });
@@ -326,6 +356,52 @@ async function sendWave(askId: string, wave: 1 | 2, now: Date, env: Env | undefi
     return queued;
   } catch (err) {
     console.error(`[pool] ask ${askId}: wave ${wave} not queued:`, err instanceof Error ? err.message : "failed");
+    return 0;
+  }
+}
+
+/**
+ * The further wave (`near-miss.ts`), when `waves.ts` `furtherWave` says it
+ * is due. Off: returns at once, nothing read. The cheap checks come first
+ * (the round's own offers), so a poll reads the candidates only when the
+ * wave could go now: the in-range players cannot fill, or its later time
+ * has come. Returns how many offers were queued.
+ */
+async function sendFurtherWaveIfDue(
+  ask: { id: string; matchId: string },
+  a: { placesOpen: number; cutoff: Date },
+  now: Date,
+  env: Env | undefined,
+): Promise<number> {
+  if (!isPoolNearMissEnabled(env)) return 0;
+  if (a.placesOpen <= 0 || now.getTime() >= a.cutoff.getTime()) return 0;
+  try {
+    const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id }, select: { wave: true, sentAt: true, outcome: true } });
+    const inRange = offers.filter((o) => !isFurtherOffer(o));
+    const sentTimes = inRange.map((o) => o.sentAt?.getTime()).filter((t): t is number => typeof t === "number");
+    const facts = {
+      on: true,
+      sent: offers.some(isFurtherOffer),
+      placesOpen: a.placesOpen,
+      offersSoFar: offers.length,
+      inRangeOffered: inRange.length,
+      inRangeFirstSentAt: sentTimes.length > 0 ? new Date(Math.min(...sentTimes)) : null,
+      inRangeOpen: inRange.filter((o) => o.outcome === null).length,
+      cutoff: a.cutoff,
+      now,
+    };
+    // Before reading anyone: with no in-range player left to ask (the
+    // most it could be) and nobody further (the least), what would it say?
+    // Not due either way: stop here.
+    const best = furtherWave({ ...facts, further: POOL_ROUND.maxOffers, inRangeLeft: 0 });
+    if (best.kind !== "send") return 0;
+    const found = await findPoolCandidates(ask.matchId, { now, env });
+    if (found.selection.gate || !found.ctx) return 0;
+    const next = furtherWave({ ...facts, further: found.selection.further?.length ?? 0, inRangeLeft: found.selection.eligible.length });
+    if (next.kind !== "send") return 0;
+    return await sendWave(ask.id, POOL_FURTHER_WAVE, now, env, next.size, found);
+  } catch (err) {
+    console.error(`[pool] ask ${ask.id}: further wave not checked:`, err instanceof Error ? err.message : "failed");
     return 0;
   }
 }
@@ -380,9 +456,12 @@ async function pauseIfIgnoring(userId: string, now: Date, env?: Env): Promise<vo
   if (!profile || profile.status !== "active") return;
   const rows = await db.poolOffer.findMany({
     where: { userId, createdAt: { gte: new Date(now.getTime() - 60 * DAY_MS) } },
-    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true },
+    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, wave: true },
   });
-  if (!pausesForIgnored(rows.map((r) => ledgerEntryOf({ ...r, jobSendAfter: null })), profile.lastActiveAt)) return;
+  // A further offer (beyond his own limit, `near-miss.ts`) left unanswered
+  // is not ignoring games he asked for: it never counts toward the pause.
+  const counted = rows.filter((r) => !isFurtherOffer(r));
+  if (!pausesForIgnored(counted.map((r) => ledgerEntryOf({ ...r, jobSendAfter: null })), profile.lastActiveAt)) return;
   const done = await db.poolProfile.updateMany({ where: { userId, status: "active" }, data: { status: "paused", pausedReason: "ignored", pausedAt: now } });
   if (done.count === 0 || !profile.user?.phoneNumber) return;
   console.log(`[pool] ${userId}: paused after ${POOL_CAPS.ignoredInARowPause} ignored offers`);
@@ -456,21 +535,27 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
         if (now.getTime() >= cutoff.getTime()) continue;
         const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id }, select: { wave: true, sentAt: true } });
         const wave1 = offers.filter((o) => o.wave === 1);
+        const roundOpen = Math.min(placesOpen, fill.wanted - fill.placed);
         if (wave1.length === 0) {
-          queued += await sendWave(ask.id, 1, now, env);
-          continue;
+          // A round that went straight to its further wave had nobody in
+          // range: there is no wave 1 to send.
+          if (!offers.some(isFurtherOffer)) queued += await sendWave(ask.id, 1, now, env);
+        } else if (!offers.some((o) => o.wave === 2)) {
+          const sentTimes = wave1.map((o) => o.sentAt).filter((d): d is Date => !!d);
+          if (sentTimes.length > 0) {
+            const next = secondWave({
+              wave1SentAt: new Date(Math.min(...sentTimes.map((d) => d.getTime()))),
+              wave1Count: wave1.length,
+              placesOpen: roundOpen,
+              cutoff,
+              now,
+            });
+            if (next.kind === "send") queued += await sendWave(ask.id, 2, now, env, next.size);
+          }
         }
-        if (offers.some((o) => o.wave === 2)) continue;
-        const sentTimes = wave1.map((o) => o.sentAt).filter((d): d is Date => !!d);
-        if (sentTimes.length === 0) continue;
-        const next = secondWave({
-          wave1SentAt: new Date(Math.min(...sentTimes.map((d) => d.getTime()))),
-          wave1Count: wave1.length,
-          placesOpen: Math.min(placesOpen, fill.wanted - fill.placed),
-          cutoff,
-          now,
-        });
-        if (next.kind === "send") queued += await sendWave(ask.id, 2, now, env, next.size);
+        // The further wave decides for itself, after waves 1 and 2 (off:
+        // nothing is read).
+        queued += await sendFurtherWaveIfDue(ask, { placesOpen: roundOpen, cutoff }, now, env);
       } catch (err) {
         console.error(`[pool] ask ${ask.id}: sweep step failed:`, err instanceof Error ? err.message : "failed");
       }

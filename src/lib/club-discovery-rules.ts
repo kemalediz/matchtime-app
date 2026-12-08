@@ -87,10 +87,12 @@ export interface BoundingBox {
 /**
  * Every point within `radiusMiles` of `origin` lies in this box (with a 1%
  * margin). The box is only the database's coarse cut; the exact distance
- * decides, so its corners are never "in range".
+ * decides, so its corners are never "in range". `capMiles`: the club
+ * search's largest radius by default; the pool's further wave passes its
+ * own hard limit (`pool/near-miss.ts`).
  */
-export function boundingBox(origin: Point, radiusMiles: number): BoundingBox {
-  const km = Math.min(radiusMiles, MAX_RADIUS_MILES) * KM_PER_MILE * 1.01;
+export function boundingBox(origin: Point, radiusMiles: number, capMiles: number = MAX_RADIUS_MILES): BoundingBox {
+  const km = Math.min(radiusMiles, capMiles) * KM_PER_MILE * 1.01;
   const dLat = km / KM_PER_DEGREE;
   const cos = Math.max(0.01, Math.cos((origin.lat * Math.PI) / 180));
   const dLng = km / (KM_PER_DEGREE * cos);

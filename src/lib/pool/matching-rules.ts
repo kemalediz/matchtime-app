@@ -33,6 +33,11 @@
  *                    postcode area's centre (haversine, capped at the
  *                    largest travel option, 10 miles). His area is the
  *                    only place measured from (`PoolArea`, rules.ts).
+ *                    For the FURTHER wave (`near-miss.ts`, reach
+ *                    "further") it is the other way round: the venue must
+ *                    be beyond his own limit but within
+ *                    `POOL_NEAR_MISS_MAX_MILES`; every other rule is the
+ *                    same.
  *   not-available    his day-and-hours ranges do not cover kickoff to full
  *                    time (`availability.ts`).
  *   club-member      a live, non-guest member of the asking club.
@@ -55,6 +60,7 @@ import { nearestMiles, type Point } from "../club-discovery-rules";
 import { gamesOverlap } from "../partner-ask-rules";
 import { availableFor } from "./availability";
 import { playerCapRefusal, type OfferLedgerEntry } from "./caps";
+import { POOL_NEAR_MISS_MAX_MILES } from "./near-miss";
 import { POOL_TRAVEL_MILES, type AvailabilityRange } from "./rules";
 import { sportHasFormats, type PoolSportChoiceKey, type PoolSportKey, type SportLevel } from "./sports";
 import { compareTurnUp, type TurnUpRecord } from "./turn-up";
@@ -148,11 +154,21 @@ export function withinTravel(miles: number, maxMiles: number): boolean {
   return miles <= Math.min(maxMiles, MAX_TRAVEL_MILES) + MILES_EPSILON;
 }
 
+/** Whose limit is measured: his own ("own", the normal offer), or a
+ *  "further" offer: beyond his own limit, within the hard limit
+ *  (`near-miss.ts`). */
+export type PoolReach = "own" | "further";
+
+function inReach(miles: number, maxMiles: number, reach: PoolReach): boolean {
+  if (reach === "own") return withinTravel(miles, maxMiles);
+  return !withinTravel(miles, maxMiles) && miles <= POOL_NEAR_MISS_MAX_MILES + MILES_EPSILON;
+}
+
 /**
  * Why this person may not be offered this match at `sendAt`, or null.
  * The caller has already passed `matchGate` (venue and sport are set).
  */
-export function candidateExclusion(ctx: PoolMatchContext, row: PoolCandidateRow, sendAt: Date): CandidateExclusion | null {
+export function candidateExclusion(ctx: PoolMatchContext, row: PoolCandidateRow, sendAt: Date, reach: PoolReach = "own"): CandidateExclusion | null {
   if (row.status !== "active") return "not-active";
   if (!row.consentAt) return "no-consent";
   if (!row.hasPhone) return "no-phone";
@@ -166,7 +182,7 @@ export function candidateExclusion(ctx: PoolMatchContext, row: PoolCandidateRow,
   if (ctx.levels && ctx.levels.length > 0 && !(plays.level && (ctx.levels as readonly string[]).includes(plays.level))) return "level";
 
   const miles = ctx.venue ? distanceToVenue(ctx.venue, row.area) : null;
-  if (miles === null || !withinTravel(miles, row.maxMiles)) return "too-far";
+  if (miles === null || !inReach(miles, row.maxMiles, reach)) return "too-far";
   if (!availableFor(row.availability, ctx.kickoff, ctx.durationMins)) return "not-available";
 
   if (row.isClubMember) return "club-member";
@@ -208,6 +224,11 @@ export interface Selection {
   eligible: EligibleCandidate[];
   /** How many were left out, by reason (only reasons that occurred). */
   excluded: Partial<Record<CandidateExclusion, number>>;
+  /** Only when asked for (the further wave switched on, `near-miss.ts`):
+   *  those left out ONLY for being beyond their own limit, within the hard
+   *  limit and passing every other rule, ranked the same way. Each is also
+   *  counted under "too-far" above. */
+  further?: EligibleCandidate[];
 }
 
 /**
@@ -216,19 +237,41 @@ export interface Selection {
  * no night hold, 2026-10-29),
  * then the ranking.
  */
-export function selectCandidates(ctx: PoolMatchContext, rows: readonly PoolCandidateRow[], now: Date, sendAt: Date = now): Selection {
+export function selectCandidates(
+  ctx: PoolMatchContext,
+  rows: readonly PoolCandidateRow[],
+  now: Date,
+  sendAt: Date = now,
+  opts: { further?: boolean } = {},
+): Selection {
   const gate = matchGate(ctx, now);
-  if (gate) return { gate, eligible: [], excluded: {} };
+  if (gate) return { gate, eligible: [], excluded: {}, ...(opts.further ? { further: [] } : {}) };
   const eligible: EligibleCandidate[] = [];
+  const further: EligibleCandidate[] = [];
   const excluded: Partial<Record<CandidateExclusion, number>> = {};
+  const candidate = (row: PoolCandidateRow): EligibleCandidate => ({
+    userId: row.userId,
+    record: row.record,
+    lastGameAt: row.lastGameAt,
+    distanceMiles: distanceToVenue(ctx.venue as Point, row.area) as number,
+    row,
+  });
   for (const row of rows) {
     const why = candidateExclusion(ctx, row, sendAt);
     if (why) {
       excluded[why] = (excluded[why] ?? 0) + 1;
+      if (why === "too-far" && opts.further && candidateExclusion(ctx, row, sendAt, "further") === null) further.push(candidate(row));
       continue;
     }
-    const distanceMiles = distanceToVenue(ctx.venue as Point, row.area) as number;
-    eligible.push({ userId: row.userId, record: row.record, lastGameAt: row.lastGameAt, distanceMiles, row });
+    eligible.push(candidate(row));
   }
-  return { gate: null, eligible: rankCandidates(eligible), excluded };
+  return { gate: null, eligible: rankCandidates(eligible), excluded, ...(opts.further ? { further: rankCandidates(further) } : {}) };
+}
+
+/** Everyone a round could offer this match now: in range, and (with the
+ *  further wave on) a little beyond their limit. The organiser's band and
+ *  the "nobody near" refusal count both: an ask that can reach someone is
+ *  worth making. */
+export function reachableCount(selection: Pick<Selection, "eligible" | "further">): number {
+  return selection.eligible.length + (selection.further?.length ?? 0);
 }

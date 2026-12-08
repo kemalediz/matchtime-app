@@ -104,8 +104,10 @@ export type PoolOfferOutcome = (typeof POOL_OFFER_OUTCOMES)[number];
 export const POOL_REPLY_VIA = ["link", "words"] as const;
 export type PoolReplyVia = (typeof POOL_REPLY_VIA)[number];
 
-/** Which wave of a round an offer went in (`POOL_ROUND`). */
-export const POOL_OFFER_WAVES = [1, 2] as const;
+/** Which wave of a round an offer went in (`POOL_ROUND`); 3 is the
+ *  further wave, players the venue is a little beyond the limit of
+ *  (`near-miss.ts`, migration 20261208150000_pool_further_wave). */
+export const POOL_OFFER_WAVES = [1, 2, 3] as const;
 
 // ── PoolBlock / PoolCampaign ───────────────────────────────────────────
 

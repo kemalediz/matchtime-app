@@ -64,6 +64,29 @@ const ENUM_CHECKS: string[] = [
 ];
 
 const SOURCE_CHECK = nullOrIn("source", V.POOL_PROFILE_SOURCES);
+const WAVE_CHECK = inList("wave", V.POOL_OFFER_WAVES);
+const FURTHER_WAVE_MIGRATION = "prisma/migrations/20261208150000_pool_further_wave/migration.sql";
+
+describe("the further wave migration (8 Dec 2026)", () => {
+  const sql = code(read(FURTHER_WAVE_MIGRATION));
+  it("carries the current waves, the further wave's 3 included", () => {
+    expect(V.POOL_OFFER_WAVES).toContain(3);
+    expect(sql).toContain(WAVE_CHECK);
+  });
+  it("is one transaction with a lock timeout and no session-level SET", () => {
+    expect(sql).toMatch(/^\s*BEGIN;/m);
+    expect(sql).toMatch(/^\s*SET LOCAL lock_timeout = '5s';/m);
+    expect(sql).toMatch(/COMMIT;\s*$/);
+    expect(sql).not.toMatch(/^\s*SET\s+(?!LOCAL)/im);
+  });
+  it("is additive: drops only the constraint it re-adds, no table, column or row change", () => {
+    expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|ADD COLUMN|^\s*(UPDATE|DELETE|INSERT)/im);
+    const dropped = [...sql.matchAll(/DROP CONSTRAINT IF EXISTS "([^"]+)"/g)].map((m) => m[1]);
+    expect(dropped).toEqual(["PoolOffer_wave_check"]);
+    expect(sql).toContain('ADD CONSTRAINT "PoolOffer_wave_check"');
+  });
+});
+
 const ORIGIN_CHECK = inList("origin", V.CLUB_INVITATION_ORIGINS);
 const GUEST_INVITE_MIGRATION = "prisma/migrations/20261208120000_guest_group_invite/migration.sql";
 
@@ -134,7 +157,10 @@ describe("the CHECKs carry the TypeScript's values", () => {
       // pinned by the campaign visits migration below.
       // And the invitation origins (a guest who played, 2026-12-08), pinned
       // by the guest group invite migration above.
-      const checks = file === MIGRATION ? ENUM_CHECKS.filter((c) => c !== SOURCE_CHECK && c !== CAMPAIGN_SOURCE_CHECK && c !== ORIGIN_CHECK) : ENUM_CHECKS;
+      // And the waves (the further wave, 2026-12-08), pinned by the further
+      // wave migration above.
+      const checks =
+        file === MIGRATION ? ENUM_CHECKS.filter((c) => c !== SOURCE_CHECK && c !== CAMPAIGN_SOURCE_CHECK && c !== ORIGIN_CHECK && c !== WAVE_CHECK) : ENUM_CHECKS;
       for (const c of checks) expect(sql, c).toContain(c);
     });
     it(`${file}: the postcode district`, () => {

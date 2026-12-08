@@ -11,6 +11,7 @@ import { CONNECT_HOW_LONG, holdHowItWorksSentence } from "@/lib/setup-hold-publi
 import { isPictureReadingEnabled } from "@/lib/picture-reading-flag";
 import { ownPageUrlMetadata } from "@/lib/page-canonical";
 import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
+import { POOL_NEAR_MISS_MAX_MILES, isPoolNearMissEnabled } from "@/lib/pool/near-miss";
 
 export const metadata = { title: "Organiser guide", ...ownPageUrlMetadata("/help/admin") };
 
@@ -615,6 +616,16 @@ export default async function AdminGuidePage() {
         play as guests, and get the same reminder by DM. Your own players can join the pool too, to get games
         elsewhere.
       </p>
+      {isPoolNearMissEnabled() && (
+        <p data-testid="guide-pool-further">
+          If players within their own travel distance can&apos;t fill your
+          places, MatchTime also asks players a little further away, up to{" "}
+          {POOL_NEAR_MISS_MAX_MILES} miles from your pitch, as a question that
+          says how far it is. They go after the nearby players have had their
+          chance, and the match page counts them apart (for example{" "}
+          <em>Asked 2 nearby players and 3 a little further</em>).
+        </p>
+      )}
 
       <h3 id="monthly-list">Monthly squad: starting the month from your list</h3>
       <p>

@@ -1,6 +1,7 @@
 import { ownPageUrlMetadata } from "@/lib/page-canonical";
 import { isGuestGroupInviteEnabled } from "@/lib/guest-group-invite-flag";
 import { POOL_CONFIRM } from "@/lib/pool/rules";
+import { POOL_NEAR_MISS_MAX_MILES, isPoolNearMissEnabled } from "@/lib/pool/near-miss";
 
 export const metadata = { title: "Player guide", ...ownPageUrlMetadata("/help/player") };
 
@@ -357,7 +358,7 @@ export default function PlayerGuidePage() {
         code. Open WhatsApp and press send, from the phone of the person
         who&apos;ll play: it confirms that number. MatchTime can&apos;t
         message you until you&apos;ve sent it, so you&apos;re not in before
-        then. The code works for up to {POOL_CONFIRM.codeTtlDays} days. From
+        then. The code works for up to {POOL_CONFIRM.codeTtlDays}{" "}days. From
         a profile that already has your phone number, you&apos;re in straight
         away, with no code.
       </p>
@@ -371,6 +372,16 @@ export default function PlayerGuidePage() {
         now</code>, <code>only 11-a-side please</code>), or edit them on your
         pool page, which opens from the link in any pool message.
       </p>
+      {isPoolNearMissEnabled() && (
+        <p data-testid="guide-pool-further">
+          Now and then MatchTime may offer you a game a little further than
+          your travel distance, up to {POOL_NEAR_MISS_MAX_MILES} miles from
+          the pitch, once nearby players have had their chance. It comes as a
+          question: the message says how far the game is and what your own
+          distance is, and you answer it like any other offer. Only you see
+          it, and your home area is never shown to anyone.
+        </p>
+      )}
 
       {/* ───────────────────────────────────────────────── */}
       <h2 id="emoji-reference">9. Reactions quick reference</h2>

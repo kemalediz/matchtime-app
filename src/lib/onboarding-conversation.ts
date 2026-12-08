@@ -18,6 +18,8 @@ import type { Lang } from "./i18n/lang";
 import { organisersAnnounce } from "./list-announcer";
 import { guestGroupInviteCopy } from "./i18n/guest-group-invite";
 import { isGuestGroupInviteEnabled } from "./guest-group-invite-flag";
+import { nearMissCopy } from "./i18n/pool-near-miss";
+import { POOL_NEAR_MISS_MAX_MILES, isPoolNearMissEnabled } from "./pool/near-miss";
 
 /**
  * The feature-aware "how to use me" usage block, printed by "@Match Time
@@ -369,7 +371,7 @@ export function buildHelpReply(
 ${admin ? g.help_admin : g.help_player}`;
   }
   if (topic === "pool") {
-    return s.onbHelpPool({
+    const body = s.onbHelpPool({
       audience: ctx.audience,
       platformOpen: features.pool?.platformOpen === true,
       clubFlag: features.pool?.clubFlag === true,
@@ -377,6 +379,12 @@ ${admin ? g.help_admin : g.help_player}`;
       url: topicUrl,
       poolLabel: title("playerPool"),
     });
+    // Games a little beyond a player's own limit (Kemal, 8 Dec 2026), while live.
+    if (!isPoolNearMissEnabled()) return body;
+    const n = nearMissCopy(lang);
+    return `${body}
+
+${admin ? n.help_admin({ max: POOL_NEAR_MISS_MAX_MILES }) : n.help_player({ max: POOL_NEAR_MISS_MAX_MILES })}`;
   }
   if (topic === "friend") {
     // The friend link (#488): its own topic since 2026-10-31. Organisers

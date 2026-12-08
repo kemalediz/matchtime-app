@@ -19,7 +19,8 @@ import { askWindows } from "../partner-ask-rules";
 import { findPoolCandidates } from "./candidates";
 import { poolAskFill } from "./round";
 import { nearBand, type PoolNearBand } from "./near-band";
-import type { MatchGateRefusal } from "./matching-rules";
+import { offerCountsByReach } from "./near-miss";
+import { reachableCount, type MatchGateRefusal } from "./matching-rules";
 
 type Env = Record<string, string | undefined>;
 
@@ -28,7 +29,9 @@ export interface PoolPanelData {
   /** Why the pool cannot be asked for this match, when it cannot. */
   gate: Exclude<MatchGateRefusal, "pool-closed"> | null;
   /** The pool's open (or last) ask for this match. */
-  ask: { roundKey: string; status: string; asked: number; declined: number; wanted: number; placed: number } | null;
+  /** `askedFurther`: of `asked`, those a little beyond their own limit
+   *  (the further wave, `near-miss.ts`); 0 when none. */
+  ask: { roundKey: string; status: string; asked: number; askedFurther: number; declined: number; wanted: number; placed: number } | null;
 }
 
 export async function loadPoolPanel(matchId: string, orgId: string, opts: { now?: Date; env?: Env } = {}): Promise<PoolPanelData | null> {
@@ -38,17 +41,18 @@ export async function loadPoolPanel(matchId: string, orgId: string, opts: { now?
   const ask = await db.poolAsk.findFirst({
     where: { matchId, orgId },
     orderBy: { createdAt: "desc" },
-    select: { id: true, roundId: true, status: true, places: true, offers: { select: { sentAt: true, outcome: true } } },
+    select: { id: true, roundId: true, status: true, places: true, offers: { select: { sentAt: true, outcome: true, wave: true } } },
   });
   const fill = ask ? await poolAskFill({ id: ask.id, roundId: ask.roundId, matchId, places: ask.places }) : null;
   return {
-    band: nearBand(found.selection.eligible.length),
+    band: nearBand(reachableCount(found.selection)),
     gate: found.selection.gate,
     ask: ask
       ? {
           roundKey: ask.roundId ?? ask.id,
           status: ask.status,
           asked: ask.offers.filter((o) => o.sentAt).length,
+          askedFurther: offerCountsByReach(ask.offers).further,
           declined: ask.offers.filter((o) => o.outcome === "declined").length,
           wanted: fill?.wanted ?? ask.places,
           placed: fill?.placed ?? 0,

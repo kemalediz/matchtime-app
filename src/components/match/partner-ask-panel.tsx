@@ -33,6 +33,7 @@ import { Handshake } from "lucide-react";
 import { t } from "@/lib/i18n/t";
 import { cancelPartnerRoundAction, requestPartnerRoundAction } from "@/app/actions/partner-asks";
 import { poolCopy } from "@/lib/i18n/pool-offer";
+import { panelAskedLine } from "@/lib/i18n/pool-near-miss";
 import type { PoolPanelData } from "@/lib/pool/panel";
 
 export interface PartnerAskPanelRow {
@@ -189,7 +190,7 @@ export function PartnerAskPanel(props: {
               ) : pool.ask?.status === "open" ? (
                 <p className="text-sm text-slate-700" data-testid="pool-ask-status">
                   {ps.pool_label}:{" "}
-                  {pool.ask.asked > 0 ? ps.panel_asked({ asked: pool.ask.asked, declined: pool.ask.declined }) : ps.panel_waiting}
+                  {pool.ask.asked > 0 ? panelAskedLine(props.language, pool.ask) : ps.panel_waiting}
                 </p>
               ) : pool.band === "none" || pool.gate ? (
                 <p className="text-sm text-slate-500" data-testid="pool-ask-none">

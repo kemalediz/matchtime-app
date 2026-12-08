@@ -16,6 +16,7 @@
  */
 import { longDayTimeLabel } from "../i18n/dates";
 import type { Lang } from "../i18n/lang";
+import { nearMissCopy } from "../i18n/pool-near-miss";
 import { poolCopy } from "../i18n/pool-offer";
 import { t } from "../i18n/t";
 import { joinList } from "../i18n/text";
@@ -49,6 +50,9 @@ export interface PoolOfferFacts {
   gamesLast8Weeks: number;
   /** "free" only when the club takes no fee at all; null when unknown. */
   fee: PoolFee;
+  /** His own travel limit in miles, set ONLY on a further offer (the
+   *  venue is beyond it, `near-miss.ts`): the DM then says so on top. */
+  limitMiles?: number | null;
 }
 
 export interface PoolLinks {
@@ -129,9 +133,20 @@ export function poolOfferLines(lang: Lang, f: PoolOfferFacts): string[] {
   return facts;
 }
 
+/** A further offer's line on top (Kemal, 8 Dec 2026): how far the game
+ *  is and his own limit. Null on a normal offer, or with no distance. */
+export function furtherLineOf(lang: Lang, f: Pick<PoolOfferFacts, "distanceMiles" | "limitMiles">): string | null {
+  if (f.limitMiles == null || f.distanceMiles == null) return null;
+  const d = milesLabel(lang, f.distanceMiles);
+  const limit = milesLabel(lang, f.limitMiles);
+  return nearMissCopy(lang).offer_further({ miles: d.miles, one: d.one, limit: limit.miles, limitOne: limit.one });
+}
+
 export function poolOfferText(lang: Lang, f: PoolOfferFacts, links: PoolLinks): string {
   const c = poolCopy(lang);
-  return [poolOfferLines(lang, f).join("\n"), c.offer_cta({ link: links.tapLink }), c.footer({ link: links.manageLink })].join("\n\n");
+  return [furtherLineOf(lang, f), poolOfferLines(lang, f).join("\n"), c.offer_cta({ link: links.tapLink }), c.footer({ link: links.manageLink })]
+    .filter((x): x is string => !!x)
+    .join("\n\n");
 }
 
 export function poolPlacedText(
