@@ -967,6 +967,10 @@ async function runSuite(pwSelection: string[], label: string, mode: ServerMode):
     // Idempotent; the file is the same DDL as the production migration.
     console.log("[e2e] arming the AttendanceEvent append-only trigger…");
     await applySql(path.join(REPO_ROOT, "prisma", "sql", "attendance-event-append-only.sql"));
+    // And the team sheet's last change (guest teams DM settle, 8 Dec 2026):
+    // Match."teamsChangedAt" is stamped by TeamAssignment triggers.
+    console.log("[e2e] arming the TeamAssignment teamsChangedAt triggers…");
+    await applySql(path.join(REPO_ROOT, "prisma", "sql", "team-assignment-touch-match.sql"));
 
     // Same reason: the club-approval invariant ("the bot can only be ON
     // for an approved club") is a CHECK constraint, which db push never
