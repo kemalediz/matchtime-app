@@ -125,3 +125,9 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 ## RULE: stop the bus waiter only with bus.py stop-waiter (CressoftPA, 9 Dec 2026)
 
 - Never Stop-Process, kill or taskkill bus.py by pattern (two mass waiter kills on CS1 on 9 Dec). To stop this session's own waiter use only: `py -3 "C:\Users\kemal\Projects\Cressoft\CressoftPA\scripts\bus.py" stop-waiter --as "CS2/Pro - Matchtime"` (add `--dry-run` first if unsure).
+
+## RULE: topics get one quick reply; work goes in a task (Kemal, 9 Dec 2026 19:49, My PA C17, via CressoftPA)
+
+- Kemal: "i use topic only to receive one quick reply but subsequent discussions or any work by any of your sessions should go to a task".
+- In a My PA topic (C<n>): at most ONE quick reply.
+- Any follow-up discussion or work goes into a task in that topic: `todo.py add --topic C<n> --from C<n> --carry-last N --title ...`, carrying the conversation in, with a summary stating the effort (time, exchanges, cost); then post a `--moved-to T<n>` pointer in the topic. The rest happens in the task; Kemal closes it.
