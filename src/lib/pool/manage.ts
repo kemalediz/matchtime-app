@@ -17,7 +17,7 @@
  * transaction as the change.
  */
 import { db } from "../db";
-import { withdrawInvitationsForConsent } from "./club-invitation";
+import { cancelQueuedReminders, withdrawInvitationsForConsent } from "./club-invitation";
 import { cancelQueuedPlatformDms } from "../platform-jobs";
 import { DETAILS_ASK_PURPOSE, detailsAskRefIds } from "./details-rules";
 import { normaliseLang, type Lang } from "../i18n/lang";
@@ -190,7 +190,17 @@ export async function applyManageAction(
   // Paused or stopped: the later question about his times and formats, if
   // it still waits for its hour, is taken back (2026-11-04).
   if (done.ok && (action === "stop" || action === "pause")) await takeBackDetailsAsk(p.id, action, now);
+  // Paused: a club invitation reminder still queued is taken back (T562).
+  if (done.ok && action === "pause") await takeBackReminders(userId, now);
   return done;
+}
+
+async function takeBackReminders(userId: string, now: Date): Promise<void> {
+  try {
+    await cancelQueuedReminders(userId, "he paused", now);
+  } catch (err) {
+    console.error("[pool-manage] taking back club invitation reminders failed:", err instanceof Error ? err.message : "failed");
+  }
 }
 
 async function withdrawInvitations(userId: string, now: Date): Promise<void> {

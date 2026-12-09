@@ -72,6 +72,7 @@ import {
   invitationStep,
   inviteReminderAskedSince,
   inviteReminderDue,
+  inviteReminderTimingDue,
   INVITE_REMINDER_RULES,
   REMINDED_ORIGINS,
   type InvitationEffect,
@@ -213,6 +214,14 @@ async function step(
       })
     : (await db.clubInvitation.updateMany({ where, data: s.patch })).count;
   if (count !== 1) return { ok: false, effects: [] };
+  // No longer open, or he answered: a reminder still queued is no longer true (T562).
+  if ((s.patch.status || s.patch.playerYesAt) && (REMINDED_ORIGINS as readonly string[]).includes(inv.origin)) {
+    try {
+      await cancelQueuedPlatformDms({ purposes: ["club-invite-reminder"], refIds: [inv.id], reason: "the invitation was answered or closed", now });
+    } catch (err) {
+      console.error(`[club-invite] taking back the reminder for invitation ${inv.id} failed:`, err instanceof Error ? err.message : "failed");
+    }
+  }
   await runEffects({ ...inv, ...s.patch } as InvitationRow, s.effects, now, env);
   return { ok: true, effects: s.effects };
 }
@@ -1000,16 +1009,28 @@ async function askOne(a: { orgId: string; userId: string; matchId: string; kicko
  * up, so it is not tried again on every poll. Every queued reminder is
  * cancelled with the invitation's other DMs when it is withdrawn, when he
  * joins the group, when he withdraws his consent and when its game turns
- * out not to have been played.
+ * out not to have been played; on its own when he answers or the
+ * invitation closes (`step`) and when he pauses (`cancelQueuedReminders`).
+ *
+ * CHEAP WHEN NOTHING IS DUE: the candidates (SQL already leaves out rows
+ * reminded in the last 23 hours or asked under 24 hours ago) and their asks'
+ * sent times are read, then the timing gate runs; only for rows passing it
+ * are phones, his own blocks and the club's facts read. At most one
+ * reminder per player per poll, and none from a club he blocked.
  */
 async function remindUnanswered(now: Date): Promise<number> {
+  const HOUR = 3600_000;
   const rows = await db.clubInvitation.findMany({
+    // Only rows that could be due now (the ask is never sent before the row
+    // is created, and the gap since the last reminder is checked here
+    // too), so rows waiting for later never crowd out due ones.
     where: {
       status: "open",
       playerYesAt: null,
       origin: { in: [...REMINDED_ORIGINS] },
       remindersSent: { lt: INVITE_REMINDER_RULES.max },
-      createdAt: { gte: inviteReminderAskedSince(now) },
+      createdAt: { gte: inviteReminderAskedSince(now), lte: new Date(now.getTime() - INVITE_REMINDER_RULES.everyHours * HOUR) },
+      OR: [{ lastRemindedAt: null }, { lastRemindedAt: { lte: new Date(now.getTime() - INVITE_REMINDER_RULES.minGapHours * HOUR) } }],
       org: { featurePlayerPool: true },
     },
     select: {
@@ -1038,16 +1059,42 @@ async function remindUnanswered(now: Date): Promise<number> {
     if (!seen || a.sentAt < seen) askSentAt.set(a.refId, a.sentAt);
   }
 
+  // The timing gate first, on the invitation's own facts: nothing about a
+  // player is read unless one of his reminders is due now.
+  const timely = rows.filter(
+    (r) =>
+      inviteReminderTimingDue({
+        askSentAt: askSentAt.get(r.id) ?? null,
+        remindersSent: r.remindersSent,
+        lastRemindedAt: r.lastRemindedAt,
+        quiet: quietHoursOf(r.org),
+        now,
+      }).due,
+  );
+  if (timely.length === 0) return 0;
+
+  const userIds = [...new Set(timely.map((r) => r.userId))];
+  const [users, playerBlocks] = await Promise.all([
+    db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, phoneNumber: true } }),
+    // A club HE blocked (slice L7): nothing more from it, reminders included.
+    db.poolBlock.findMany({ where: { by: "player", OR: timely.map((r) => ({ orgId: r.orgId, userId: r.userId })) }, select: { orgId: true, userId: true } }),
+  ]);
+  const phoneOfUser = new Map(users.map((u) => [u.id, u.phoneNumber]));
+  const heBlocked = new Set(playerBlocks.map((b) => `${b.orgId}:${b.userId}`));
+
   let n = 0;
+  // One reminder per player per poll: two clubs' never land together.
+  const remindedNow = new Set<string>();
   const byOrg = new Map<string, typeof rows>();
-  for (const r of rows) if (askSentAt.has(r.id)) byOrg.set(r.orgId, [...(byOrg.get(r.orgId) ?? []), r]);
+  for (const r of timely) byOrg.set(r.orgId, [...(byOrg.get(r.orgId) ?? []), r]);
   for (const [orgId, list] of byOrg) {
     const facts = await loadGuestFacts(orgId, { userIds: [...new Set(list.map((r) => r.userId))], now });
     const people = new Map(facts.people.map((p) => [p.userId, p]));
     for (const inv of list) {
+      if (remindedNow.has(inv.userId) || heBlocked.has(`${orgId}:${inv.userId}`)) continue;
       const person = people.get(inv.userId);
       if (!person) continue;
-      const phone = await phoneOf(inv.userId);
+      const phone = phoneOfUser.get(inv.userId) ?? null;
       const due = inviteReminderDue({
         origin: inv.origin,
         status: inv.status,
@@ -1064,13 +1111,24 @@ async function remindUnanswered(now: Date): Promise<number> {
       });
       if (!due.due || !phone) continue;
       try {
-        if (await remindOne(inv, inv.org.name, phone, now)) n++;
+        if (await remindOne(inv, inv.org.name, phone, now)) {
+          n++;
+          remindedNow.add(inv.userId);
+        }
       } catch (err) {
         console.error(`[club-invite] reminding ${inv.userId} (invitation ${inv.id}) failed:`, err instanceof Error ? err.message : "failed");
       }
     }
   }
   return n;
+}
+
+/** He paused: every reminder still queued for his open invitations is
+ *  taken back (the sweep sends no new one while he is paused). */
+export async function cancelQueuedReminders(userId: string, reason: string, now: Date = new Date()): Promise<void> {
+  const open = await db.clubInvitation.findMany({ where: { userId, status: "open" }, select: { id: true } });
+  if (open.length === 0) return;
+  await cancelQueuedPlatformDms({ purposes: ["club-invite-reminder"], refIds: open.map((r) => r.id), reason, now });
 }
 
 async function remindOne(

@@ -73,6 +73,10 @@ export const CLUB_NUMBER_PURPOSES = [
   // A guest who played and his club both said yes (8 Dec 2026): a guest of
   // a MatchTime club, so the club number, as the partner pool invite.
   "club-invite-passed",
+  // The daily reminder to answer the club's question (T562): no Meta
+  // template carries its words (the ask's would repeat the ask), so it
+  // goes from the club number, however the flags are set.
+  "club-invite-reminder",
   "owner-approval",
   "owner-ack",
   "owner-setup-stuck",
@@ -94,8 +98,6 @@ export const FIRST_CONTACT_PURPOSES = [
   "pool-paused",
   "pool-removed",
   "club-invite-ask",
-  // The ask's daily reminder (T562): moves only when listed, as the ask.
-  "club-invite-reminder",
   "club-invite-link",
   "club-invite-closed",
   "friend-removed",

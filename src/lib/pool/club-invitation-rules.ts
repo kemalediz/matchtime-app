@@ -245,6 +245,22 @@ export function inviteReminderDue(c: {
   if (REMINDER_STOPPING_POOL.has(c.pool)) return { due: false, why: "stopped" };
   if (c.blocked) return { due: false, why: "blocked" };
   if (!c.hasPhone) return { due: false, why: "no-phone" };
+  return inviteReminderTimingDue(c);
+}
+
+/**
+ * The timing half of `inviteReminderDue`, on the invitation's own facts
+ * only: the sweep runs it first and reads nothing about the player unless
+ * it passes, so a poll with nothing due stays cheap. (pure)
+ */
+export function inviteReminderTimingDue(c: {
+  askSentAt: Date | null;
+  remindersSent: number;
+  lastRemindedAt: Date | null;
+  quiet?: QuietHours;
+  now: Date;
+}): { due: true; n: number } | { due: false; why: InviteReminderSkip } {
+  if (c.remindersSent >= INVITE_REMINDER_RULES.max) return { due: false, why: "max-sent" };
   if (!c.askSentAt) return { due: false, why: "ask-not-sent" };
   const n = c.remindersSent + 1;
   const now = c.now.getTime();

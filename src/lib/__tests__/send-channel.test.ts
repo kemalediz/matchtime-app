@@ -92,6 +92,14 @@ describe("the vocabulary covers every message kind sent today", () => {
       expect(CLUB_NUMBER_PURPOSES as readonly string[]).toContain(p);
     }
   });
+
+  it("the club invitation reminder (T562) never moves: no template carries its words, so it stays on the club number even when listed", () => {
+    expect(CLUB_NUMBER_PURPOSES as readonly string[]).toContain("club-invite-reminder");
+    expect(FIRST_CONTACT_PURPOSES as readonly string[]).not.toContain("club-invite-reminder");
+    const env = { CLOUD_API_ENABLED: "1", CLOUD_API_PURPOSES: "club-invite-ask,club-invite-reminder" };
+    expect(channelFor({ purpose: "club-invite-reminder", env })).toBe("baileys");
+    expect(channelFor({ purpose: "club-invite-reminder", env, replyTo: "cloud" })).toBe("baileys");
+  });
 });
 
 describe("flags off: every message kind stays on the club number", () => {

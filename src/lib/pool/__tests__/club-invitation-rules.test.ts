@@ -7,6 +7,7 @@ import {
   invitationStep,
   invitationView,
   inviteReminderDue,
+  inviteReminderTimingDue,
   INVITE_REMINDER_RULES,
   type InvitationFacts,
 } from "../club-invitation-rules";
@@ -322,6 +323,18 @@ describe("inviteReminderDue: a reminder every 24 hours, at most 7, then nothing 
     expect(inviteReminderDue(facts({ remindersSent: 3, lastRemindedAt: at(72), now: at(24 * 8) }))).toEqual({ due: true, n: 4 });
     expect(inviteReminderDue(facts({ remindersSent: 3, lastRemindedAt: at(72), now: at(24 * 8 + 1) }))).toEqual({ due: false, why: "too-late" });
     expect(inviteReminderDue(facts({ remindersSent: 0, now: at(24 * 30) }))).toEqual({ due: false, why: "too-late" });
+  });
+
+  it("the timing gate alone (read before anything about him, so a poll with nothing due stays cheap) agrees with the full rule", () => {
+    const t = (over: Partial<Parameters<typeof inviteReminderTimingDue>[0]> = {}) =>
+      inviteReminderTimingDue({ askSentAt: SENT, remindersSent: 0, lastRemindedAt: null, quiet, now: at(24), ...over });
+    expect(t()).toEqual({ due: true, n: 1 });
+    expect(t({ now: at(23) })).toEqual({ due: false, why: "too-soon" });
+    expect(t({ askSentAt: null })).toEqual({ due: false, why: "ask-not-sent" });
+    expect(t({ remindersSent: 7, lastRemindedAt: at(168), now: at(24 * 8) })).toEqual({ due: false, why: "max-sent" });
+    expect(t({ now: at(24 * 9) })).toEqual({ due: false, why: "too-late" });
+    expect(t({ remindersSent: 1, lastRemindedAt: at(30), now: at(48) })).toEqual({ due: false, why: "too-soon" });
+    expect(t({ askSentAt: new Date("2026-12-08T22:30:00Z"), now: new Date("2026-12-09T23:30:00Z") })).toEqual({ due: false, why: "quiet-hours" });
   });
 
   it("a sweep that was down for days sends one reminder, the next one, not several", () => {
