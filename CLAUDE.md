@@ -121,3 +121,7 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - Kemal: "use this logic going forward for any idea implementation, i wanna see first the UX designs like this".
 - For any new idea or feature with a user-facing change (web pages, WhatsApp messages and flows, posters): first do a UX design pass, put professional mock-ups (screens on boards, PNG or PDF) in Drive Cressoft > PA > Temp (1M9A0FnBltmGHUPiXVtFZu0HoYh9MlZTK) with the link in the My PA task, and wait for Kemal's OK or changes before building.
 - Fixes with no visible UX change go ahead as before (build, one review, verify, deploy, report).
+
+## RULE: stop the bus waiter only with bus.py stop-waiter (CressoftPA, 9 Dec 2026)
+
+- Never Stop-Process, kill or taskkill bus.py by pattern (two mass waiter kills on CS1 on 9 Dec). To stop this session's own waiter use only: `py -3 "C:\Users\kemal\Projects\Cressoft\CressoftPA\scripts\bus.py" stop-waiter --as "CS2/Pro - Matchtime"` (add `--dry-run` first if unsure).
