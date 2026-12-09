@@ -41,6 +41,7 @@ vi.mock("../cloud-api/kick", () => kick);
 
 import {
   BRIDGE_DMS_PER_POLL,
+  CANCELLABLE_DM_PURPOSES,
   MAX_JOBS_PER_POLL,
   PLATFORM_JOBS_CAPABLE_HEADER,
   bridgePlatformDmsForLegacyPi,
@@ -492,7 +493,7 @@ describe("the group invite code job (pool L8)", () => {
   });
 
   it("the club invite DMs are platform purposes, to a known number only", async () => {
-    for (const purpose of ["club-invite-ask", "club-invite-link", "club-invite-closed"] as const) {
+    for (const purpose of ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed"] as const) {
       await expect(queuePlatformDm({ phone: "+447700900123", text: "x", purpose })).rejects.toMatchObject({ code: "number-not-known" });
     }
   });
@@ -504,6 +505,10 @@ describe("club invite DMs can be cancelled (pool L8 review, M2/M3)", () => {
     (dbMock as unknown as { $queryRaw: ReturnType<typeof vi.fn> }).$queryRaw = vi.fn(async () => [{ status: "failed", purpose: "club-invite-link" }]);
     const r = await cancelQueuedPlatformDms({ purposes: ["club-invite-link", "club-invite-ask", "club-invite-closed"], refIds: ["inv1"], reason: "link replaced" });
     expect(r.cancelled).toBe(1);
+  });
+
+  it("a reminder not sent yet can be taken back too (T562)", () => {
+    expect(CANCELLABLE_DM_PURPOSES).toContain("club-invite-reminder");
   });
 });
 

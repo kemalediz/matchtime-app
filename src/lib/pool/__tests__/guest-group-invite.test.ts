@@ -421,7 +421,7 @@ describe("he joins the group", () => {
     expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
   });
 
-  const PURPOSES = ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"];
+  const PURPOSES = ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed", "club-invite-reply"];
   const QUERY = {
     where: { orgId: "o1", userId: "u1", OR: [{ status: "open" }, { status: "accepted", handedOverAt: null }] },
     select: { id: true, status: true },

@@ -243,7 +243,7 @@ async function stopAfterGame(matchId: string, now: Date): Promise<{ droppedJobs:
   });
   if (invitations.length > 0) {
     const ids = invitations.map((i) => i.id);
-    await cancelQueuedPlatformDms({ purposes: ["club-invite-ask"], refIds: ids, reason: "the game did not happen", now });
+    await cancelQueuedPlatformDms({ purposes: ["club-invite-ask", "club-invite-reminder"], refIds: ids, reason: "the game did not happen", now });
     await db.clubInvitation.updateMany({ where: { id: { in: ids }, status: "open" }, data: { status: "withdrawn", closedAt: now } });
   }
   const [rateLinks, paidRows, credits, flags] = await Promise.all([

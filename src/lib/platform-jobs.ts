@@ -58,9 +58,10 @@
  *   friend-out          src/lib/friend-link/ (book.ts, withdraw.ts) and
  *                       pool/removal.ts.
  *   club-invite-ask,    only a number MatchTime already knows: a guest who
- *   club-invite-link,   played with the club (pool L8). Queued only by
- *   club-invite-closed  src/lib/pool/club-invitation.ts. The LINK goes only
- *                       to a guest the club and he both said yes to.
+ *   club-invite-reminder, played with the club (pool L8). Queued only by
+ *   club-invite-link,   src/lib/pool/club-invitation.ts. The LINK goes only
+ *   club-invite-closed  to a guest the club and he both said yes to. The
+ *                       reminder (T562) re-asks once a day, 7 at most.
  *   club-invite-reply   only the number whose own DM just answered the
  *                       group invite question in words (8 Dec 2026): one
  *                       line back. Queued only by
@@ -164,6 +165,8 @@ export const PLATFORM_DM_PURPOSES = [
   "pool-paused",
   "pool-removed",
   "club-invite-ask",
+  // His daily reminder while he has not answered the ask (T562): 7 at most.
+  "club-invite-reminder",
   "club-invite-link",
   "club-invite-closed",
   // A guest's invite handed to the organisers (no link to send; Kemal, 8 Dec 2026).
@@ -473,6 +476,7 @@ export const CANCELLABLE_DM_PURPOSES = [
   "pool-details-ask",
   // Pool L8 (review of #406): a link replaced or removed, a consent withdrawn.
   "club-invite-ask",
+  "club-invite-reminder",
   "club-invite-link",
   "club-invite-closed",
   // He joined the group (8 Dec 2026, `closeInvitationsOnJoin`): a line back

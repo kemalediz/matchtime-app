@@ -177,6 +177,92 @@ export function afterGameAskDue(c: {
   return { due: true };
 }
 
+// ── The reminder (T562, Kemal 9 Dec 2026) ──────────────────────────────
+
+/**
+ * A player asked to join a club's group who has not answered gets a
+ * reminder DM every 24 hours, at most 7, then nothing more. Only the pool's
+ * after-game question and the organiser's Invite to club: a guest's
+ * question (`guest-after-game`) is asked again after his next game instead.
+ */
+export const INVITE_REMINDER_RULES = Object.freeze({
+  /** Reminder n is due at the ask's sent time + n times this. */
+  everyHours: 24,
+  /** Then nothing more. */
+  max: 7,
+  /** A held or late reminder never brings the next one closer than this. */
+  minGapHours: 23,
+});
+
+/** The origins that are reminded. */
+export const REMINDED_ORIGINS = ["after-game", "organiser"] as const satisfies readonly ClubInvitationOrigin[];
+
+export type InviteReminderSkip =
+  | "origin"
+  | "closed"
+  | "answered"
+  | "max-sent"
+  | "in-group"
+  | "stopped"
+  | "blocked"
+  | "no-phone"
+  | "ask-not-sent"
+  | "too-soon"
+  | "too-late"
+  | "quiet-hours";
+
+/** His pool states that stop the reminders: consent withdrawn (stopped,
+ *  deleted) or a break he is on (paused). */
+const REMINDER_STOPPING_POOL: ReadonlySet<string> = new Set(["stopped", "deleted", "paused"]);
+
+/**
+ * Is a reminder due now, and which one? At most one per call: a sweep that
+ * was down sends the next reminder only, and the one after waits its 24
+ * hours from the ask and 23 from this one. (pure)
+ */
+export function inviteReminderDue(c: {
+  origin: string;
+  status: string;
+  playerYesAt: Date | null;
+  /** When the ask DM went (its PlatformJob's `sentAt`); null while it has not. */
+  askSentAt: Date | null;
+  remindersSent: number;
+  lastRemindedAt: Date | null;
+  /** In the club's WhatsApp group already (`inClubGroup`). */
+  inGroup: boolean;
+  /** "none" (no profile, a partner guest), "deleted", or his pool profile's status. */
+  pool: string;
+  blocked?: boolean;
+  hasPhone: boolean;
+  quiet?: QuietHours;
+  now: Date;
+}): { due: true; n: number } | { due: false; why: InviteReminderSkip } {
+  if (!(REMINDED_ORIGINS as readonly string[]).includes(c.origin)) return { due: false, why: "origin" };
+  if (c.status !== "open") return { due: false, why: "closed" };
+  if (c.playerYesAt) return { due: false, why: "answered" };
+  if (c.remindersSent >= INVITE_REMINDER_RULES.max) return { due: false, why: "max-sent" };
+  if (c.inGroup) return { due: false, why: "in-group" };
+  if (REMINDER_STOPPING_POOL.has(c.pool)) return { due: false, why: "stopped" };
+  if (c.blocked) return { due: false, why: "blocked" };
+  if (!c.hasPhone) return { due: false, why: "no-phone" };
+  if (!c.askSentAt) return { due: false, why: "ask-not-sent" };
+  const n = c.remindersSent + 1;
+  const now = c.now.getTime();
+  if (now < c.askSentAt.getTime() + n * INVITE_REMINDER_RULES.everyHours * 3600_000) return { due: false, why: "too-soon" };
+  // The reminding week is over (a day's grace for a held or late one): an
+  // ask from long ago is never chased with a fresh week of reminders.
+  if (now > c.askSentAt.getTime() + (INVITE_REMINDER_RULES.max + 1) * INVITE_REMINDER_RULES.everyHours * 3600_000) return { due: false, why: "too-late" };
+  if (c.lastRemindedAt && now < c.lastRemindedAt.getTime() + INVITE_REMINDER_RULES.minGapHours * 3600_000) return { due: false, why: "too-soon" };
+  if (c.quiet && inQuietHours(c.now, c.quiet)) return { due: false, why: "quiet-hours" };
+  return { due: true, n };
+}
+
+/** The oldest ask a reminder can still be due for: the last reminder is due
+ *  7 days after it, plus room for quiet hours and a sweep that was down. */
+export function inviteReminderAskedSince(now: Date): Date {
+  return new Date(now.getTime() - (INVITE_REMINDER_RULES.max + 2) * DAY_MS);
+}
+
 /** The widest kickoff range a due after-game question can come from. */
 export function afterGameKickoffRange(now: Date, maxDurationMins = 24 * 60): { from: Date; to: Date } {
   return {

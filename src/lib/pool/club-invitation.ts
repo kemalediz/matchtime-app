@@ -6,7 +6,8 @@
  * players in the app" (Invite to club), "My invitations".
  *
  *   sweepClubInvitations   on every platform poll: the after-game question
- *                          (an hour after the game),
+ *                          (an hour after the game), the daily reminder to
+ *                          a player who has not answered (T562),
  *                          invitations the club never answered, and invite
  *                          code jobs that never came back.
  *   answerAsPlayer         Join / No thanks (and, on a guest's question,
@@ -69,6 +70,10 @@ import {
   afterGameKickoffRange,
   clubSilentBefore,
   invitationStep,
+  inviteReminderAskedSince,
+  inviteReminderDue,
+  INVITE_REMINDER_RULES,
+  REMINDED_ORIGINS,
   type InvitationEffect,
   type InvitationEvent,
   type InvitationFacts,
@@ -675,7 +680,7 @@ export async function withdrawInvitationsForConsent(userId: string, now: Date = 
   const rows = await db.clubInvitation.findMany({ where: { userId, status: { in: ["open", "accepted"] } }, select: { id: true } });
   if (rows.length === 0) return 0;
   await cancelQueuedPlatformDms({
-    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed"],
+    purposes: ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed"],
     refIds: rows.map((r) => r.id),
     reason: "he withdrew his consent",
     now,
@@ -738,7 +743,7 @@ export async function closeInvitationsOnJoin(orgId: string, userId: string, now:
   });
   if (rows.length === 0) return 0;
   await cancelQueuedPlatformDms({
-    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"],
+    purposes: ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed", "club-invite-reply"],
     refIds: rows.map((r) => r.id),
     reason: "he joined the club's group",
     now,
@@ -770,13 +775,15 @@ export async function closeInvitationsOnJoin(orgId: string, userId: string, now:
 
 export interface ClubInviteSweep {
   asked: number;
+  /** Reminders queued to players who have not answered (T562). */
+  reminded: number;
   expired: number;
   codesTimedOut: number;
 }
 
 /** Every platform poll. Never throws past one step: each part is its own try. */
 export async function sweepClubInvitations(now: Date, env: Env): Promise<ClubInviteSweep> {
-  const out: ClubInviteSweep = { asked: 0, expired: 0, codesTimedOut: 0 };
+  const out: ClubInviteSweep = { asked: 0, reminded: 0, expired: 0, codesTimedOut: 0 };
   // The platform switch off: no new question, no link (held, not closed).
   const poolOn = isPoolOffersEnabled(env);
   const guestOn = isGuestGroupInviteEnabled(env);
@@ -784,6 +791,11 @@ export async function sweepClubInvitations(now: Date, env: Env): Promise<ClubInv
     if (poolOn) out.asked = await askAfterGames(now);
   } catch (err) {
     console.error("[club-invite] after-game questions failed; the next poll tries again:", err instanceof Error ? err.message : "failed");
+  }
+  try {
+    if (poolOn) out.reminded = await remindUnanswered(now);
+  } catch (err) {
+    console.error("[club-invite] reminders failed; the next poll tries again:", err instanceof Error ? err.message : "failed");
   }
   try {
     const silent = (await db.clubInvitation.findMany({
@@ -971,4 +983,122 @@ async function askOne(a: { orgId: string; userId: string; matchId: string; kicko
     if ((err as { code?: string })?.code !== "P2002") console.error(`[club-invite] asking ${a.userId} after a game failed:`, err instanceof Error ? err.message : "failed");
     return false;
   }
+}
+
+// ── The reminder (T562) ────────────────────────────────────────────────
+
+/**
+ * THE DAILY REMINDER (T562, Kemal 9 Dec 2026). A player asked to join a
+ * club's group (the pool's after-game question, or the organiser's Invite
+ * to club) who has not answered gets a reminder every 24 hours from the
+ * moment the ask went (its PlatformJob's `sentAt`), at most 7, then
+ * nothing. The rule is `inviteReminderDue`; this reads its facts and queues.
+ *
+ * Each reminder is CLAIMED by a compare-and-set on `remindersSent` in the
+ * same transaction as its DM, so two sweeps at once queue it once. A DM
+ * the queue refuses (his number no longer known) still uses the reminder
+ * up, so it is not tried again on every poll. Every queued reminder is
+ * cancelled with the invitation's other DMs when it is withdrawn, when he
+ * joins the group, when he withdraws his consent and when its game turns
+ * out not to have been played.
+ */
+async function remindUnanswered(now: Date): Promise<number> {
+  const rows = await db.clubInvitation.findMany({
+    where: {
+      status: "open",
+      playerYesAt: null,
+      origin: { in: [...REMINDED_ORIGINS] },
+      remindersSent: { lt: INVITE_REMINDER_RULES.max },
+      createdAt: { gte: inviteReminderAskedSince(now) },
+      org: { featurePlayerPool: true },
+    },
+    select: {
+      id: true,
+      orgId: true,
+      userId: true,
+      origin: true,
+      status: true,
+      playerYesAt: true,
+      remindersSent: true,
+      lastRemindedAt: true,
+      org: { select: { name: true, ...QUIET_HOURS_SELECT } },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+  });
+  if (rows.length === 0) return 0;
+  const asks = await db.platformJob.findMany({
+    where: { purpose: "club-invite-ask", refId: { in: rows.map((r) => r.id) }, sentAt: { not: null } },
+    select: { refId: true, sentAt: true },
+  });
+  const askSentAt = new Map<string, Date>();
+  for (const a of asks) {
+    if (!a.refId || !a.sentAt) continue;
+    const seen = askSentAt.get(a.refId);
+    if (!seen || a.sentAt < seen) askSentAt.set(a.refId, a.sentAt);
+  }
+
+  let n = 0;
+  const byOrg = new Map<string, typeof rows>();
+  for (const r of rows) if (askSentAt.has(r.id)) byOrg.set(r.orgId, [...(byOrg.get(r.orgId) ?? []), r]);
+  for (const [orgId, list] of byOrg) {
+    const facts = await loadGuestFacts(orgId, { userIds: [...new Set(list.map((r) => r.userId))], now });
+    const people = new Map(facts.people.map((p) => [p.userId, p]));
+    for (const inv of list) {
+      const person = people.get(inv.userId);
+      if (!person) continue;
+      const phone = await phoneOf(inv.userId);
+      const due = inviteReminderDue({
+        origin: inv.origin,
+        status: inv.status,
+        playerYesAt: inv.playerYesAt,
+        askSentAt: askSentAt.get(inv.id) ?? null,
+        remindersSent: inv.remindersSent,
+        lastRemindedAt: inv.lastRemindedAt,
+        inGroup: person.inGroup ?? false,
+        pool: person.pool,
+        blocked: person.clubBlocked === true,
+        hasPhone: !!phone,
+        quiet: quietHoursOf(inv.org),
+        now,
+      });
+      if (!due.due || !phone) continue;
+      try {
+        if (await remindOne(inv, inv.org.name, phone, now)) n++;
+      } catch (err) {
+        console.error(`[club-invite] reminding ${inv.userId} (invitation ${inv.id}) failed:`, err instanceof Error ? err.message : "failed");
+      }
+    }
+  }
+  return n;
+}
+
+async function remindOne(
+  inv: { id: string; orgId: string; userId: string; origin: string; remindersSent: number },
+  club: string,
+  phone: string,
+  now: Date,
+): Promise<boolean> {
+  const lang = await guestLanguage(inv.userId, inv.orgId);
+  const link = await buildPoolInvitationsLink(inv.userId);
+  const copy = inviteCopy(lang);
+  const text = inv.origin === "organiser" ? copy.remind_organiser({ club, link }) : copy.remind_after_game({ club, link });
+  return db.$transaction(async (tx) => {
+    const claimed = await tx.clubInvitation.updateMany({
+      where: { id: inv.id, status: "open", playerYesAt: null, remindersSent: inv.remindersSent },
+      data: { remindersSent: { increment: 1 }, lastRemindedAt: now },
+    });
+    if (claimed.count !== 1) return false;
+    try {
+      await queuePlatformDm({ phone, purpose: "club-invite-reminder", refId: inv.id, text, sendAfter: null, client: tx as unknown as PlatformDmClient });
+    } catch (err) {
+      // Refused before anything was written: the reminder is used up, not retried every poll.
+      if ((err as { name?: string })?.name === "PlatformDmRefused") {
+        console.warn(`[club-invite] reminder ${inv.remindersSent + 1} for invitation ${inv.id} refused:`, (err as Error).message);
+        return false;
+      }
+      throw err;
+    }
+    return true;
+  });
 }

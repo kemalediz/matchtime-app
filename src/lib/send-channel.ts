@@ -94,6 +94,8 @@ export const FIRST_CONTACT_PURPOSES = [
   "pool-paused",
   "pool-removed",
   "club-invite-ask",
+  // The ask's daily reminder (T562): moves only when listed, as the ask.
+  "club-invite-reminder",
   "club-invite-link",
   "club-invite-closed",
   "friend-removed",

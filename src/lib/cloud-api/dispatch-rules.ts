@@ -53,7 +53,7 @@ export function cloudDailyUniqueCap(env: Env = process.env): number {
 
 export type CloudPriority = "first" | "normal" | "low";
 const FIRST: readonly string[] = ["otp", "pool-placed", ...ANSWER_PURPOSES];
-const LOW: readonly string[] = ["pool-details-ask", "club-invite-ask"];
+const LOW: readonly string[] = ["pool-details-ask", "club-invite-ask", "club-invite-reminder"];
 const RANK: Record<CloudPriority, number> = { first: 0, normal: 1, low: 2 };
 
 export function cloudPriorityOf(purpose: string): CloudPriority {

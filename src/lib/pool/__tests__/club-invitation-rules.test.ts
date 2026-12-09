@@ -6,6 +6,8 @@ import {
   inClubGroup,
   invitationStep,
   invitationView,
+  inviteReminderDue,
+  INVITE_REMINDER_RULES,
   type InvitationFacts,
 } from "../club-invitation-rules";
 
@@ -215,5 +217,115 @@ describe("review of 2c0fab5a: the guest's after-game question", () => {
     const row = { status: "accepted", origin: "guest-after-game", clubYesAt: at, playerYesAt: at, declinedBy: null, closedAt: at, createdAt: at, linkSentAt: null };
     expect(invitationView([row], at)).toBe("approved");
     expect(invitationView([{ ...row, handedOverAt: at }], at)).toBe("handed-over");
+  });
+});
+
+// ── The reminder (T562, Kemal 9 Dec 2026) ──────────────────────────────
+
+describe("inviteReminderDue: a reminder every 24 hours, at most 7, then nothing (T562)", () => {
+  // Tue 8 Dec 2026, 12:00 London (GMT): the ask went at midday.
+  const SENT = new Date("2026-12-08T12:00:00Z");
+  const at = (hours: number) => new Date(SENT.getTime() + hours * 3600_000);
+  const quiet = { enabled: true, from: "23:00", to: "09:00" };
+  type Facts = Parameters<typeof inviteReminderDue>[0];
+  const facts = (over: Partial<Facts> = {}): Facts => ({
+    origin: "after-game",
+    status: "open",
+    playerYesAt: null,
+    askSentAt: SENT,
+    remindersSent: 0,
+    lastRemindedAt: null,
+    inGroup: false,
+    pool: "active",
+    blocked: false,
+    hasPhone: true,
+    quiet,
+    now: at(24),
+    ...over,
+  });
+
+  it("the rule's numbers: every 24 hours, 7 at most, at least 23 hours apart", () => {
+    expect(INVITE_REMINDER_RULES).toEqual({ everyHours: 24, max: 7, minGapHours: 23 });
+  });
+
+  it("reminder 1 is due exactly 24 hours after the ask went, not a minute before", () => {
+    expect(inviteReminderDue(facts({ now: new Date(at(24).getTime() - 60_000) }))).toEqual({ due: false, why: "too-soon" });
+    expect(inviteReminderDue(facts({ now: at(24) }))).toEqual({ due: true, n: 1 });
+  });
+
+  it("reminder n is due at the ask's sent time + n x 24 hours", () => {
+    const last = (n: number) => at(24 * n);
+    expect(inviteReminderDue(facts({ remindersSent: 1, lastRemindedAt: last(1), now: new Date(at(48).getTime() - 60_000) }))).toEqual({ due: false, why: "too-soon" });
+    expect(inviteReminderDue(facts({ remindersSent: 1, lastRemindedAt: last(1), now: at(48) }))).toEqual({ due: true, n: 2 });
+    expect(inviteReminderDue(facts({ remindersSent: 6, lastRemindedAt: last(6), now: at(168) }))).toEqual({ due: true, n: 7 });
+  });
+
+  it("after 7 reminders: nothing more, ever", () => {
+    expect(inviteReminderDue(facts({ remindersSent: 7, lastRemindedAt: at(168), now: at(24 * 30) }))).toEqual({ due: false, why: "max-sent" });
+  });
+
+  it("works for the organiser's Invite to club too", () => {
+    expect(inviteReminderDue(facts({ origin: "organiser" }))).toEqual({ due: true, n: 1 });
+  });
+
+  it("never for a guest's invitation (it re-asks after his next game) or an unknown origin", () => {
+    expect(inviteReminderDue(facts({ origin: "guest-after-game" }))).toEqual({ due: false, why: "origin" });
+    expect(inviteReminderDue(facts({ origin: "something-new" }))).toEqual({ due: false, why: "origin" });
+  });
+
+  it("stops once it is no longer open (accepted, declined, withdrawn)", () => {
+    for (const status of ["accepted", "declined", "withdrawn"]) expect(inviteReminderDue(facts({ status }))).toEqual({ due: false, why: "closed" });
+  });
+
+  it("stops once he said yes (waiting on the club)", () => {
+    expect(inviteReminderDue(facts({ playerYesAt: at(2) }))).toEqual({ due: false, why: "answered" });
+  });
+
+  it("stops once he is in the club's group", () => {
+    expect(inviteReminderDue(facts({ inGroup: true }))).toEqual({ due: false, why: "in-group" });
+  });
+
+  it("stops once his pool profile is stopped, deleted or paused; a partner guest with no profile is still reminded", () => {
+    for (const pool of ["stopped", "deleted", "paused"]) expect(inviteReminderDue(facts({ pool }))).toEqual({ due: false, why: "stopped" });
+    expect(inviteReminderDue(facts({ pool: "none" }))).toEqual({ due: true, n: 1 });
+  });
+
+  it("stops once the club blocked him, or he has no phone", () => {
+    expect(inviteReminderDue(facts({ blocked: true }))).toEqual({ due: false, why: "blocked" });
+    expect(inviteReminderDue(facts({ hasPhone: false }))).toEqual({ due: false, why: "no-phone" });
+  });
+
+  it("no reminder while the ask itself has not gone", () => {
+    expect(inviteReminderDue(facts({ askSentAt: null, now: at(24 * 3) }))).toEqual({ due: false, why: "ask-not-sent" });
+  });
+
+  it("held through the club's quiet hours, sent when they end", () => {
+    // The ask went at 22:30; reminder 1 is due 22:30 the next day, then quiet from 23:00.
+    const f = { askSentAt: new Date("2026-12-08T22:30:00Z") };
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-09T22:29:00Z") }))).toEqual({ due: false, why: "too-soon" });
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-09T23:30:00Z") }))).toEqual({ due: false, why: "quiet-hours" });
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-10T09:00:00Z") }))).toEqual({ due: true, n: 1 });
+    // Quiet hours off: due on the dot.
+    expect(inviteReminderDue(facts({ ...f, quiet: { enabled: false, from: "23:00", to: "09:00" }, now: new Date("2026-12-09T23:30:00Z") }))).toEqual({ due: true, n: 1 });
+  });
+
+  it("a held or late reminder never brings the next one close behind it: 23 hours apart at least", () => {
+    // Reminder 1 was held to 09:00 on the 10th; reminder 2 is due at
+    // 22:30 that evening (ask + 48h) but only 13.5 hours after reminder 1.
+    const f = { askSentAt: new Date("2026-12-08T22:30:00Z"), remindersSent: 1, lastRemindedAt: new Date("2026-12-10T09:00:00Z") };
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-10T22:30:00Z") }))).toEqual({ due: false, why: "too-soon" });
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-11T08:00:00Z") }))).toEqual({ due: false, why: "quiet-hours" });
+    expect(inviteReminderDue(facts({ ...f, now: new Date("2026-12-11T09:00:00Z") }))).toEqual({ due: true, n: 2 });
+  });
+
+  it("the reminding week is over 8 days after the ask (a day's grace): an old ask is never chased afresh", () => {
+    expect(inviteReminderDue(facts({ remindersSent: 3, lastRemindedAt: at(72), now: at(24 * 8) }))).toEqual({ due: true, n: 4 });
+    expect(inviteReminderDue(facts({ remindersSent: 3, lastRemindedAt: at(72), now: at(24 * 8 + 1) }))).toEqual({ due: false, why: "too-late" });
+    expect(inviteReminderDue(facts({ remindersSent: 0, now: at(24 * 30) }))).toEqual({ due: false, why: "too-late" });
+  });
+
+  it("a sweep that was down for days sends one reminder, the next one, not several", () => {
+    expect(inviteReminderDue(facts({ remindersSent: 0, now: at(24 * 5) }))).toEqual({ due: true, n: 1 });
+    expect(inviteReminderDue(facts({ remindersSent: 1, lastRemindedAt: at(24 * 5), now: at(24 * 5 + 1) }))).toEqual({ due: false, why: "too-soon" });
   });
 });

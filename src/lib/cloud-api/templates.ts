@@ -320,7 +320,8 @@ const REGISTRY: { [N in CloudTemplateName]: CloudTemplateDef<N> } = {
   mt_club_invite_after_game: {
     name: "mt_club_invite_after_game",
     category: "MARKETING",
-    purposes: ["club-invite-ask"],
+    // The daily reminder (T562) re-asks with the same template outside his window.
+    purposes: ["club-invite-ask", "club-invite-reminder"],
     languages: LANGUAGES,
     vars: ["club", "day (dayLabel)"],
     buttons: [INVITATIONS],
@@ -330,7 +331,7 @@ const REGISTRY: { [N in CloudTemplateName]: CloudTemplateDef<N> } = {
   mt_club_invite_organiser: {
     name: "mt_club_invite_organiser",
     category: "MARKETING",
-    purposes: ["club-invite-ask"],
+    purposes: ["club-invite-ask", "club-invite-reminder"],
     languages: LANGUAGES,
     vars: ["club"],
     buttons: [INVITATIONS],

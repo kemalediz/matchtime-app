@@ -30,7 +30,7 @@ describe("withdrawAfterGameInvitations", () => {
       select: { id: true },
     });
     expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(
-      expect.objectContaining({ purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"], refIds: ["inv1"], now: NOW }),
+      expect.objectContaining({ purposes: ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed", "club-invite-reply"], refIds: ["inv1"], now: NOW }),
     );
     expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["inv1"] }, status: "open" }, data: { status: "withdrawn", closedAt: NOW } });
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();

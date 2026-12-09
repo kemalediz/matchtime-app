@@ -142,6 +142,7 @@ describe("cloudPriorityOf", () => {
     expect(cloudPriorityOf("pool-paused")).toBe("normal");
     expect(cloudPriorityOf("pool-details-ask")).toBe("low");
     expect(cloudPriorityOf("club-invite-ask")).toBe("low");
+    expect(cloudPriorityOf("club-invite-reminder")).toBe("low");
   });
 });
 
