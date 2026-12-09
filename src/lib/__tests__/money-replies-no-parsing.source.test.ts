@@ -101,6 +101,9 @@ const ALLOWED: Record<string, string[]> = {
   "src/lib/payment-flow.ts": [
     'phone: a.user.phoneNumber.replace(/^\\+/, ""),', // a phone number
     'const quantity = Number(session.metadata?.quantity ?? "1") || 1;', // Stripe's metadata, ours
+    "return new Set<string>();", // an empty set of user ids (first game free)
+    "if (firstGame.has(a.user.id)) {", // a set of user ids, not text
+    "if (!counts.has(matchId)) counts.set(matchId, collectorFeeCounts(matchId, userId));", // a map keyed by match id
   ],
   "src/lib/payments.ts": [
     'return availablePayMethods(org).includes("direct") ? text : null;', // our enum
