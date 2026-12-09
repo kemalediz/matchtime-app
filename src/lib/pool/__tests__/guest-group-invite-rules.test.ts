@@ -27,7 +27,7 @@ const KICKOFF = new Date("2026-12-08T20:00:00Z");
 const base = {
   match: { kickoff: KICKOFF, durationMins: 60, status: "COMPLETED" },
   result: "played" as string | null,
-  member: false,
+  inGroup: false,
   pool: "none",
   hasPhone: true,
   askedBefore: false,
@@ -106,8 +106,8 @@ describe("who is asked", () => {
     expect(guestInviteAskDue({ ...base, result: "booked" })).toEqual({ due: false, why: "not-played" });
   });
 
-  it("skips a member of the club's group already", () => {
-    expect(guestInviteAskDue({ ...base, member: true })).toEqual({ due: false, why: "member" });
+  it("skips a guest in the club's group already", () => {
+    expect(guestInviteAskDue({ ...base, inGroup: true })).toEqual({ due: false, why: "in-group" });
   });
 
   it("skips a guest who opted out of match DMs", () => {

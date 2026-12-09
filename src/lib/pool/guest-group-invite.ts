@@ -5,8 +5,9 @@
  * On every platform poll (`platform-sweeps.ts`), with
  * GUEST_GROUP_INVITE_ENABLED on: every guest (a guest membership for the
  * match, `guestMatchId` set: partner, pool, friend or organiser's guest)
- * who PLAYED a game of a club with a WhatsApp group (`settleGuestResult`,
- * the guest report's own reading: a confirmed place on a game that ended)
+ * who PLAYED a game of a club with a WhatsApp group (`invitationResult`:
+ * a confirmed place on a completed game, not waiting for the 24-hour
+ * no-show window)
  * gets ONE question, the morning after, 10:00 to 21:00 London (and outside
  * the club's own quiet hours, when it set later ones): would he
  * like to join the club's group? Written as one `ClubInvitation` (origin
@@ -16,7 +17,8 @@
  * and person) stops two pollers asking twice.
  *
  * Never asked: a club that is dormant or that MatchTime does not serve
- * (`isClubOperational`), a member of the club, a guest who switched off match DMs
+ * (`isClubOperational`), anyone in the club's WhatsApp group (`inClubGroup`;
+ * a member never seen in it is asked), a guest who switched off match DMs
  * (`subMatchInviteDm` false on his guest row or his home club's row), one
  * with a stopped or deleted pool profile or blocked by the club, one with
  * no number, a guest of a club with no WhatsApp group, and anyone this club
@@ -56,7 +58,7 @@ import {
 } from "./guest-group-invite-rules";
 import { guestLanguageFor } from "./guest-group-invite-notify";
 import { loadGuestFacts } from "./guest-report-loader";
-import { settleGuestResult } from "./guest-report";
+import { invitationResult } from "./guest-report";
 import { buildPoolInvitationsLink } from "./links";
 import { partnerInviteKey } from "./partner-invite-rules";
 
@@ -166,8 +168,8 @@ export async function askGuestsToJoinGroups(now: Date, env: Env = process.env): 
       const phone = (await db.user.findUnique({ where: { id: g.userId }, select: { phoneNumber: true } }))?.phoneNumber ?? null;
       const due = guestInviteAskDue({
         match: { kickoff: m.date, durationMins: m.activity.matchDurationMins, status: m.status },
-        result: game ? settleGuestResult(game, now) : null,
-        member: person?.member === true,
+        result: game ? invitationResult(game, now) : null,
+        inGroup: person ? (person.inGroup ?? person.member) : false,
         pool: person?.pool ?? "none",
         hasPhone: !!phone,
         askedBefore: asked.has(`${orgId}:${g.userId}`) || askedBefore(g),

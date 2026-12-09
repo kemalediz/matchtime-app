@@ -3,6 +3,7 @@ import {
   blocksAfterGameAsk,
   CLUB_INVITE_RULES,
   afterGameAskDue,
+  inClubGroup,
   invitationStep,
   invitationView,
   type InvitationFacts,
@@ -81,7 +82,7 @@ describe("afterGameAskDue: who is asked after a game, and when", () => {
   const base = {
     match: { kickoff: T0, durationMins: 60, status: "COMPLETED" as const },
     result: "played" as const,
-    member: false,
+    inGroup: false,
     pool: "active" as const,
     hasPhone: true,
     askedBefore: false,
@@ -100,12 +101,12 @@ describe("afterGameAskDue: who is asked after a game, and when", () => {
     expect(afterGameAskDue({ ...base, now: late })).toEqual({ due: false, why: "too-late" });
   });
 
-  it("not for someone who did not play, is a member, stopped, deleted, has no number, or was asked before", () => {
+  it("not for someone who did not play, is in the club's group, stopped, deleted, has no number, or was asked before", () => {
     const now = due;
     expect(afterGameAskDue({ ...base, now, result: "no-show" })).toEqual({ due: false, why: "not-played" });
     expect(afterGameAskDue({ ...base, now, result: "withdrawn" })).toEqual({ due: false, why: "not-played" });
     expect(afterGameAskDue({ ...base, now, result: null })).toEqual({ due: false, why: "not-played" });
-    expect(afterGameAskDue({ ...base, now, member: true })).toEqual({ due: false, why: "member" });
+    expect(afterGameAskDue({ ...base, now, inGroup: true })).toEqual({ due: false, why: "in-group" });
     expect(afterGameAskDue({ ...base, now, pool: "stopped" })).toEqual({ due: false, why: "stopped" });
     expect(afterGameAskDue({ ...base, now, pool: "deleted" })).toEqual({ due: false, why: "stopped" });
     expect(afterGameAskDue({ ...base, now, hasPhone: false })).toEqual({ due: false, why: "no-phone" });
@@ -116,6 +117,44 @@ describe("afterGameAskDue: who is asked after a game, and when", () => {
 
   it("a partner club's guest (no pool profile) is asked too", () => {
     expect(afterGameAskDue({ ...base, pool: "none", now: due })).toEqual({ due: true });
+  });
+
+  // Liam, Sutton FC, 8 Dec 2026: a 21:30 game, 60 minutes, so it ended at
+  // 22:30 London (GMT) and the question fell due at 23:30, inside the
+  // default quiet hours (23:00 to 09:00).
+  describe("the club's quiet hours: the question waits until they end", () => {
+    const kickoff = new Date("2026-12-08T21:30:00Z");
+    const liam = { ...base, match: { kickoff, durationMins: 60, status: "COMPLETED" as const } };
+    const quiet = { enabled: true, from: "23:00", to: "09:00" };
+
+    it("due at 23:30 but inside quiet hours: waits; at 09:00 it goes; with quiet hours off it goes at once", () => {
+      expect(afterGameAskDue({ ...liam, quiet, now: new Date("2026-12-08T23:30:00Z") })).toEqual({ due: false, why: "quiet-hours" });
+      expect(afterGameAskDue({ ...liam, quiet, now: new Date("2026-12-09T08:59:00Z") })).toEqual({ due: false, why: "quiet-hours" });
+      expect(afterGameAskDue({ ...liam, quiet, now: new Date("2026-12-09T09:00:00Z") })).toEqual({ due: true });
+      expect(afterGameAskDue({ ...liam, quiet: { ...quiet, enabled: false }, now: new Date("2026-12-08T23:30:00Z") })).toEqual({ due: true });
+    });
+
+    it("still never later than the window, quiet hours or not", () => {
+      expect(afterGameAskDue({ ...liam, quiet, now: new Date("2026-12-10T10:31:00Z") })).toEqual({ due: false, why: "too-late" });
+    });
+
+    it("too soon stays too soon (not reported as quiet hours)", () => {
+      expect(afterGameAskDue({ ...liam, quiet, now: new Date("2026-12-08T23:00:00Z") })).toEqual({ due: false, why: "too-soon" });
+    });
+  });
+});
+
+describe("inClubGroup: is he in the club's WhatsApp group (the after-game question's gate, Kemal 8 Dec 2026)", () => {
+  it("only a live membership MatchTime has seen in the group", () => {
+    expect(inClubGroup({ leftAt: null, lastSeenInGroupAt: T0 })).toBe(true);
+  });
+
+  it("a member never seen in the group, one who left it, or no membership at all: not in it", () => {
+    // Liam: his guest marks cleared (an ordinary member now), never seen in the group.
+    expect(inClubGroup({ leftAt: null, lastSeenInGroupAt: null })).toBe(false);
+    expect(inClubGroup({ leftAt: h(1), lastSeenInGroupAt: T0 })).toBe(false);
+    expect(inClubGroup(null)).toBe(false);
+    expect(inClubGroup(undefined)).toBe(false);
   });
 });
 

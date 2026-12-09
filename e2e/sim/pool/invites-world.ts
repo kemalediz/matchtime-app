@@ -56,7 +56,18 @@ export async function playedGuest(
   world: PoolWorld,
   club: PoolClub & { spot?: Spot },
   key: string,
-  opts: { name?: string; lang?: "en" | "tr"; via?: "pool" | "partner"; partner?: PoolClub; hoursAgo?: number; status?: "active" | "stopped"; attendance?: "CONFIRMED" | "DROPPED" } = {},
+  opts: {
+    name?: string;
+    lang?: "en" | "tr";
+    via?: "pool" | "partner";
+    partner?: PoolClub;
+    hoursAgo?: number;
+    status?: "active" | "stopped";
+    attendance?: "CONFIRMED" | "DROPPED";
+    /** His place still "booked", not settled: the 24-hour no-show window
+     *  has not closed yet (Liam, Sutton FC, 8 Dec 2026). */
+    pending?: boolean;
+  } = {},
 ): Promise<PlayedGuest> {
   const game = await pastMatch(world, club, opts.hoursAgo ?? 3);
   const via = opts.via ?? "pool";
@@ -79,9 +90,12 @@ export async function playedGuest(
   await world.db.run(`INSERT INTO "Attendance" (id, "matchId", "userId", status, "updatedAt") VALUES ($1, $2, $3, $4, now())`, [`sim-att-${nextMsgId()}`, game.id, userId, opts.attendance ?? "CONFIRMED"]);
   // Settled, as the complete-matches cron leaves it once the no-show window
   // closed (slice L7): the after-game question waits for a FINAL result.
-  const result = (opts.attendance ?? "CONFIRMED") === "CONFIRMED" ? "played" : "withdrawn";
+  // `pending`: still booked, as it stands before the window closes.
+  const result = opts.pending ? "booked" : (opts.attendance ?? "CONFIRMED") === "CONFIRMED" ? "played" : "withdrawn";
   await world.db.run(
-    `INSERT INTO "GuestPlace" (id, "orgId", "matchId", "userId", source, "fromOrgId", result, "resultAt", "settledAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now(), now())`,
+    opts.pending
+      ? `INSERT INTO "GuestPlace" (id, "orgId", "matchId", "userId", source, "fromOrgId", result, "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now())`
+      : `INSERT INTO "GuestPlace" (id, "orgId", "matchId", "userId", source, "fromOrgId", result, "resultAt", "settledAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now(), now())`,
     [`sim-gp-${nextMsgId()}`, club.group.orgId, game.id, userId, via, via === "partner" ? opts.partner!.group.orgId : null, result],
   );
   // Seeding writes no message; nothing seen so far belongs to the scenario.

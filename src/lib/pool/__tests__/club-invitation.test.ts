@@ -17,8 +17,8 @@ const db = vi.hoisted(() => ({
   clubInvitation: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
   user: { findUnique: vi.fn() },
   poolProfile: { findUnique: vi.fn() },
-  membership: { findUnique: vi.fn() },
-  guestPlace: { findFirst: vi.fn() },
+  membership: { findUnique: vi.fn(), findMany: vi.fn() },
+  guestPlace: { findFirst: vi.fn(), findMany: vi.fn() },
   platformJob: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
   sentNotification: { create: vi.fn() },
   match: { findUnique: vi.fn(), findMany: vi.fn() },
@@ -35,7 +35,8 @@ vi.mock("../../group-postability-store", () => ({ readPostState: vi.fn(async () 
 vi.mock("../../partner-guest", () => ({ keepGuestAsMember: vi.fn() }));
 vi.mock("../links", () => ({ buildPoolInvitationsLink: vi.fn(async () => "https://mt.test/r/x") }));
 const facts = vi.hoisted(() => ({ state: "available" as string }));
-vi.mock("../guest-report-loader", () => ({ loadGuestFacts: vi.fn(async () => ({ games: [], people: [] })) }));
+const loaded = vi.hoisted(() => ({ games: [] as unknown[], people: [] as unknown[] }));
+vi.mock("../guest-report-loader", () => ({ loadGuestFacts: vi.fn(async () => ({ games: loaded.games, people: loaded.people })) }));
 vi.mock("../guest-report", async (orig) => ({
   ...(await orig<typeof import("../guest-report")>()),
   buildGuestPlayers: vi.fn(() => ({ cards: { u1: { invite: facts.state } } })),
@@ -53,6 +54,8 @@ const OPEN = { id: "inv1", orgId: "o1", userId: "u1", matchId: null, status: "op
 beforeEach(() => {
   vi.clearAllMocks();
   facts.state = "available";
+  loaded.games = [];
+  loaded.people = [];
   db.organisation.findUnique.mockResolvedValue({ name: "FNF", language: "en", whatsappGroupId: "g@g.us", groupInviteLink: null, featurePlayerPool: true });
   db.user.findUnique.mockResolvedValue({ phoneNumber: "+447700900123", name: "Sam Kerr" });
   db.poolProfile.findUnique.mockResolvedValue({ language: "en", status: "active" });
@@ -95,12 +98,64 @@ describe("M4: Invite to club only where the pool is on", () => {
   });
 });
 
-describe("L6: Join from someone already in the club", () => {
+describe("L6: Join from someone already in the club's group", () => {
   it("is refused and changes nothing", async () => {
     db.clubInvitation.findUnique.mockResolvedValue(OPEN);
-    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null, lastSeenInGroupAt: NOW });
     expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: NOW, env: ENV })).toBe("member");
     expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a member never seen in the group (Liam, Sutton FC, 8 Dec 2026): his Join counts, the organisers are asked", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(OPEN);
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null, lastSeenInGroupAt: null });
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: NOW, env: ENV })).toBe("waiting-club");
+    expect(db.clubInvitation.updateMany).toHaveBeenCalled();
+  });
+});
+
+describe("the after-game question an hour after the game (Liam, Sutton FC, 8 Dec 2026)", () => {
+  // Tue 8 Dec 2026, 21:30 London (GMT), 60 minutes: ended 22:30.
+  const KICK = new Date("2026-12-08T21:30:00Z");
+  const MATCH = { id: "m1", date: KICK, status: "COMPLETED", activity: { orgId: "o1", matchDurationMins: 60, org: { quietHoursEnabled: true, quietHoursFrom: "23:00", quietHoursTo: "09:00" } } };
+  // His pool place: booked (the 24-hour window not closed), attendance
+  // CONFIRMED, the match COMPLETED; his membership's guest marks cleared,
+  // never seen in the group.
+  const LIAM_GAME = { userId: "u1", orgId: "o1", match: { matchId: "m1", kickoff: KICK, durationMins: 60, status: "COMPLETED" }, attendance: "CONFIRMED", recorded: "booked", settled: false, source: "pool", fromClub: null };
+  const LIAM = { userId: "u1", name: "Liam Test", member: true, inGroup: false, pool: "active", poolSports: [], invitation: "none" };
+
+  beforeEach(() => {
+    db.match.findMany.mockResolvedValue([MATCH]);
+    db.membership.findMany.mockResolvedValue([]);
+    db.guestPlace.findMany.mockResolvedValue([{ userId: "u1", orgId: "o1", matchId: "m1" }]);
+    db.clubInvitation.findMany.mockResolvedValue([]);
+    db.clubInvitation.create.mockResolvedValue({ id: "inv9" });
+    db.platformJob.findMany.mockResolvedValue([]);
+    loaded.games = [LIAM_GAME];
+    loaded.people = [LIAM];
+  });
+
+  it("outside quiet hours an hour after the game: asked, although his result is still booked and he is a member", async () => {
+    db.match.findMany.mockResolvedValue([{ ...MATCH, activity: { ...MATCH.activity, org: { quietHoursEnabled: false, quietHoursFrom: null, quietHoursTo: null } } }]);
+    expect((await sweepClubInvitations(new Date("2026-12-08T23:31:00Z"), ENV)).asked).toBe(1);
+    expect(db.clubInvitation.create).toHaveBeenCalledWith({ data: { orgId: "o1", userId: "u1", matchId: "m1", origin: "after-game", createdAt: new Date("2026-12-08T23:31:00Z") }, select: { id: true } });
+    expect(jobs.queuePlatformDm).toHaveBeenCalledWith(expect.objectContaining({ purpose: "club-invite-ask", phone: "+447700900123" }));
+  });
+
+  it("due inside the club's quiet hours: nothing at 23:31, asked at 09:00", async () => {
+    expect((await sweepClubInvitations(new Date("2026-12-08T23:31:00Z"), ENV)).asked).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
+    expect((await sweepClubInvitations(new Date("2026-12-09T09:00:00Z"), ENV)).asked).toBe(1);
+  });
+
+  it("not asked: seen in the club's group, or marked a no-show before the ask", async () => {
+    const at = new Date("2026-12-09T09:00:00Z");
+    loaded.people = [{ ...LIAM, inGroup: true }];
+    expect((await sweepClubInvitations(at, ENV)).asked).toBe(0);
+    loaded.people = [LIAM];
+    loaded.games = [{ ...LIAM_GAME, recorded: "no-show" }];
+    expect((await sweepClubInvitations(at, ENV)).asked).toBe(0);
+    expect(db.clubInvitation.create).not.toHaveBeenCalled();
   });
 });
 

@@ -16,7 +16,7 @@
  *   a stopped profile, a guest who did not play, asked once only
  *   a partner club's guest is never asked automatically (Invite to club
  *   only); Turkish; the link taken back or replaced before it went; a
- *   stop after his yes; Join from someone already a member
+ *   stop after his yes; Join from someone already in the club's group
  */
 import { scenario, scenarios, expect } from "./fixtures";
 import { signInAs } from "../../fixtures";
@@ -200,6 +200,24 @@ scenarios("after the game: joining the club's group", () => {
     expect(await invitationsOf(pool, bur, ivy)).toHaveLength(1);
   });
 
+  scenario("Liam (Sutton FC, 8 Dec 2026): asked an hour after the game, before the no-show window closes, although an organiser made him a member; not once seen in the group", async ({ pool }) => {
+    const sut = await openClub(pool, "sut", { name: "Sutton Tue", hq: true });
+    await pasteLink(pool, sut);
+    const liam = await playedGuest(pool, sut, "liam", { name: "Liam Test", pending: true });
+    pool.note("an organiser's Add to club cleared his guest marks: a member, never seen in the club's group");
+    await pool.db.run(`UPDATE "Membership" SET "guestVia" = NULL, "guestMatchId" = NULL WHERE "orgId" = $1 AND "userId" = $2`, [sut.group.orgId, liam.userId]);
+    const kim = await playedGuest(pool, sut, "kim", { name: "Kim Seen", pending: true });
+    pool.note("Kim is a member MatchTime has seen in the group: not asked");
+    await pool.db.run(`UPDATE "Membership" SET "guestVia" = NULL, "guestMatchId" = NULL, "lastSeenInGroupAt" = now() WHERE "orgId" = $1 AND "userId" = $2`, [sut.group.orgId, kim.userId]);
+    const ned = await playedGuest(pool, sut, "ned", { name: "Ned Late", pending: true });
+    pool.note("an organiser marked Ned a no-show before the question went: not asked");
+    await pool.db.run(`UPDATE "GuestPlace" SET result = 'no-show', "resultAt" = now() WHERE "userId" = $1`, [ned.userId]);
+    pool.expectSent((await piPolls(pool)).queued, [{ to: "liam", purpose: "club-invite-ask" }]);
+    expect(await invitationsOf(pool, sut, liam)).toMatchObject([{ status: "open", origin: "after-game" }]);
+    expect(await invitationsOf(pool, sut, kim)).toEqual([]);
+    expect(await invitationsOf(pool, sut, ned)).toEqual([]);
+  });
+
   scenario("a club with no HQ: the organisers hear by their admin DM, with a signed link to the card", async ({ pool, browser }) => {
     const ful = await openClub(pool, "ful", { name: "Fulham Fives" });
     await pasteLink(pool, ful);
@@ -315,7 +333,7 @@ scenarios("after the game: joining the club's group", () => {
     pool.expectSent(await pool.collect(), []);
   });
 
-  scenario("he is already a member when he taps Join: refused, nothing sent", async ({ pool, browser }) => {
+  scenario("he is already in the club's group when he taps Join: refused, nothing sent", async ({ pool, browser }) => {
     const mem = await openClub(pool, "mem", { name: "Merton Tue", hq: true });
     await pasteLink(pool, mem);
     const nia = await playedGuest(pool, mem, "nia", { name: "Nia Bell" });
@@ -323,8 +341,8 @@ scenarios("after the game: joining the club's group", () => {
     const guest = await browserOf(browser);
     await guest.goto(linkIn(queued[0]));
     await guest.waitForURL(/\/play\/invitations/);
-    pool.note("while his page is open, an organiser adds him to the club another way");
-    await pool.db.run(`UPDATE "Membership" SET "guestVia" = NULL, "guestMatchId" = NULL WHERE "orgId" = $1 AND "userId" = $2`, [mem.group.orgId, nia.userId]);
+    pool.note("while his page is open, an organiser adds him to the club's group another way (a member MatchTime has seen in the group)");
+    await pool.db.run(`UPDATE "Membership" SET "guestVia" = NULL, "guestMatchId" = NULL, "lastSeenInGroupAt" = now() WHERE "orgId" = $1 AND "userId" = $2`, [mem.group.orgId, nia.userId]);
     await guest.getByTestId("my-invitation-join").click();
     await expect(guest.getByTestId("my-invitation-result")).toHaveAttribute("data-result", "member", { timeout: 20_000 });
     await expect(guest.getByTestId("my-invitation-result")).toHaveText("You are already in this club.");

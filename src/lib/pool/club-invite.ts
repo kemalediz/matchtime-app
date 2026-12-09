@@ -27,7 +27,9 @@ export const CLUB_INVITE_LIVE = true;
 export type GuestPoolState = "none" | "deleted" | PoolProfileStatus;
 
 /**
- *   hidden       no button: already a member, or no game played here yet.
+ *   hidden       no button: already in the club's WhatsApp group (Kemal,
+ *                8 Dec 2026: the group, not membership), or no game played
+ *                here yet.
  *   available    the organiser may invite him (an after-game question he
  *                has not answered yet included: the tap is the club's yes).
  *   requested    he asked to join after a game: the tap sends him the link,
@@ -45,13 +47,14 @@ export type GuestPoolState = "none" | "deleted" | PoolProfileStatus;
 export type InviteToClubState = "hidden" | "available" | "requested" | "invited" | "approved" | "handed-over" | "link-sent" | "declined" | "unavailable";
 
 export function inviteToClubState(g: {
-  member: boolean;
+  /** In the club's WhatsApp group (`inClubGroup`). */
+  inGroup: boolean;
   /** Games he PLAYED with this club, ever. */
   playedHere: number;
   invitation: InvitationView;
   pool: GuestPoolState;
 }): InviteToClubState {
-  if (g.member || g.playedHere < 1) return "hidden";
+  if (g.inGroup || g.playedHere < 1) return "hidden";
   // A stop or a delete withdraws his consent: nothing more goes to him,
   // whatever was open (review of #406, M3; decision L8.14).
   if (g.pool === "stopped" || g.pool === "deleted") return "unavailable";

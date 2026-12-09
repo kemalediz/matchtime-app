@@ -22,6 +22,7 @@
  *                         answered: one kind line, no reason given
  */
 import type { ClubInvitationOrigin } from "./vocab";
+import { inQuietHours, type QuietHours } from "../message-hours";
 
 export const CLUB_INVITE_RULES = Object.freeze({
   /** The after-game question goes this long after the game ends. */
@@ -116,13 +117,40 @@ export function clubSilentBefore(now: Date): Date {
 
 // ── After the game ─────────────────────────────────────────────────────
 
-export type AfterGameSkip = "too-soon" | "too-late" | "not-played" | "member" | "stopped" | "blocked" | "no-phone" | "asked-before";
+export type AfterGameSkip =
+  | "too-soon"
+  | "too-late"
+  | "quiet-hours"
+  | "not-played"
+  | "in-group"
+  | "stopped"
+  | "blocked"
+  | "no-phone"
+  | "asked-before";
+
+/**
+ * Is he in the club's WhatsApp group? THE GATE of the joining questions
+ * (Kemal, 8 Dec 2026: a player who played is asked whether he wants to join
+ * the club's WhatsApp group), not whether he is a member: an organiser's
+ * "Add to club" can make a guest an ordinary member who was never added to
+ * the group (Liam, Sutton FC, 8 Dec 2026), and he must still be asked.
+ *
+ * In the group: a live membership (`leftAt` null) that MatchTime has seen
+ * in the group (`lastSeenInGroupAt`, the participant sweep or his own group
+ * message, `group-membership-gate.ts`). Never seen, or left: not in it.
+ * (pure)
+ */
+export function inClubGroup(m: { leftAt: Date | null; lastSeenInGroupAt: Date | null } | null | undefined): boolean {
+  return !!m && m.leftAt === null && m.lastSeenInGroupAt !== null;
+}
 
 export function afterGameAskDue(c: {
   match: { kickoff: Date; durationMins: number; status: string };
-  /** His settled result for the game (`guest-report.ts` `settleGuestResult`). */
+  /** His result for the game as the joining questions read it
+   *  (`guest-report.ts` `invitationResult`). */
   result: string | null;
-  member: boolean;
+  /** In the club's WhatsApp group already (`inClubGroup`). */
+  inGroup: boolean;
   /** "none" (a partner guest), "deleted", or his pool profile's status. */
   pool: string;
   hasPhone: boolean;
@@ -130,10 +158,13 @@ export function afterGameAskDue(c: {
   askedBefore: boolean;
   /** This club blocked him (slice L7). */
   blocked?: boolean;
+  /** The club's quiet hours (`message-hours.ts`): a question due inside
+   *  them waits until they end. Absent: none. */
+  quiet?: QuietHours;
   now: Date;
 }): { due: true } | { due: false; why: AfterGameSkip } {
   if (c.result !== "played") return { due: false, why: "not-played" };
-  if (c.member) return { due: false, why: "member" };
+  if (c.inGroup) return { due: false, why: "in-group" };
   if (c.pool === "stopped" || c.pool === "deleted") return { due: false, why: "stopped" };
   if (c.blocked) return { due: false, why: "blocked" };
   if (!c.hasPhone) return { due: false, why: "no-phone" };
@@ -142,6 +173,7 @@ export function afterGameAskDue(c: {
   const now = c.now.getTime();
   if (now < end + CLUB_INVITE_RULES.afterGameDelayMins * 60_000) return { due: false, why: "too-soon" };
   if (now > end + CLUB_INVITE_RULES.afterGameWindowHours * 3600_000) return { due: false, why: "too-late" };
+  if (c.quiet && inQuietHours(c.now, c.quiet)) return { due: false, why: "quiet-hours" };
   return { due: true };
 }
 

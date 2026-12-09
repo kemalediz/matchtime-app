@@ -56,13 +56,15 @@ import { normaliseLang, type Lang } from "../i18n/lang";
 import { keepGuestAsMember } from "../partner-guest";
 import { cancelQueuedPlatformDms, queuePlatformDm, queuePlatformInviteCode, type PlatformDmClient, type PlatformJobOutcome } from "../platform-jobs";
 import { readPostState } from "../group-postability-store";
-import { GUEST_MEMBER_WHERE, isGuestMembership, partnerHomeClubOf } from "../guest-membership";
+import { GUEST_MEMBER_WHERE, partnerHomeClubOf } from "../guest-membership";
+import { QUIET_HOURS_SELECT, quietHoursOf } from "../message-hours";
 import { loadGuestFacts } from "./guest-report-loader";
-import { buildGuestPlayers, guestDisplayName, settleGuestResult } from "./guest-report";
+import { buildGuestPlayers, guestDisplayName, invitationResult } from "./guest-report";
 import type { InviteToClubResult, InviteToClubState } from "./club-invite";
 import { notPlayedKey } from "../match-cancel-keys";
 import {
   afterGameAskDue,
+  inClubGroup,
   blocksAfterGameAsk,
   afterGameKickoffRange,
   clubSilentBefore,
@@ -162,10 +164,12 @@ async function phoneOf(userId: string): Promise<string | null> {
   return (await db.user.findUnique({ where: { id: userId }, select: { phoneNumber: true } }))?.phoneNumber ?? null;
 }
 
-/** A live, ordinary member of the club already (review L6). */
-async function isMemberOf(orgId: string, userId: string): Promise<boolean> {
-  const m = await db.membership.findUnique({ where: { userId_orgId: { userId, orgId } }, select: { leftAt: true, guestMatchId: true, guestFromOrgId: true, guestVia: true } });
-  return !!m && m.leftAt === null && !isGuestMembership(m);
+/** In the club's WhatsApp group already (review L6; since Kemal, 8 Dec
+ *  2026, the group, not membership: a member never seen in the group may
+ *  still join it, `inClubGroup`). */
+async function isInClubGroup(orgId: string, userId: string): Promise<boolean> {
+  const m = await db.membership.findUnique({ where: { userId_orgId: { userId, orgId } }, select: { leftAt: true, lastSeenInGroupAt: true } });
+  return inClubGroup(m ? { leftAt: m.leftAt, lastSeenInGroupAt: m.lastSeenInGroupAt ?? null } : null);
 }
 
 /** The card's state for one guest, from the database (never the page). */
@@ -250,7 +254,7 @@ export async function answerAsPlayer(args: { invitationId: string; userId: strin
   if (inv.status !== "open") return "closed";
   // GUEST: with its switch off a guest's invitation takes no answer.
   if (isGuestInviteOrigin(inv.origin) && !isGuestGroupInviteEnabled(env)) return "closed";
-  if (args.answer === "join" && (await isMemberOf(inv.orgId, inv.userId))) return "member";
+  if (args.answer === "join" && (await isInClubGroup(inv.orgId, inv.userId))) return "member";
   const later = args.answer === "later" && isGuestInviteOrigin(inv.origin);
   const done = await step(
     inv,
@@ -308,7 +312,7 @@ export async function takeBackLater(args: { invitationId: string; userId: string
     return count === 1 ? "declined" : "closed";
   }
 
-  if (await isMemberOf(inv.orgId, inv.userId)) return "member";
+  if (await isInClubGroup(inv.orgId, inv.userId)) return "member";
   // A club decision from before his not now does not count (review of
   // 7bc53631, 2): reopened with no club answer, so his yes asks the
   // organisers afresh and both must agree after it.
@@ -503,7 +507,7 @@ export async function deliverInviteLink(
   if (!flowOn(inv.origin, env)) return "held";
   // GUEST: already handed over to the organisers (they add him), or in the
   // group already: no link goes later.
-  if (isGuestInviteOrigin(inv.origin) && ((await handedOver(inv.id)) || (await isMemberOf(inv.orgId, inv.userId)))) return "nothing";
+  if (isGuestInviteOrigin(inv.origin) && ((await handedOver(inv.id)) || (await isInClubGroup(inv.orgId, inv.userId)))) return "nothing";
   if (await consentWithdrawn(inv.userId)) return "nothing";
   const source = await loadLinkSource(inv.orgId, env);
   // A link an organiser has just pasted is what he expects to go out now.
@@ -871,7 +875,7 @@ async function askAfterGames(now: Date): Promise<number> {
   const range = afterGameKickoffRange(now);
   const recent = await db.match.findMany({
     where: { date: { gte: range.from, lte: range.to }, status: { not: "CANCELLED" }, activity: { org: { featurePlayerPool: true } } },
-    select: { id: true, date: true, status: true, activity: { select: { orgId: true, matchDurationMins: true } } },
+    select: { id: true, date: true, status: true, activity: { select: { orgId: true, matchDurationMins: true, org: { select: QUIET_HOURS_SELECT } } } },
     take: 200,
   });
   if (recent.length === 0) return 0;
@@ -924,12 +928,15 @@ async function askAfterGames(now: Date): Promise<number> {
       const phone = await phoneOf(userId);
       const due = afterGameAskDue({
         match: { kickoff: m.date, durationMins: m.activity.matchDurationMins, status: m.status },
-        result: game ? settleGuestResult(game, now) : null,
-        member: person?.member === true,
+        // Not waiting for the 24-hour no-show window (Kemal, 8 Dec 2026).
+        result: game ? invitationResult(game, now) : null,
+        inGroup: person ? (person.inGroup ?? person.member) : false,
         pool: person?.pool ?? "none",
         hasPhone: !!phone,
         askedBefore: asked.has(`${orgId}:${userId}`),
         blocked: person?.clubBlocked === true,
+        // Due inside the club's quiet hours: the next poll after they end asks.
+        quiet: quietHoursOf(m.activity.org),
         now,
       });
       if (!due.due || !phone) continue;

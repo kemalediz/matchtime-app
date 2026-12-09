@@ -92,6 +92,10 @@ export interface GuestPersonFacts {
   name: string | null;
   /** A live, ordinary (non-guest) member of this club now. */
   member: boolean;
+  /** In the club's WhatsApp group (`club-invitation-rules.ts`
+   *  `inClubGroup`): what hides the Invite to club button (Kemal, 8 Dec
+   *  2026). The loader always sets it; absent, `member` stands in. */
+  inGroup?: boolean;
   pool: GuestPoolState;
   poolSports: GuestSportFact[];
   /** His invitations from this club, as the card reads them (L8). */
@@ -133,6 +137,26 @@ export function settleGuestResult(
   if (g.attendance === "CONFIRMED") return "played";
   if (g.attendance === "DROPPED") return "withdrawn";
   return null;
+}
+
+/**
+ * His result as the joining questions read it (Kemal, 8 Dec 2026: the
+ * after-game question goes an hour after the game). `settleGuestResult`
+ * keeps a recorded place "booked" until the complete-matches cron records
+ * "played" once the 24-hour no-show window closes, which would hold the
+ * question a day. Here a CONFIRMED place on a COMPLETED match with nothing
+ * recorded against it (no no-show, late cancel or withdrawal: the record
+ * still "booked", not settled) counts as played at once. A no-show marked
+ * before the question is asked still stops it. Everything else is
+ * `settleGuestResult`'s answer. (pure)
+ */
+export function invitationResult(
+  g: { match: Pick<GuestMatchFacts, "kickoff" | "durationMins" | "status">; attendance: AttendanceLike | null; recorded: GuestResult | null; settled?: boolean },
+  now: Date,
+): GuestResult | null {
+  const settled = settleGuestResult(g, now);
+  if (settled === "booked" && g.recorded === "booked" && !g.settled && g.attendance === "CONFIRMED" && g.match.status === "COMPLETED") return "played";
+  return settled;
 }
 
 /**
@@ -239,7 +263,15 @@ export function buildGuestPlayers(input: {
       sports,
       record: turnUpRecordOf(all.filter((g) => g.userId === p.userId).map((g) => g.result)),
       gamesHere,
-      invite: inviteToClubState({ member: p.member, playedHere: gamesHere, invitation: p.invitation, pool: p.pool }),
+      // The button reads the joining questions' result (a game just played
+      // counts before its 24-hour window closes) and the group, not
+      // membership (Kemal, 8 Dec 2026).
+      invite: inviteToClubState({
+        inGroup: p.inGroup ?? p.member,
+        playedHere: mine.filter((g) => invitationResult(g, input.now) === "played").length,
+        invitation: p.invitation,
+        pool: p.pool,
+      }),
       blocked: p.clubBlocked === true,
     };
   }

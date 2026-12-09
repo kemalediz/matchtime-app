@@ -195,8 +195,20 @@ describe("the question to the guest, the morning after", () => {
     expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
   });
 
-  it("skips a member of the club's group already", async () => {
-    facts.people = [{ userId: "u1", name: "Sidney Brown", member: true, pool: "none", poolSports: [], invitation: "none" }];
+  it("skips a guest in the club's group already", async () => {
+    facts.people = [{ userId: "u1", name: "Sidney Brown", member: true, inGroup: true, pool: "none", poolSports: [], invitation: "none" }];
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
+  });
+
+  it("asks a member who was never seen in the club's group (the gate is the group, not membership; Kemal 8 Dec 2026)", async () => {
+    facts.people = [{ userId: "u1", name: "Sidney Brown", member: true, inGroup: false, pool: "none", poolSports: [], invitation: "none" }];
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
+  });
+
+  it("asks a guest whose recorded place is still booked the morning after (the no-show window not closed yet)", async () => {
+    facts.games = [{ ...playedGame, recorded: "booked", settled: false }];
+    expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(1);
+    facts.games = [{ ...playedGame, recorded: "no-show", settled: false }];
     expect(await askGuestsToJoinGroups(MORNING, ON)).toBe(0);
   });
 
@@ -363,7 +375,7 @@ describe("the organisers' yes, in a club without the pool", () => {
     db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING, handedOverAt: MORNING });
     expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
     db.clubInvitation.findUnique.mockResolvedValue({ ...WAITING, status: "accepted", clubYesAt: MORNING });
-    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null, lastSeenInGroupAt: MORNING });
     expect(await deliverInviteLink("inv1", MORNING, ON)).toBe("nothing");
     expect(jobs.queuePlatformInviteCode).not.toHaveBeenCalled();
     expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
@@ -709,9 +721,9 @@ describe("taking back a not now within 24 hours (Kemal, 8 Dec 2026)", () => {
     expect(notice.sendAdminNotice).not.toHaveBeenCalled();
   });
 
-  it("his yes when he is a member already: member, nothing written", async () => {
+  it("his yes when he is in the club's group already: member, nothing written", async () => {
     db.clubInvitation.findUnique.mockResolvedValue(LATER_ROW);
-    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    db.membership.findUnique.mockResolvedValue({ leftAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null, lastSeenInGroupAt: SOON });
     expect(await takeBackLater({ invitationId: "inv1", userId: "u1", answer: "join", now: SOON, env: ON })).toBe("member");
     expect(db.sentNotification.deleteMany).not.toHaveBeenCalled();
   });

@@ -15,6 +15,7 @@ import {
   periodOf,
   reportFilterOptions,
   settleGuestResult,
+  invitationResult,
   guestSafetyShown,
   type GuestGameFact,
   type GuestMatchFacts,
@@ -109,6 +110,48 @@ describe("settleGuestResult: one rule for recorded and pre-pool guests", () => {
     // Not settled yet: a bench place or a place given up is what it will be.
     expect(settleGuestResult(game("u", past, { recorded: "booked", attendance: "BENCH" }), NOW)).toBeNull();
     expect(settleGuestResult(game("u", past, { attendance: null, recorded: "booked" }), NOW)).toBe("withdrawn");
+  });
+});
+
+describe("invitationResult: the joining question does not wait for the 24-hour no-show window (Liam, Sutton FC, 8 Dec 2026)", () => {
+  // His recorded pool place: booked, attendance CONFIRMED, the match
+  // COMPLETED within ~15 minutes of the end; "played" is only recorded by
+  // the cron 24 hours after kickoff.
+  const done = match("m-liam", "2026-10-24T09:30:00Z", { status: "COMPLETED" });
+  const liam = game("liam", done, { source: "pool", fromClub: null, recorded: "booked", attendance: "CONFIRMED" });
+
+  it("a confirmed place on a completed match, with no no-show, late cancel or withdrawal recorded, counts as played", () => {
+    expect(settleGuestResult(liam, NOW)).toBe("booked");
+    expect(invitationResult(liam, NOW)).toBe("played");
+  });
+
+  it("a no-show marked before the question still blocks it, as do a late cancel and a withdrawal", () => {
+    expect(invitationResult({ ...liam, recorded: "no-show" }, NOW)).toBe("no-show");
+    expect(invitationResult({ ...liam, recorded: "late-cancel", attendance: "DROPPED" }, NOW)).toBe("late-cancel");
+    expect(invitationResult({ ...liam, recorded: "withdrawn", attendance: "DROPPED" }, NOW)).toBe("withdrawn");
+    expect(invitationResult({ ...liam, attendance: "DROPPED" }, NOW)).toBe("withdrawn");
+  });
+
+  it("not played: the bench never called up, a match not yet completed, a cancelled match, a settled bench place", () => {
+    expect(invitationResult({ ...liam, attendance: "BENCH" }, NOW)).toBeNull();
+    expect(invitationResult({ ...liam, match: { ...done, status: "TEAMS_PUBLISHED", kickoff: new Date(NOW.getTime() - 30 * 60 * 1000) } }, NOW)).toBe("booked");
+    expect(invitationResult({ ...liam, match: { ...done, status: "CANCELLED" } }, NOW)).toBeNull();
+    expect(invitationResult({ ...liam, settled: true }, NOW)).toBeNull();
+  });
+
+  it("everything else reads exactly as settleGuestResult", () => {
+    expect(invitationResult({ ...liam, recorded: "played", settled: true }, NOW)).toBe("played");
+    expect(invitationResult(game("u", done), NOW)).toBe("played");
+  });
+
+  it("the card's Invite to club is live for him straight after the game, and hidden once he is in the group", () => {
+    const people = [person("liam", { member: true, inGroup: false, pool: "active" })];
+    const r = buildGuestPlayers({ orgId: ORG, now: NOW, lang: "en", games: [liam], people });
+    expect(r.cards.liam.invite).toBe("available");
+    // The card's games count is unchanged: still the recorded results.
+    expect(r.cards.liam.gamesHere).toBe(0);
+    const seen = buildGuestPlayers({ orgId: ORG, now: NOW, lang: "en", games: [liam], people: [{ ...people[0], inGroup: true }] });
+    expect(seen.cards.liam.invite).toBe("hidden");
   });
 });
 
@@ -224,16 +267,16 @@ describe("buildGuestPlayers: Upcoming, History and the cards", () => {
 });
 
 describe("inviteToClubState: who may be invited to the club", () => {
-  const base = { member: false, playedHere: 1, invitation: "none" as const, pool: "none" as const };
-  it("any guest with at least one game here, however long ago, not a member", () => {
+  const base = { inGroup: false, playedHere: 1, invitation: "none" as const, pool: "none" as const };
+  it("any guest with at least one game here, however long ago, not in the club's group", () => {
     expect(inviteToClubState(base)).toBe("available");
     expect(inviteToClubState({ ...base, pool: "active" })).toBe("available");
     expect(inviteToClubState({ ...base, pool: "paused" })).toBe("available");
   });
-  it("hidden for a member or a guest with no game played here", () => {
-    expect(inviteToClubState({ ...base, member: true })).toBe("hidden");
+  it("hidden for someone in the club's group or a guest with no game played here", () => {
+    expect(inviteToClubState({ ...base, inGroup: true })).toBe("hidden");
     expect(inviteToClubState({ ...base, playedHere: 0 })).toBe("hidden");
-    expect(inviteToClubState({ ...base, member: true, invitation: "player-yes" })).toBe("hidden");
+    expect(inviteToClubState({ ...base, inGroup: true, invitation: "player-yes" })).toBe("hidden");
   });
   it("greyed out once he stopped messages or deleted his profile", () => {
     expect(inviteToClubState({ ...base, pool: "stopped" })).toBe("unavailable");

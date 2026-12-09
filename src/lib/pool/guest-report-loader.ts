@@ -21,7 +21,7 @@ import { db } from "../db";
 import type { GuestPoolState } from "./club-invite";
 import type { Lang } from "../i18n/lang";
 import { buildGuestPlayers } from "./guest-report";
-import { invitationView } from "./club-invitation-rules";
+import { inClubGroup, invitationView } from "./club-invitation-rules";
 import { isGuestGroupInviteEnabled } from "../guest-group-invite-flag";
 import { GUEST_INVITE_ORIGIN } from "./guest-group-invite-rules";
 import type {
@@ -86,7 +86,7 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
   const [memberRows, users, profiles, invitations, placesElsewhere, legacyAttendance, clubBlocks] = await Promise.all([
     db.membership.findMany({
       where: { orgId, userId: { in: userIds } },
-      select: { userId: true, leftAt: true, guestMatchId: true, guestFromOrgId: true },
+      select: { userId: true, leftAt: true, guestMatchId: true, guestFromOrgId: true, lastSeenInGroupAt: true },
     }),
     db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
     db.poolProfile.findMany({
@@ -201,6 +201,8 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
   ].filter((g): g is GuestGameFact => g !== null);
 
   const members = new Set(memberRows.filter(isMemberRow).map((m) => m.userId));
+  // In the club's WhatsApp group: the joining questions' gate (Kemal, 8 Dec 2026).
+  const inGroup = new Set(memberRows.filter(inClubGroup).map((m) => m.userId));
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   const profileOf = new Map(profiles.map((p) => [p.userId, p]));
   const invitationsOf = new Map<string, Array<(typeof invitations)[number] & { handedOverAt: Date | null }>>();
@@ -220,6 +222,7 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
       userId,
       name: nameOf.get(userId) ?? null,
       member: members.has(userId),
+      inGroup: inGroup.has(userId),
       pool,
       poolSports: (profile?.sports ?? []).map(
         (s): GuestSportFact => ({

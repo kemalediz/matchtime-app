@@ -69,7 +69,7 @@ export function guestInviteKickoffRange(now: Date): { from: Date; to: Date } {
 
 export type GuestInviteSkip =
   | "not-played"
-  | "member"
+  | "in-group"
   | "opted-out"
   | "stopped"
   | "blocked"
@@ -81,10 +81,12 @@ export type GuestInviteSkip =
 
 export function guestInviteAskDue(c: {
   match: { kickoff: Date; durationMins: number; status: string };
-  /** His settled result for the game (`guest-report.ts` `settleGuestResult`). */
+  /** His result for the game as the joining questions read it
+   *  (`guest-report.ts` `invitationResult`). */
   result: string | null;
-  /** A live, ordinary member of the club already. */
-  member: boolean;
+  /** In the club's WhatsApp group already (`club-invitation-rules.ts`
+   *  `inClubGroup`): the gate is the group, not membership (Kemal, 8 Dec 2026). */
+  inGroup: boolean;
   /** "none" (no pool profile), "deleted", or his pool profile's status. */
   pool: string;
   hasPhone: boolean;
@@ -99,7 +101,7 @@ export function guestInviteAskDue(c: {
   now: Date;
 }): { due: true } | { due: false; why: GuestInviteSkip } {
   if (c.result !== "played") return { due: false, why: "not-played" };
-  if (c.member) return { due: false, why: "member" };
+  if (c.inGroup) return { due: false, why: "in-group" };
   if (c.optedOut) return { due: false, why: "opted-out" };
   if (c.pool === "stopped" || c.pool === "deleted") return { due: false, why: "stopped" };
   if (c.blocked) return { due: false, why: "blocked" };
