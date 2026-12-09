@@ -1192,3 +1192,34 @@ Next: nightly 19:07 check (recount; bump only if places still open); Wed 9 Dec N
 - Posts tonight: none (no short match). Pending posts: The Wallington News and Surrey UK Stall Holders (both posted 8 Dec, chase no earlier than 11 Dec).
 - Sign-ups since the 7 Dec report: 0 by any code.
 - Next: Wed 9 Dec Nextdoor for Tue 15 Dec, Woodmansterne and Hackbridge.
+
+## T547 raffle: Nonsuch PTA Christmas Raffle (Wed 9 Dec 2026)
+
+Not MatchTime. Posted for the Nonsuch PTA on Kemal's GO (12:59, via CressoftPA), approved texts F1/F2/F3 and N1 from GroveRoad's MDs/nonsuch-raffle-t547-posts-2026-12-09.md, link https://nonsuchpta.org.uk/raffle (from 10 Dec: /fb for Facebook, /nd for Nextdoor). No warnings from Facebook.
+
+| Time | Where | Text | Status at 19:05 |
+|---|---|---|---|
+| 13:03 | Nextdoor West Sutton (Anyone) | N1 | LIVE, 442 views, 0 reactions; thank-you comment 19:04 (/nd) |
+| 13:07 | Whats On In Chessington, Hook, Tolworth & New Malden | F2 | LIVE |
+| 13:11 | WHATS ON IN SUTTON CARSHALTON WALLINGTON | F3 | LIVE |
+| 13:14 | Hackbridge Neighbourhood Community Forum | F1 | LIVE |
+| 13:15 | Epsom, Ewell and Surrounding Areas Community Hub | F1 | LIVE |
+| 13:20 | Sutton, Surrey - United Kingdom | F2 | LIVE |
+| 13:24 | Sutton and Surrey News and information | F3 | LIVE |
+| 13:28 | Sutton Connected | F1 | LIVE |
+| 13:33 | Support Cheam & Sutton Local Businesses | F3 | LIVE |
+| 13:38 | Cheam life | F2 | LIVE (admins approved, evening) |
+| 13:41 | What's on in Sutton (Surrey) | F1 | LIVE |
+| 13:46 | Wallington Surrey UK (Wed ad day) | F3 | LIVE |
+| 13:50 | The Wallington News | F2 | LIVE (approved ~15:25) |
+| 13:54 | Wallington UK News, Events, Information & Services | F1 | LIVE |
+| 13:59 | Wallington, Carshalton, Beddington and district | F3 | PENDING |
+| 14:03 | Epsom and Ewell Notice Board | F2 | PENDING |
+| 14:08 | Ewell Village | F1 | LIVE |
+| 14:13 | Longmead Estate Group | F2 | LIVE |
+| 14:17 | Woodmansterne and Banstead Neighbourhood (Wed ad day) | F3 | PENDING |
+| 14:21 | Banstead Community Forum | F1 | PENDING |
+| 14:25 | Tadworth Community Group | F2 | LIVE |
+
+Totals: 20 Facebook groups (16 live, 4 pending, 0 declined), 1 Nextdoor post. Comments: 0. Reaction notifications: none.
+Next: Thu 10 Dec Raynes Park, Wimbledon & Morden mums; Fri 11 Dec Sutton & Wallington parents. Messages A and B on hold.
