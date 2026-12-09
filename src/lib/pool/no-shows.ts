@@ -33,6 +33,7 @@ import { guestDisplayName } from "./guest-report";
 import { buildPoolManageLink } from "./links";
 import { POOL_RELIABILITY, countableGuestGames, finalGuestResult, noShowMarkRefusal, noShowMarkWindow, pausesForNoShows, type NoShowMarkRefusal } from "./reliability-rules";
 import { turnUpRecordOf, type TurnUpRecord } from "./turn-up";
+import { isUnplayedGuestResult, withdrawAfterGameInvitations } from "./after-game-withdraw";
 import { isOneOf, GUEST_RESULTS, type GuestResult } from "./vocab";
 
 type Env = Record<string, string | undefined>;
@@ -143,6 +144,8 @@ export async function markGuestNoShow(a: { orgId: string; matchId: string; userI
   });
   if (done.count === 0) return { ok: false, reason: "closed" };
   console.log(`[pool-no-show] place ${place.id}: ${a.noShow ? "marked no-show" : "back to played"} by ${a.byUserId}`);
+  // The after-game question may have gone already (review of e4fe30a8, 1).
+  if (a.noShow) await withdrawAfterGameInvitations({ matchId: a.matchId, userId: a.userId, now });
   return { ok: true, result: target };
 }
 
@@ -191,6 +194,11 @@ export async function finaliseGuestPlaces(now: Date = new Date(), env?: Env): Pr
       });
       if (done.count === 0) continue;
       settled++;
+      // Not a game he played: an after-game question that went is withdrawn
+      // (review of e4fe30a8, 1). It never throws, so the batch goes on.
+      if (isUnplayedGuestResult(final.result)) {
+        await withdrawAfterGameInvitations({ matchId: p.matchId, userId: p.userId, now });
+      }
       if (final.result === "no-show") newlyNoShow.add(p.userId);
     }
     // The retry path (review 10): anyone with a no-show made final in the

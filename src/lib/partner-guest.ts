@@ -67,6 +67,7 @@ import { standingPhrase } from "./partner-guest-standing-rules";
 import { guestFeeLabel } from "./monthly-week-asks";
 import { paysThroughMatchTime } from "./monthly-week-asks-rules";
 import { dmOutReachesGuestMatch } from "./guest-dm-out-route";
+import { withdrawAfterGameInvitations } from "./pool/after-game-withdraw";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
 
@@ -660,13 +661,18 @@ export async function retirePastGuests(orgId: string, now: Date = new Date()): P
 export async function keepGuestAsMember(orgId: string, userId: string): Promise<boolean> {
   // A partner or a pool guest (L5a): every guest mark cleared, `guestVia`
   // too, so the guest CHECK holds.
-  const done = await db.membership.updateMany({
-    where: { orgId, userId, ...GUEST_MEMBER_WHERE },
-    // He joins as a PLAYER (decision L5a.20): never an old role back.
-    data: { role: "PLAYER", guestVia: null, guestFromOrgId: null, guestMatchId: null, leftAt: null },
+  // He joins as a PLAYER (decision L5a.20): never an old role back.
+  const marks = { role: "PLAYER" as const, guestVia: null, guestFromOrgId: null, guestMatchId: null };
+  // A row that had LEFT: leftAt cleared, and its old group sighting with it
+  // (review of e4fe30a8, 2); a live row keeps its sighting.
+  const left = await db.membership.updateMany({
+    where: { orgId, userId, ...GUEST_MEMBER_WHERE, leftAt: { not: null } },
+    data: { ...marks, leftAt: null, lastSeenInGroupAt: null },
   });
-  if (done.count > 0) console.log(`[partner-guest] org ${orgId}: guest ${userId} kept as a member`);
-  return done.count > 0;
+  const live = await db.membership.updateMany({ where: { orgId, userId, ...GUEST_MEMBER_WHERE, leftAt: null }, data: marks });
+  const count = (left?.count ?? 0) + (live?.count ?? 0);
+  if (count > 0) console.log(`[partner-guest] org ${orgId}: guest ${userId} kept as a member`);
+  return count > 0;
 }
 
 /** Is this person a guest in this club, and from which club (for the
@@ -862,7 +868,9 @@ async function recordPartnerGuestPlace(a: { orgId: string; matchId: string; user
 
 /** A booked guest place given up: in time ("withdrawn") or late. */
 export async function markGuestPlaceDropped(matchId: string, userId: string, result: "withdrawn" | "late-cancel", now: Date): Promise<void> {
-  await db.guestPlace.updateMany({ where: { matchId, userId, result: "booked", settledAt: null }, data: { result, resultAt: now } });
+  const done = await db.guestPlace.updateMany({ where: { matchId, userId, result: "booked", settledAt: null }, data: { result, resultAt: now } });
+  // An after-game question that went is withdrawn (review of e4fe30a8, 1).
+  if ((done?.count ?? 0) > 0) await withdrawAfterGameInvitations({ matchId, userId, now });
 }
 
 /** In time or late, by the asking club's cut-off (the pool's rule, `pullOutResult`). */
@@ -1013,7 +1021,12 @@ async function placeGuestOnMatch(w: {
           where: { userId_orgId: { userId: w.userId, orgId: w.orgId } },
           create: { userId: w.userId, orgId: w.orgId, role: "PLAYER", guestVia: "pool", guestMatchId: w.matchId },
           // A guest is a PLAYER, whatever the row's old role (review M1).
-          update: liveHere ? {} : { role: "PLAYER", leftAt: null, guestVia: "pool", guestFromOrgId: null, guestMatchId: w.matchId },
+          // A row that had LEFT drops its old group sighting with leftAt
+          // (review of e4fe30a8, 2): it is evidence of an old stay, and the
+          // joining question asks whoever is not in the group (`inClubGroup`).
+          update: liveHere
+            ? {}
+            : { role: "PLAYER", leftAt: null, guestVia: "pool", guestFromOrgId: null, guestMatchId: w.matchId, ...(mem?.leftAt ? { lastSeenInGroupAt: null } : {}) },
         });
       }
       return registerAttendance(w.userId, w.matchId, { event, actorIsAdmin: w.actorIsAdmin === true });
@@ -1079,7 +1092,8 @@ async function withdrawGuestPlace(args: { userId: string; matchId: string; orgId
   const row = await db.attendance.findUnique({ where: { matchId_userId: { matchId: args.matchId, userId: args.userId } }, select: { status: true } });
   if (!row || (row.status !== "CONFIRMED" && row.status !== "BENCH")) return false;
   await cancelAttendance(args.userId, args.matchId, args.event);
-  await db.guestPlace.updateMany({ where: { matchId: args.matchId, userId: args.userId, result: "booked" }, data: { result: args.result, resultAt: args.now } });
+  const dropped = await db.guestPlace.updateMany({ where: { matchId: args.matchId, userId: args.userId, result: "booked" }, data: { result: args.result, resultAt: args.now } });
+  if ((dropped?.count ?? 0) > 0) await withdrawAfterGameInvitations({ matchId: args.matchId, userId: args.userId, now: args.now });
   await db.membership.updateMany({ where: { userId: args.userId, orgId: args.orgId, guestMatchId: args.matchId, leftAt: null }, data: { leftAt: args.now } });
   console.log(`[partner-guest] ${args.logRef}: ${args.userId} gave the place back (${args.result})`);
   return true;

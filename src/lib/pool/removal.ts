@@ -25,6 +25,7 @@ import { poolSafetyCopy } from "../i18n/pool-safety";
 import { queuePlatformDm } from "../platform-jobs";
 import { friendRemovedDm } from "../friend-link/copy";
 import { guestRemovedDm } from "../guest-card/copy";
+import { withdrawAfterGameInvitations } from "./after-game-withdraw";
 
 export async function tellPoolGuestRemoved(args: { userId: string; matchId: string; orgId: string; now?: Date }): Promise<boolean> {
   const now = args.now ?? new Date();
@@ -45,7 +46,9 @@ export async function tellPoolGuestRemoved(args: { userId: string; matchId: stri
     // An organiser's own guest (his contact card, 2026-11-17: no offer, no
     // friend link) is told in the organisers' words, never the pool's.
     const organisersGuest = !!place && !place.friendLinkId && !place.poolOfferId;
-    await db.guestPlace.updateMany({ where: { matchId: args.matchId, userId: args.userId, result: "booked" }, data: { result: "withdrawn", resultAt: now } });
+    const dropped = await db.guestPlace.updateMany({ where: { matchId: args.matchId, userId: args.userId, result: "booked" }, data: { result: "withdrawn", resultAt: now } });
+    // An after-game question that went is withdrawn (review of e4fe30a8, 1).
+    if (dropped?.count) await withdrawAfterGameInvitations({ matchId: args.matchId, userId: args.userId, now });
     // Only the call that made him a past guest tells him (review 5).
     const left = await db.membership.updateMany({ where: { userId: args.userId, orgId: args.orgId, guestMatchId: args.matchId, leftAt: null }, data: { leftAt: now } });
     if (left.count !== 1) return false;
