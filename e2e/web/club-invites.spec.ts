@@ -188,3 +188,35 @@ test("My invitations: signed out goes to sign in; another player sees only his o
   await expect(page.getByTestId("my-offers-none")).toBeVisible();
   await expect(page.getByTestId("my-invitations")).not.toContainText("E2E Test FC");
 });
+
+// Liam, Sutton FC, 9 Dec 2026: an organiser's "Add to club" made him an
+// ordinary member never seen in the club's WhatsApp group; his open
+// invitation must still be listed and his Join must send the link. Seen in
+// the group, it is hidden (the gate is the group, not membership).
+test("My invitations: an ordinary member not in the club's group still sees and joins; one seen in the group does not see it", async ({ page, db }) => {
+  await clearInvites(db);
+  await setLink(db, LINK);
+  await db.run(`UPDATE "Membership" SET "guestMatchId" = NULL, "guestVia" = NULL, "leftAt" = NULL, "lastSeenInGroupAt" = NULL WHERE id = $1`, [`${P}-m`]);
+  try {
+    await db.run(`INSERT INTO "ClubInvitation" (id,"orgId","userId","matchId",origin,"clubYesAt","updatedAt") VALUES ($1,$2,$3,$4,'organiser',now(),now())`, [`${P}-inv-member`, ORG_ID, ALI, MATCH.rate]);
+    await signInAs(page, ALI, "/play/invitations");
+    const root = page.getByTestId("my-invitations");
+    const inv = root.getByTestId("my-invitation");
+    await expect(inv).toHaveCount(1, { timeout: 30_000 });
+    await expect(inv.getByTestId("my-invitation-club")).toHaveText("E2E Test FC");
+
+    // Seen in the group: hidden.
+    await db.run(`UPDATE "Membership" SET "lastSeenInGroupAt" = now() WHERE id = $1`, [`${P}-m`]);
+    await page.reload();
+    await expect(root.getByTestId("my-invitations-none")).toHaveText("No club invitations right now.", { timeout: 30_000 });
+
+    // Not seen again: listed, and Join sends the link.
+    await db.run(`UPDATE "Membership" SET "lastSeenInGroupAt" = NULL WHERE id = $1`, [`${P}-m`]);
+    await page.reload();
+    await expect(inv).toHaveCount(1, { timeout: 30_000 });
+    await inv.getByTestId("my-invitation-join").click();
+    await expect(inv.getByTestId("my-invitation-result")).toHaveText("Done. The invite link is on its way to you on WhatsApp.", { timeout: 20_000 });
+  } finally {
+    await db.run(`UPDATE "Membership" SET "guestMatchId" = $2, "guestVia" = 'pool', "lastSeenInGroupAt" = NULL WHERE id = $1`, [`${P}-m`, MATCH.rate]);
+  }
+});

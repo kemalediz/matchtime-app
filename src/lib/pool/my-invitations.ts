@@ -22,6 +22,7 @@ import { clubLineOf } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
 import { sportLabel } from "./sports";
 import { isGuestInviteOrigin } from "./guest-group-invite-rules";
+import { inClubGroup } from "./club-invitation-rules";
 
 export interface MyClubInvitation {
   id: string;
@@ -62,9 +63,10 @@ async function languageOf(userId: string): Promise<Lang> {
 
 export async function loadMyInvitations(userId: string, now: Date = new Date()): Promise<MyInvitationsView> {
   const lang = await languageOf(userId);
-  const [rows, memberOf, offers] = await Promise.all([
+  const [rows, membershipRows, offers] = await Promise.all([
     db.clubInvitation.findMany({ where: { userId, status: "open" }, orderBy: { createdAt: "desc" }, select: { id: true, orgId: true, matchId: true, playerYesAt: true, origin: true } }),
-    db.membership.findMany({ where: { userId, leftAt: null, ...ORDINARY_MEMBER_WHERE }, select: { orgId: true } }),
+    // Every membership he has (live, left, guest): the gate below decides.
+    db.membership.findMany({ where: { userId }, select: { orgId: true, leftAt: true, lastSeenInGroupAt: true } }),
     // Open until kickoff unless its round ended first (Kemal, 2026-11-09).
     db.poolOffer.findMany({
       where: { userId, outcome: null, sentAt: { not: null }, ask: { status: "open", match: { date: { gt: now } } } },
@@ -72,11 +74,15 @@ export async function loadMyInvitations(userId: string, now: Date = new Date()):
       select: { id: true, matchId: true },
     }),
   ]);
-  const members = new Set(memberOf.map((m) => m.orgId));
+  // The same gate as his Join (`answerAsPlayer`): in the club's WhatsApp
+  // group, not merely a member (Kemal, 8 Dec 2026). An organiser's "Add to
+  // club" can make him an ordinary member never added to the group (Liam,
+  // Sutton FC, 9 Dec 2026), and his invitation must still be listed.
+  const inGroup = new Set(membershipRows.filter(inClubGroup).map((m) => m.orgId));
 
   const invitations: MyClubInvitation[] = [];
-  // An invitation from a club he has joined since is done; not listed.
-  for (const r of rows.filter((x) => !members.has(x.orgId))) {
+  // An invitation from a club whose group he is in already is done; not listed.
+  for (const r of rows.filter((x) => !inGroup.has(x.orgId))) {
     const facts = await loadGuestFacts(r.orgId, { userIds: [userId], now });
     const card = buildGuestPlayers({ orgId: r.orgId, now, lang, games: facts.games, people: facts.people }).cards[userId];
     const lastHere = facts.games
