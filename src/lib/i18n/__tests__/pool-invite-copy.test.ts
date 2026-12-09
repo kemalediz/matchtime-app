@@ -70,6 +70,22 @@ describe("my invitations: an open offer has no deadline before kickoff (Kemal, 2
   });
 });
 
+describe("the daily reminder to answer (T562, Kemal 9 Dec 2026)", () => {
+  it("English, exactly as approved", () => {
+    expect(poolInviteEn.remind_after_game({ club: "FNF", link: "L" })).toBe("Still keen to join *FNF*'s group for future games? Tap Yes or No here: L");
+    expect(poolInviteEn.remind_organiser({ club: "FNF", link: "L" })).toBe("*FNF* would still love to have you in their group for future games. Tap Yes or No here: L");
+  });
+  for (const [lang, table] of Object.entries(POOL_INVITE_TABLES)) {
+    it(`${lang}: names the club, carries the answer link, never a person`, () => {
+      for (const k of ["remind_after_game", "remind_organiser"] as const) {
+        const s = table[k]({ club: "FNF", link: "https://matchtime.ai/x" });
+        expect(s).toContain("*FNF*");
+        expect(s.endsWith("https://matchtime.ai/x")).toBe(true);
+      }
+    });
+  }
+});
+
 describe("pool invite copy: review of #406 (L3)", () => {
   for (const [lang, table] of Object.entries(POOL_INVITE_TABLES)) {
     it(`${lang}: the organisers' notice names the card's real button`, () => {

@@ -10,6 +10,8 @@ export const poolInviteTr: PoolInviteStrings = {
   ask_after_game: (p) =>
     `${p.day} günü *${p.club}* ile oynadığın maç güzel geçti mi? Sonraki maçlar için gruplarına katılmak ister misin? Buradan yanıtla: ${p.link}`,
   ask_organiser: (p) => `*${p.club}* sonraki maçlar için seni gruplarında görmek istiyor. Katılmak ister misin? Buradan yanıtla: ${p.link}`,
+  remind_after_game: (p) => `Sonraki maçlar için hâlâ *${p.club}* grubuna katılmak ister misin? Buradan Evet ya da Hayır de: ${p.link}`,
+  remind_organiser: (p) => `*${p.club}* sonraki maçlar için seni hâlâ gruplarında görmeyi çok ister. Buradan Evet ya da Hayır de: ${p.link}`,
   link_dm: (p) => `🎉 *${p.club}* grubuna hoş geldin. WhatsApp grubuna buradan katıl: ${p.link}`,
   closed_dm: (p) =>
     `Evet dediğin için teşekkürler. *${p.club}* şu anda gruplarına yeni oyuncu almıyor. Yakınındaki maçları MatchTime üzerinden almaya devam edebilirsin.`,

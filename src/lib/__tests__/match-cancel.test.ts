@@ -457,7 +457,7 @@ describe("a past game marked as not played", () => {
       where: { matchId: "tue", origin: { in: ["after-game", "guest-after-game"] }, status: "open", playerYesAt: null, clubYesAt: null },
       select: { id: true },
     });
-    expect(platformJobs.cancelQueuedPlatformDms).toHaveBeenCalledWith({ purposes: ["club-invite-ask"], refIds: ["inv1"], reason: "the game did not happen", now: WED });
+    expect(platformJobs.cancelQueuedPlatformDms).toHaveBeenCalledWith({ purposes: ["club-invite-ask", "club-invite-reminder"], refIds: ["inv1"], reason: "the game did not happen", now: WED });
     expect(dbMock.clubInvitation.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["inv1"] }, status: "open" }, data: { status: "withdrawn", closedAt: WED } });
     expect(dbMock.guestPlace.updateMany).not.toHaveBeenCalled();
   });

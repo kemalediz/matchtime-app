@@ -15,8 +15,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   organisation: { findUnique: vi.fn() },
   clubInvitation: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
-  user: { findUnique: vi.fn() },
+  user: { findUnique: vi.fn(), findMany: vi.fn() },
   poolProfile: { findUnique: vi.fn() },
+  poolBlock: { findMany: vi.fn() },
   membership: { findUnique: vi.fn(), findMany: vi.fn() },
   guestPlace: { findFirst: vi.fn(), findMany: vi.fn() },
   platformJob: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
@@ -42,7 +43,8 @@ vi.mock("../guest-report", async (orig) => ({
   buildGuestPlayers: vi.fn(() => ({ cards: { u1: { invite: facts.state } } })),
 }));
 
-import { answerAsClub, answerAsPlayer, deliverInviteLink, onInviteCodeReported, sweepClubInvitations } from "../club-invitation";
+import { answerAsClub, answerAsPlayer, cancelQueuedReminders, deliverInviteLink, onInviteCodeReported, sweepClubInvitations } from "../club-invitation";
+import { loadGuestFacts } from "../guest-report-loader";
 
 const NOW = new Date("2026-10-27T12:00:00Z");
 /** The platform switch on, as a request resolves it (2026-10-28). */
@@ -240,5 +242,195 @@ describe("the platform switch OFF stops new invitations and link DMs, and only h
     await sweepClubInvitations(NOW, OFF);
     expect(db.match.findMany).not.toHaveBeenCalled();
     for (const [arg] of db.clubInvitation.findMany.mock.calls) expect(arg.where.status).not.toBe("accepted");
+  });
+});
+
+describe("the reminder: every 24 hours, at most 7, until he answers (T562)", () => {
+  // Wed 9 Dec 2026 12:00 London: his ask went 24 hours ago, at midday.
+  const NOON = new Date("2026-12-09T12:00:00Z");
+  const ASK_SENT = new Date("2026-12-08T12:00:00Z");
+  const ORG = { name: "FNF", language: "en", quietHoursEnabled: true, quietHoursFrom: "23:00", quietHoursTo: "09:00" };
+  const ROW = { id: "inv1", orgId: "o1", userId: "u1", origin: "after-game", status: "open", playerYesAt: null, remindersSent: 0, lastRemindedAt: null, org: ORG };
+  const SAM = { userId: "u1", name: "Sam Kerr", member: false, inGroup: false, pool: "active", poolSports: [], invitation: "asked" };
+  const isReminderRead = (arg: { where: Record<string, unknown> }) => "remindersSent" in arg.where;
+  const reminderRows = (rows: unknown[]) =>
+    db.clubInvitation.findMany.mockImplementation(async (arg: { where: Record<string, unknown> }) => (isReminderRead(arg) ? rows : []));
+
+  beforeEach(() => {
+    db.match.findMany.mockResolvedValue([]);
+    db.platformJob.findMany.mockImplementation(async (arg: { where: { purpose?: unknown } }) =>
+      arg.where.purpose === "club-invite-ask" ? [{ refId: "inv1", sentAt: ASK_SENT }, { refId: "inv2", sentAt: ASK_SENT }] : [],
+    );
+    db.user.findMany.mockResolvedValue([{ id: "u1", phoneNumber: "+447700900123" }]);
+    db.poolBlock.findMany.mockResolvedValue([]);
+    loaded.people = [SAM];
+    reminderRows([ROW]);
+  });
+
+  it("the candidates in SQL: not reminded in the last 23 hours, asked at least 24 hours ago", async () => {
+    await sweepClubInvitations(NOON, ENV);
+    const call = db.clubInvitation.findMany.mock.calls.find(([arg]) => isReminderRead(arg))!;
+    expect(call[0].where).toMatchObject({
+      OR: [{ lastRemindedAt: null }, { lastRemindedAt: { lte: new Date(NOON.getTime() - 23 * 3600_000) } }],
+      createdAt: { lte: new Date(NOON.getTime() - 24 * 3600_000) },
+    });
+  });
+
+  it("cheap when nothing is due: the candidates and their asks are read, nothing about the players", async () => {
+    await sweepClubInvitations(new Date("2026-12-09T11:00:00Z"), ENV);
+    expect(loadGuestFacts).not.toHaveBeenCalled();
+    expect(db.user.findMany).not.toHaveBeenCalled();
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+    expect(db.poolBlock.findMany).not.toHaveBeenCalled();
+  });
+
+  it("he blocked this club himself: no reminder", async () => {
+    db.poolBlock.findMany.mockResolvedValue([{ orgId: "o1", userId: "u1" }]);
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(db.poolBlock.findMany.mock.calls[0][0].where).toMatchObject({ by: "player" });
+  });
+
+  it("two clubs' invitations due for one player: one reminder this poll, the other waits", async () => {
+    reminderRows([ROW, { ...ROW, id: "inv2", orgId: "o2", org: { ...ORG, name: "Hammers" } }]);
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(1);
+    expect(jobs.queuePlatformDm).toHaveBeenCalledTimes(1);
+  });
+
+  it("due: claims it (compare-and-set) and queues the after-game reminder in the same transaction", async () => {
+    const out = await sweepClubInvitations(NOON, ENV);
+    expect(out.reminded).toBe(1);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledWith({
+      where: { id: "inv1", status: "open", playerYesAt: null, remindersSent: 0 },
+      data: { remindersSent: { increment: 1 }, lastRemindedAt: NOON },
+    });
+    expect(db.$transaction).toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        phone: "+447700900123",
+        purpose: "club-invite-reminder",
+        refId: "inv1",
+        text: "Still keen to join *FNF*'s group for future games? Tap Yes or No here: https://mt.test/r/x",
+        client: db,
+      }),
+    );
+  });
+
+  it("the reading: open, unanswered, the two origins only, under 7 sent, clubs with the pool on", async () => {
+    await sweepClubInvitations(NOON, ENV);
+    const call = db.clubInvitation.findMany.mock.calls.find(([arg]) => isReminderRead(arg))!;
+    expect(call[0].where).toMatchObject({
+      status: "open",
+      playerYesAt: null,
+      origin: { in: ["after-game", "organiser"] },
+      remindersSent: { lt: 7 },
+      org: { featurePlayerPool: true },
+    });
+  });
+
+  it("an organiser's Invite to club gets the organiser's reminder", async () => {
+    reminderRows([{ ...ROW, origin: "organiser" }]);
+    await sweepClubInvitations(NOON, ENV);
+    expect(jobs.queuePlatformDm).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "*FNF* would still love to have you in their group for future games. Tap Yes or No here: https://mt.test/r/x" }),
+    );
+  });
+
+  it("in Turkish when his language is Turkish", async () => {
+    db.poolProfile.findUnique.mockResolvedValue({ language: "tr", status: "active" });
+    await sweepClubInvitations(NOON, ENV);
+    const text = jobs.queuePlatformDm.mock.calls[0][0].text as string;
+    expect(text).toContain("*FNF*");
+    expect(text).not.toContain("Still keen");
+  });
+
+  it("another sweep claimed it first: nothing queued", async () => {
+    db.clubInvitation.updateMany.mockResolvedValue({ count: 0 });
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("a DM the queue refuses still uses the reminder up (not retried every poll); any other failure undoes the claim", async () => {
+    jobs.queuePlatformDm.mockRejectedValueOnce(Object.assign(new Error("no MatchTime user has this number"), { name: "PlatformDmRefused" }));
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(db.clubInvitation.updateMany).toHaveBeenCalledTimes(1);
+    db.$transaction.mockRejectedValueOnce(new Error("db down"));
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+  });
+
+  it("not 24 hours since the ask went yet: nothing claimed, nothing queued", async () => {
+    expect((await sweepClubInvitations(new Date("2026-12-09T11:59:00Z"), ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("the ask never went (no sent ask job): nothing", async () => {
+    db.platformJob.findMany.mockResolvedValue([]);
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("he is in the club's group now: nothing", async () => {
+    loaded.people = [{ ...SAM, inGroup: true }];
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("his pool profile is stopped: nothing", async () => {
+    loaded.people = [{ ...SAM, pool: "stopped" }];
+    expect((await sweepClubInvitations(NOON, ENV)).reminded).toBe(0);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("inside the club's quiet hours: held, nothing claimed", async () => {
+    expect((await sweepClubInvitations(new Date("2026-12-09T23:30:00Z"), ENV)).reminded).toBe(0);
+    expect(db.clubInvitation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("the platform switch off: no reminder is even looked for", async () => {
+    await sweepClubInvitations(NOON, OFF);
+    expect(db.clubInvitation.findMany.mock.calls.some(([arg]) => isReminderRead(arg))).toBe(false);
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+});
+
+describe("a reminder queued but not sent yet is taken back once it is no longer true (T562 review)", () => {
+  const reminderCancel = () => jobs.cancelQueuedPlatformDms.mock.calls.filter(([a]) => (a.purposes as string[]).includes("club-invite-reminder"));
+
+  it("his Join (waiting on the club): the invitation's queued reminder is cancelled", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(OPEN);
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: NOW, env: ENV })).toBe("waiting-club");
+    expect(reminderCancel()).toEqual([[expect.objectContaining({ purposes: ["club-invite-reminder"], refIds: ["inv1"], now: NOW })]]);
+  });
+
+  it("his No thanks: cancelled", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(OPEN);
+    await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "no", now: NOW, env: ENV });
+    expect(reminderCancel()).toEqual([[expect.objectContaining({ purposes: ["club-invite-reminder"], refIds: ["inv1"] })]]);
+  });
+
+  it("a step that keeps it open and unanswered (the club's yes first) cancels nothing", async () => {
+    db.clubInvitation.findFirst.mockResolvedValue(OPEN);
+    db.organisation.findUnique.mockResolvedValue({ name: "FNF", language: "en", whatsappGroupId: null, groupInviteLink: "https://chat.whatsapp.com/AbCdEfGhIjKl", featurePlayerPool: true });
+    facts.state = "available";
+    await answerAsClub({ orgId: "o1", userId: "u1", actorId: "org1", answer: "yes", now: NOW, env: ENV });
+    expect(reminderCancel()).toEqual([]);
+  });
+
+  it("a failed cancel never undoes his answer", async () => {
+    db.clubInvitation.findUnique.mockResolvedValue(OPEN);
+    jobs.cancelQueuedPlatformDms.mockRejectedValueOnce(new Error("db"));
+    expect(await answerAsPlayer({ invitationId: "inv1", userId: "u1", answer: "join", now: NOW, env: ENV })).toBe("waiting-club");
+  });
+
+  it("cancelQueuedReminders: every queued reminder of his open invitations (his pause)", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([{ id: "inv1" }, { id: "inv2" }]);
+    await cancelQueuedReminders("u1", "he paused", NOW);
+    expect(db.clubInvitation.findMany).toHaveBeenCalledWith({ where: { userId: "u1", status: "open" }, select: { id: true } });
+    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith({ purposes: ["club-invite-reminder"], refIds: ["inv1", "inv2"], reason: "he paused", now: NOW });
+    jobs.cancelQueuedPlatformDms.mockClear();
+    db.clubInvitation.findMany.mockResolvedValue([]);
+    await cancelQueuedReminders("u1", "he paused", NOW);
+    expect(jobs.cancelQueuedPlatformDms).not.toHaveBeenCalled();
   });
 });

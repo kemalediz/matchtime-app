@@ -45,7 +45,7 @@ async function withdraw(a: { matchId: string; userId: string; now: Date }): Prom
   if (rows.length === 0) return 0;
   const ids = rows.map((r) => r.id);
   await cancelQueuedPlatformDms({
-    purposes: ["club-invite-ask", "club-invite-link", "club-invite-closed", "club-invite-reply"],
+    purposes: ["club-invite-ask", "club-invite-reminder", "club-invite-link", "club-invite-closed", "club-invite-reply"],
     refIds: ids,
     reason: "he did not play the game",
     now: a.now,

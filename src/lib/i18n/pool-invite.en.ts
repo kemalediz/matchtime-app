@@ -23,6 +23,11 @@ export const poolInviteEn = {
     `Enjoyed the game with *${p.club}* on ${p.day}? Want to join their group for future games? Answer here: ${p.link}`,
   ask_organiser: (p: { club: string; link: string }) =>
     `*${p.club}* would like you to join their group for future games. Want to join? Answer here: ${p.link}`,
+  /** The daily reminder while he has not answered (T562): once a day, a week at most. */
+  remind_after_game: (p: { club: string; link: string }) =>
+    `Still keen to join *${p.club}*'s group for future games? Tap Yes or No here: ${p.link}`,
+  remind_organiser: (p: { club: string; link: string }) =>
+    `*${p.club}* would still love to have you in their group for future games. Tap Yes or No here: ${p.link}`,
   link_dm: (p: { club: string; link: string }) =>
     `🎉 Welcome to *${p.club}*. Join their WhatsApp group here: ${p.link}`,
   closed_dm: (p: { club: string }) =>

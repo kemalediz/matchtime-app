@@ -4088,6 +4088,11 @@ model ClubInvitation {
   /// not go out. Such a row never gets a link later and leaves the link
   /// retry. Additive, hand-applied (20261208120000_guest_group_invite).
   handedOverAt    DateTime?
+  /// The daily reminder to a player who has not answered (T562): how many
+  /// went (7 at most) and when the last was queued. The compare-and-set of
+  /// each reminder. Additive, hand-applied (20261209120000_club_invite_reminder).
+  remindersSent   Int          @default(0)
+  lastRemindedAt  DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 

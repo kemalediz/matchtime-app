@@ -124,6 +124,10 @@ describe("the registry", () => {
     }
   });
 
+  it("no template serves the club invitation reminder (T562): the ask's templates would render the ask's words", () => {
+    expect(CLOUD_TEMPLATES.filter((t) => (t.purposes as readonly string[]).includes("club-invite-reminder")).map((t) => t.name)).toEqual([]);
+  });
+
   it("the plan's categories (section 3.9, decision 1)", () => {
     expect(cloudTemplate("mt_code").category).toBe("AUTHENTICATION");
     expect(cloudTemplate("mt_pool_offer").category).toBe("UTILITY");
