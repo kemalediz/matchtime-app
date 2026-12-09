@@ -115,3 +115,9 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - Anything shared with Kemal (mock-ups, screenshots, reports, documents, images) goes into Google Drive Cressoft > PA > Temp (folder id 1M9A0FnBltmGHUPiXVtFZu0HoYh9MlZTK, kemal.ediz@cressoft.io), and the Drive link goes in the My PA task.
 - Never send claude.ai artifact links or local file paths: he can't open them.
 - Final documents still go to Cressoft > PA > Generated Documents > <topic>; personal ones to his personal Drive.
+
+## RULE: UX mock-ups first for any new user-facing feature (Kemal, 9 Dec 2026 14:54, via CressoftPA)
+
+- Kemal: "use this logic going forward for any idea implementation, i wanna see first the UX designs like this".
+- For any new idea or feature with a user-facing change (web pages, WhatsApp messages and flows, posters): first do a UX design pass, put professional mock-ups (screens on boards, PNG or PDF) in Drive Cressoft > PA > Temp (1M9A0FnBltmGHUPiXVtFZu0HoYh9MlZTK) with the link in the My PA task, and wait for Kemal's OK or changes before building.
+- Fixes with no visible UX change go ahead as before (build, one review, verify, deploy, report).
