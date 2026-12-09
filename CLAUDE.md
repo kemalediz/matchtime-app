@@ -131,3 +131,7 @@ Put the dev key in the repo-root `.env`. See `MDs/dev-vs-production-api-keys.md`
 - Kemal: "i use topic only to receive one quick reply but subsequent discussions or any work by any of your sessions should go to a task".
 - In a My PA topic (C<n>): at most ONE quick reply.
 - Any follow-up discussion or work goes into a task in that topic: `todo.py add --topic C<n> --from C<n> --carry-last N --title ...`, carrying the conversation in, with a summary stating the effort (time, exchanges, cost); then post a `--moved-to T<n>` pointer in the topic. The rest happens in the task; Kemal closes it.
+
+## RULE: record effort on My PA items (Kemal, 9 Dec 2026, T565, via CressoftPA)
+
+- When a piece of work on a My PA task or topic is finished, record its effort on that item in the same run: `py -3 "C:\Users\kemal\Projects\Cressoft\CressoftPA\scripts\todo.py" effort --t T<n> (or --c C<n>) --by "CS2/Pro-Matchtime" --minutes N --exchanges N --cost USD [--paid-calls N] --note "<one line>"` ($0 = no paid calls; check with `--show`). Only Kemal's own unshared items. The summary or report still states the effort.
