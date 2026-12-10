@@ -1881,6 +1881,8 @@ model BotJob {
 
   @@index([orgId, sentAt])
   @@index([orgId, sendAfter])
+  /// The newest DM to a number (`guest-invite-reply.ts` newestOtherDm, review of 40faf6e8).
+  @@index([phone, sentAt])
 }
 
 /**
@@ -3169,6 +3171,8 @@ model PlatformJob {
   @@index([kind, groupId])
   /// The status webhook and the quote lookup find a job by its wamid.
   @@index([waMessageId])
+  /// The newest DM to a number (`guest-invite-reply.ts` newestOtherDm, review of 40faf6e8).
+  @@index([phone, sentAt])
 }
 
 /// ONE ROW PER INBOUND WHATSAPP MESSAGE (Cloud API plan, PR C2; plan 5.2).

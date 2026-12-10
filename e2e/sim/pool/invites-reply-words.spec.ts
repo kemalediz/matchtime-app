@@ -16,7 +16,10 @@
  *   the after-game question, then its reminder: a plain "Yes" is his Join
  *   (the organisers asked, no link yet), one line back, no more reminders;
  *   "hayır, sağ ol" (TR) is his No thanks, one line back in Turkish;
- *   an organiser's Invite to club: a plain "yes" sends the link at once.
+ *   an organiser's Invite to club is NOT read in words (review of
+ *   40faf6e8: its yes would send the link at once): the DM carries on.
+ *   A live pool offer or open bench offer keeping his plain yes from the
+ *   reminder is unit tested (`guest-invite-reply.test.ts`).
  */
 import { scenario, scenarios, stubbedOnly, expect } from "./fixtures";
 import type { PoolClub, PoolWorld } from "./world";
@@ -112,7 +115,7 @@ scenarios("the pool's club invitation answered in words", () => {
     expect(await invitationsOf(pool, sfc, ben)).toMatchObject([{ status: "open", playerYesAt: null }]);
   });
 
-  scenario("an organiser's Invite to club: a plain 'yes' is his Join, and the link goes at once", async ({ pool, browser }) => {
+  scenario("an organiser's Invite to club is not read in words (its yes sends the link at once): a plain 'yes' carries on, nothing changes", async ({ pool, browser }) => {
     stubbedOnly();
     pool.arm(() => setInviteReplyStub({ bodies: { yes: "yes" } }));
     const sut = await openClub(pool, "sut", { name: "Sutton Sunday", hq: true });
@@ -127,12 +130,9 @@ scenarios("the pool's club invitation answered in words", () => {
     await pool.db.run(`UPDATE "PlatformJob" SET "sentAt" = now() - interval '1 minute' WHERE "refId" = $1 AND purpose = 'club-invite-ask'`, [inv.id]);
 
     const ex = await raj.dm("yes", HEADERS);
-    expect(ex.json).toMatchObject({ handled: "guest-invite-yes", outcome: "link-sent", invitationId: inv.id });
-    expect(await invitationsOf(pool, sut, raj)).toMatchObject([{ status: "accepted", origin: "organiser", playerYesAt: expect.any(Date), linkSentAt: expect.any(Date) }]);
-    const link = [...ex.sent, ...(await pool.collect())].filter((m) => m.purpose === "club-invite-link");
-    expect(link.map((m) => m.to)).toEqual(["raj"]);
-    expect(link[0].text).toContain(PASTED);
-    // The link is the line: nothing else said.
-    expect(ex.sent.filter((m) => m.purpose === "club-invite-reply")).toEqual([]);
+    expect(String(ex.json.handled ?? "")).not.toMatch(/^guest-invite/);
+    expect(await invitationsOf(pool, sut, raj)).toMatchObject([{ status: "open", origin: "organiser", playerYesAt: null, linkSentAt: null }]);
+    expect([...ex.sent, ...(await pool.collect())].filter((m) => m.purpose === "club-invite-link")).toEqual([]);
+    expect(stubCalls(E2E.INVITE_REPLY_STUB_FILE).filter((c) => c.label === "guest-invite-reply")).toEqual([]);
   });
 });

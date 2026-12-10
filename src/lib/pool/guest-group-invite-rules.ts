@@ -209,12 +209,17 @@ export function inviteQuestionAnswered(a: {
 
 /**
  * The questions a typed answer may answer, by the invitation's origin: the
- * pool's after-game question and an organiser's Invite to club always (the
- * DM itself says "answer here" and his page takes the answer whatever the
- * switches), the guest's question only with its own flow on. (pure)
+ * pool's after-game question always (the DM itself says "answer here" and
+ * his page takes the answer whatever the switches), the guest's question
+ * only with its own flow on. NOT an organiser's Invite to club (review of
+ * 40faf6e8): the club already said yes, so his yes sends the link at once,
+ * and the reader's prompt (a guest who played; a wrong yes is cheap because
+ * the other side must still agree) does not hold for it. (pure)
  */
+export const POOL_TYPED_ORIGIN = "after-game" as const satisfies (typeof REMINDED_ORIGINS)[number];
+
 export function typedReplyOrigins(guestFlowOn: boolean): readonly string[] {
-  return guestFlowOn ? [GUEST_INVITE_ORIGIN, ...REMINDED_ORIGINS] : [...REMINDED_ORIGINS];
+  return guestFlowOn ? [GUEST_INVITE_ORIGIN, POOL_TYPED_ORIGIN] : [POOL_TYPED_ORIGIN];
 }
 
 /** The DMs that ARE the question: the first ask and the daily reminder
@@ -233,26 +238,17 @@ export function typedPlayerAnswer(origin: string, answer: "yes" | "no" | "later"
   return isGuestInviteOrigin(origin) ? "later" : null;
 }
 
-export type TypedAnswerLineKey =
-  | "reply_yes_waiting"
-  | "reply_yes_link_soon"
-  | "reply_no"
-  | "reply_no_invited"
-  | "reply_no_firm"
-  | "reply_later"
-  | "reply_later_last";
+export type TypedAnswerLineKey = "reply_yes_waiting" | "reply_no" | "reply_no_firm" | "reply_later" | "reply_later_last";
 
 /**
- * His one line back (`guest-group-invite` copy), or null when the link (or
- * "passed on") is already on its way. An organiser's Invite to club differs
- * from the after-game questions: the club already said yes, so a yes still
- * waiting is waiting for the group's link, not the organisers; and he may
- * never have played with them, so his no is not thanked for playing. (pure)
+ * His one line back (`guest-group-invite` copy), the same for the guest's
+ * question and the pool's after-game question (he played, and on his yes
+ * the organisers are asked), or null when the link (or "passed on") is
+ * already on its way. (pure)
  */
 export function typedAnswerLine(a: { origin: string; result: string; firmNo: boolean }): TypedAnswerLineKey | null {
-  const invited = a.origin === "organiser";
-  if (a.result === "waiting-club") return invited ? "reply_yes_link_soon" : "reply_yes_waiting";
-  if (a.result === "declined") return a.firmNo ? "reply_no_firm" : invited ? "reply_no_invited" : "reply_no";
+  if (a.result === "waiting-club") return "reply_yes_waiting";
+  if (a.result === "declined") return a.firmNo ? "reply_no_firm" : "reply_no";
   if (a.result === "later") return "reply_later";
   if (a.result === "later-last") return "reply_later_last";
   return null;

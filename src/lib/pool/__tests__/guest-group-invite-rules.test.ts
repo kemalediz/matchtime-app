@@ -304,9 +304,9 @@ describe("taking back a not now (Kemal, 8 Dec 2026: within 24 hours)", () => {
 //    2026: Liam typed "Yes" to the after-game question and nothing happened) ──
 
 describe("which club invitation questions a typed answer may answer", () => {
-  it("the pool's after-game and organiser questions always; the guest's only with its flow on", () => {
-    expect([...typedReplyOrigins(true)].sort()).toEqual(["after-game", "guest-after-game", "organiser"]);
-    expect([...typedReplyOrigins(false)].sort()).toEqual(["after-game", "organiser"]);
+  it("the pool's after-game question always; the guest's only with its flow on; an organiser's Invite to club never (its yes sends the link at once, review of 40faf6e8)", () => {
+    expect([...typedReplyOrigins(true)].sort()).toEqual(["after-game", "guest-after-game"]);
+    expect([...typedReplyOrigins(false)].sort()).toEqual(["after-game"]);
   });
   it("the question and the daily reminder are both the question; MatchTime's own reply line is not", () => {
     expect([...TYPED_QUESTION_PURPOSES].sort()).toEqual(["club-invite-ask", "club-invite-reminder"]);
@@ -315,7 +315,7 @@ describe("which club invitation questions a typed answer may answer", () => {
 
 describe("what a typed reading does, by the invitation's origin", () => {
   it("yes is Join and no is No thanks on every question", () => {
-    for (const origin of ["guest-after-game", "after-game", "organiser"]) {
+    for (const origin of ["guest-after-game", "after-game"]) {
       expect(typedPlayerAnswer(origin, "yes")).toBe("join");
       expect(typedPlayerAnswer(origin, "no")).toBe("no");
     }
@@ -323,7 +323,6 @@ describe("what a typed reading does, by the invitation's origin", () => {
   it("'not now' is the guest's Not now; the pool's questions have no Not now, so it changes nothing there", () => {
     expect(typedPlayerAnswer("guest-after-game", "later")).toBe("later");
     expect(typedPlayerAnswer("after-game", "later")).toBeNull();
-    expect(typedPlayerAnswer("organiser", "later")).toBeNull();
   });
 });
 
@@ -341,10 +340,5 @@ describe("the one line back after a typed answer", () => {
     expect(typedAnswerLine({ origin: "after-game", result: "waiting-club", firmNo: false })).toBe("reply_yes_waiting");
     expect(typedAnswerLine({ origin: "after-game", result: "declined", firmNo: false })).toBe("reply_no");
     expect(typedAnswerLine({ origin: "after-game", result: "link-sent", firmNo: false })).toBeNull();
-  });
-  it("an organiser's Invite to club: the club already said yes, and he may never have played", () => {
-    expect(typedAnswerLine({ origin: "organiser", result: "link-sent", firmNo: false })).toBeNull();
-    expect(typedAnswerLine({ origin: "organiser", result: "waiting-club", firmNo: false })).toBe("reply_yes_link_soon");
-    expect(typedAnswerLine({ origin: "organiser", result: "declined", firmNo: false })).toBe("reply_no_invited");
   });
 });

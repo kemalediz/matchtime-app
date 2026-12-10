@@ -24,12 +24,13 @@
  *                  never told a no.
  * No new path can send a link: every write is one of those functions.
  *
- *   the pool's    the pool's own questions (10 Dec 2026: Liam typed "Yes"
- *   player        to Sutton FC's after-game question and its reminder, and
- *                 nothing happened): the after-game question (origin
- *                 `after-game`) and an organiser's Invite to club (origin
- *                 `organiser`), each asked by `club-invite-ask` and
- *                 reminded daily by `club-invite-reminder` (T562). Read
+ *   the pool's    the pool's own after-game question (10 Dec 2026: Liam
+ *   player        typed "Yes" to Sutton FC's after-game question and its
+ *                 reminder, and nothing happened): origin `after-game`,
+ *                 asked by `club-invite-ask` and reminded daily by
+ *                 `club-invite-reminder` (T562). Not an organiser's Invite
+ *                 to club (review of 40faf6e8): its yes sends the link at
+ *                 once, which the reader's prompt does not allow for. Read
  *                 like the guest's, as the same "guest" side: his yes is
  *                 `answerAsPlayer` "join", his no "no", exactly his Join or
  *                 No thanks tap on My invitations, on the pool's switch as
@@ -39,6 +40,13 @@
  *                 GUEST_GROUP_INVITE_ENABLED says: the page takes the
  *                 answer whatever the switches, and the DM says "answer
  *                 here". Answering takes back a queued reminder (`step`).
+ *                 The reminder comes daily, so it is often MatchTime's
+ *                 newest DM while an EARLIER offer still waits for his yes
+ *                 (review of 40faf6e8): with a live pool offer
+ *                 (`hasLivePoolOffer`, the offer reader's own scope) or an
+ *                 open bench offer for him (`benchOfferOpen`, the bench
+ *                 step's own claimant), a plain DM is left to those, and
+ *                 only a swipe-reply to the question answers it.
  *
  * TAKING BACK A "NOT NOW" (Kemal, 8 Dec 2026). For 24 hours after a guest's
  * "not now" (`laterTakeBackOpen`) the question and MatchTime's reply to it
@@ -96,6 +104,7 @@ import {
 } from "./guest-group-invite-rules";
 import { inviteQuestionForModel, readInviteReply } from "./invite-reply-reader";
 import { buildPoolInvitationsLink } from "./links";
+import { hasLivePoolOffer } from "./reply";
 
 type Env = Record<string, string | undefined>;
 
@@ -131,6 +140,8 @@ export interface GuestInviteReplyInput {
    *  for a yes to one of the pool's own questions: the env My invitations
    *  answers on. Absent: `env`. */
   poolEnv?: () => Promise<Env>;
+  /** The bench step found an open bench offer that is his (its claimant). */
+  benchOfferOpen?: boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -169,7 +180,7 @@ const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
 /** The questions out to him and the one this DM answers, or null. Shared
  *  by the reply itself and the bench-offer guard (`dmAnswersInviteQuestion`). */
 async function findAnswered(
-  input: { userId: string; quote: GuestInviteReplyInput["quote"] },
+  input: { userId: string; quote: GuestInviteReplyInput["quote"]; benchOfferOpen?: boolean },
   phones: string[],
   now: Date,
   guestOn: boolean,
@@ -185,7 +196,11 @@ async function findAnswered(
   const asks = quotedSomething ? all : await plainCandidates(all);
   const pick = inviteQuestionAnswered({ asks, quotedSomething, newestOtherDmAt, now });
   const ask = pick ? asks.find((a) => a.key === pick.key) : undefined;
-  return pick && ask ? { asks, ask, quoted: pick.quoted } : null;
+  if (!pick || !ask) return null;
+  // The pool's daily reminder never takes a plain yes or no meant for an
+  // earlier offer still waiting for him; a swipe-reply to it always answers.
+  if (ask.role === "guest" && !isGuestInviteOrigin(ask.origin) && !pick.quoted && (input.benchOfferOpen || (await hasLivePoolOffer(input.userId, now)))) return null;
+  return { asks, ask, quoted: pick.quoted };
 }
 
 const isTakeBack = (a: Ask) => a.role === "guest" && !!a.earlier;
@@ -231,6 +246,8 @@ export async function dmAnswersInviteQuestion(input: {
   quote: GuestInviteReplyInput["quote"];
   now?: Date;
   env?: Env;
+  /** The caller is the bench step and he is its claimant: an open bench offer is his. */
+  benchOfferOpen?: boolean;
 }): Promise<boolean> {
   try {
     const phones = phonesOf(input.phones);

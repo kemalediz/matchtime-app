@@ -36,6 +36,8 @@ vi.mock("../../platform-jobs", () => jobs);
 vi.mock("../guest-group-invite-notify", () => ({ guestLanguageFor: vi.fn(async () => "en") }));
 vi.mock("../../ai-budget", () => ({ withOrgAiBudget: (_org: string, fn: () => unknown) => fn() }));
 vi.mock("../links", () => ({ buildPoolInvitationsLink: vi.fn(async () => "https://mt.test/r/inv") }));
+const offers = vi.hoisted(() => ({ hasLivePoolOffer: vi.fn(async () => false) }));
+vi.mock("../reply", () => offers);
 
 import { answerGuestInviteReply, dmAnswersInviteQuestion } from "../guest-invite-reply";
 
@@ -64,6 +66,7 @@ const guestDm = (text: string, over: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  offers.hasLivePoolOffer.mockResolvedValue(false);
   db.sentNotification.create.mockResolvedValue({});
   db.sentNotification.deleteMany.mockResolvedValue({ count: 1 });
   db.membership.findFirst.mockResolvedValue(null);
@@ -592,7 +595,7 @@ describe("the pool's own club invitation answered in words (Liam, Sutton FC, 10 
     await liamDm("Yes");
     const invWhere = JSON.stringify(db.clubInvitation.findMany.mock.calls[0][0].where);
     expect(invWhere).toContain("after-game");
-    expect(invWhere).toContain("organiser");
+    expect(invWhere).not.toContain("organiser");
     expect(db.platformJob.findMany.mock.calls[0][0].where.purpose.in).toEqual(expect.arrayContaining(["club-invite-ask", "club-invite-reminder"]));
     const excluded = db.platformJob.findFirst.mock.calls[0][0].where.id.notIn as string[];
     expect([...excluded].sort()).toEqual(["pj-ask", "pj-rem"]);
@@ -616,26 +619,49 @@ describe("the pool's own club invitation answered in words (Liam, Sutton FC, 10 
     expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-reply:wa-liam" } });
   });
 
-  it("an organiser's Invite to club: his yes sends the link (no extra line); a no gets a line that never says he played", async () => {
+  it("an organiser's Invite to club is not read in words (its yes sends the link at once): the DM carries on", async () => {
     poolWorld({ inv: { origin: "organiser" } });
     reader.readInviteReply.mockResolvedValue(YES);
-    inv.answerAsPlayer.mockResolvedValue("link-sent");
-    expect(await liamDm("yes")).toMatchObject({ handled: "guest-invite-yes", outcome: "link-sent" });
-    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
-
-    reader.readInviteReply.mockResolvedValue(NO);
-    inv.answerAsPlayer.mockResolvedValue("declined");
-    expect(await liamDm("no", { waMessageId: "wa-liam-2" })).toMatchObject({ handled: "guest-invite-no" });
-    const line = jobs.queuePlatformDm.mock.calls[0][0].text as string;
-    expect(line).toBe("👍 No problem, thanks for letting me know.");
+    expect(await liamDm("yes")).toBeNull();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+    expect(JSON.stringify(db.clubInvitation.findMany.mock.calls[0][0].where)).not.toContain("organiser");
   });
 
-  it("an organiser's Invite to club with the link not ready yet: a line that the link comes soon (never 'I've asked the organisers')", async () => {
-    poolWorld({ inv: { origin: "organiser" } });
-    reader.readInviteReply.mockResolvedValue(YES);
-    inv.answerAsPlayer.mockResolvedValue("waiting-club");
-    await liamDm("yes");
-    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toBe("👍 Great, I'll send you *Sutton Football Club*'s group link here as soon as it's ready.");
+  describe("a yes meant for an earlier live offer is never taken by the reminder (review of 40faf6e8, 1)", () => {
+    it("a live pool offer (Mon 18:00) before the reminder (Tue 09:01): his plain 'Yes' is not read here, and the bench step is not made to stand aside", async () => {
+      poolWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      expect(await liamDm("Yes")).toBeNull();
+      expect(reader.readInviteReply).not.toHaveBeenCalled();
+      expect(offers.hasLivePoolOffer).toHaveBeenCalledWith("liam", NOW_LIAM);
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF })).toBe(false);
+    });
+
+    it("an open bench offer for him (the bench step's own claimant): not read, and the guard says no", async () => {
+      poolWorld();
+      expect(await liamDm("Yes", { benchOfferOpen: true })).toBeNull();
+      expect(reader.readInviteReply).not.toHaveBeenCalled();
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF, benchOfferOpen: true })).toBe(false);
+    });
+
+    it("a swipe-reply to the invitation question is his answer, whatever offer he holds", async () => {
+      poolWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      reader.readInviteReply.mockResolvedValue(YES);
+      inv.answerAsPlayer.mockResolvedValue("waiting-club");
+      expect(await liamDm("Yes", { quote: { id: "wamid-l-rem", text: null, botJobId: null }, benchOfferOpen: true })).toMatchObject({ handled: "guest-invite-yes" });
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: { id: "wamid-l-rem", text: null, botJobId: null }, now: NOW_LIAM, env: OFF, benchOfferOpen: true })).toBe(true);
+    });
+
+    it("the guest's own question is unchanged (its rules already keep a later offer's yes away)", async () => {
+      guestWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      reader.readInviteReply.mockResolvedValue(YES);
+      inv.answerAsPlayer.mockResolvedValue("waiting-club");
+      expect(await guestDm("yes", { benchOfferOpen: true })).toMatchObject({ handled: "guest-invite-yes" });
+      expect(offers.hasLivePoolOffer).not.toHaveBeenCalled();
+    });
   });
 
   it("a bench or pool offer sent after the reminder keeps his plain yes for itself: not read", async () => {

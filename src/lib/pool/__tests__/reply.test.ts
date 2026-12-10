@@ -50,7 +50,7 @@ vi.mock("../offer-facts", () => ({
   }),
 }));
 
-import { answerPoolOfferReply } from "../reply";
+import { answerPoolOfferReply, hasLivePoolOffer } from "../reply";
 
 const NOW = new Date("2026-10-27T12:00:00Z");
 const HIS = "447700900111";
@@ -321,5 +321,30 @@ describe("his times and formats, in his own words (2026-11-04)", () => {
     await answerPoolOfferReply({ ...fromHim, text: "after 7", quotedId: "wa-ask" });
     expect(details.loadDetailsAsk).toHaveBeenCalledWith("prof-1", HIS, "wa-ask", true);
     expect(reader.readPoolReply.mock.calls[0][1]).toMatchObject({ quotedAsk: true });
+  });
+});
+
+describe("hasLivePoolOffer: an offer a plain yes or no may be meant for (review of 40faf6e8, 1)", () => {
+  it("an open offer that went to his number: true", async () => {
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(true);
+  });
+  it("only ended offers, none, or an offer sent to another number: false", async () => {
+    dbMock.poolOffer.findMany.mockResolvedValue([oldOffer]);
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(false);
+    dbMock.poolOffer.findMany.mockResolvedValue([]);
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(false);
+    dbMock.poolOffer.findMany.mockResolvedValue([newOffer]);
+    dbMock.platformJob.findMany.mockResolvedValue([{ id: "j-new", waMessageId: "wa-new", text: "x", phone: "447700900999" }]);
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(false);
+  });
+  it("a place he holds (taken) counts: a no may be his pull-out", async () => {
+    dbMock.poolOffer.findMany.mockResolvedValue([{ ...newOffer, outcome: "accepted" }]);
+    dbMock.attendance.findMany.mockResolvedValue([{ matchId: "m-new" }]);
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(true);
+  });
+  it("no pool profile: false, without reading offers", async () => {
+    dbMock.poolProfile.findUnique.mockResolvedValue(null);
+    expect(await hasLivePoolOffer("ali", NOW)).toBe(false);
+    expect(dbMock.poolOffer.findMany).not.toHaveBeenCalled();
   });
 });
