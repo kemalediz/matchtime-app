@@ -46,7 +46,9 @@ describe("the group invite reply in the DM order", () => {
   });
 
   it("is skipped for a coded partner ask's DM", () => {
-    const guard = src.lastIndexOf("if (!codedAsk) {", mine());
+    // Since 10 Dec the guard also skips the step when the bench step proved
+    // there is no invite to answer (`inviteCheck === false`).
+    const guard = src.lastIndexOf("if (!codedAsk && inviteCheck !== false) {", mine());
     expect(guard).toBeGreaterThan(-1);
     expect(src.slice(guard, mine())).not.toMatch(/\n  }\n/);
   });
