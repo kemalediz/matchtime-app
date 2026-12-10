@@ -84,6 +84,35 @@ describe("group-join: the welcome DM", () => {
     expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
   });
 
+  it("one event carrying more than 3 first-time joiners (a bulk add): nobody is welcomed", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    const phones = ["+447700900201", "+447700900202", "+447700900203", "+447700900204"];
+    db.user.findUnique.mockImplementation(async ({ where }: { where: { phoneNumber: string } }) => ({ id: `u-${where.phoneNumber.slice(-3)}`, name: "X", email: "x@x" }));
+    const res = await POST(
+      new Request("http://x/api/whatsapp/group-join", {
+        method: "POST",
+        headers: { "x-api-key": KEY, "content-type": "application/json" },
+        body: JSON.stringify({ groupId: "players@g.us", phones }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
+  });
+
+  it("one event carrying 3 first-time joiners: each is welcomed", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    const phones = ["+447700900201", "+447700900202", "+447700900203"];
+    db.user.findUnique.mockImplementation(async ({ where }: { where: { phoneNumber: string } }) => ({ id: `u-${where.phoneNumber.slice(-3)}`, name: "X", email: "x@x" }));
+    await POST(
+      new Request("http://x/api/whatsapp/group-join", {
+        method: "POST",
+        headers: { "x-api-key": KEY, "content-type": "application/json" },
+        body: JSON.stringify({ groupId: "players@g.us", phones }),
+      }),
+    );
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledTimes(3);
+  });
+
   it("a welcome that fails never fails the join", async () => {
     db.membership.findUnique.mockResolvedValue(null);
     welcome.queueWelcomeDm.mockRejectedValueOnce(new Error("boom"));

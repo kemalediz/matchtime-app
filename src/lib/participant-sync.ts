@@ -59,6 +59,11 @@ export interface ImportResult {
    *  made, or a guest it made a member. Not a member restored after
    *  leaving. For the new player welcome DM (sync-participants route). */
   firstJoinUserIds: string[];
+  /** Users this read created from numbers never seen before (the same
+   *  set the possible-duplicate notice looks at). The welcome skips them:
+   *  a number new to MatchTime may be someone long in the group whose
+   *  number only now resolved, or a phoneless placeholder's owner. */
+  createdUserIds: string[];
   total: number;
 }
 
@@ -251,6 +256,7 @@ export async function importParticipants(
     adopted: adoptedUserIds.length,
     adoptedUserIds,
     firstJoinUserIds,
+    createdUserIds: newcomers.map((n) => n.userId),
     total: participants.length,
   };
 }

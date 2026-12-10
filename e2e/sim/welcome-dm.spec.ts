@@ -126,17 +126,36 @@ test("a Turkish club: the Turkish welcome", async ({ request, db }) => {
   expect((await welcomes(g, phone))[0].text).toMatch(/^👋 \*Türk Sim FC\* grubuna hoş geldin, Ali! Ben MatchTime, Tuesday 7-a-side maçını \(saat 21:30\)/);
 });
 
-test("the sweep: a club read before welcomes a missed join; a club's first read welcomes nobody", async ({ request, db }) => {
+test("the sweep: a club read in the last 7 days welcomes a missed join of someone MatchTime knows; never a first read, a stale read or a number it just created", async ({ request, db }) => {
   const g = await suttonLike(request, db, "Sweep Sim FC");
+  // Someone MatchTime already knows, from another club.
+  const other = await suttonLike(request, db, "Other Sim FC");
+  const known = nextSimPhone().replace(/^\+/, "");
+  await join(request, other, known, "Kai Known");
+
   // First read ever: everybody it imports was already in the group.
   const old = nextSimPhone().replace(/^\+/, "");
   const first = await sweep(request, g.groupId, [old]);
   expect(first.welcomed).toBe(0);
   expect(await welcomes(g, old)).toHaveLength(0);
-  // A later read finds one person whose join event was missed.
-  const missed = nextSimPhone().replace(/^\+/, "");
-  const second = await sweep(request, g.groupId, [old, missed]);
-  expect(second.welcomed).toBe(1);
-  expect(await welcomes(g, missed)).toHaveLength(1);
-  expect(await welcomes(g, old)).toHaveLength(0);
+
+  // Previous read 8 days ago: whoever turns up may have been there weeks.
+  await db.run(`UPDATE "Organisation" SET "lastParticipantSweepAt" = now() - interval '8 days' WHERE id = $1`, [g.orgId]);
+  const stale = await sweep(request, g.groupId, [old, known]);
+  expect(stale.welcomed).toBe(0);
+  expect(await welcomes(g, known)).toHaveLength(0);
+
+  // A fresh read (the stale one above stamped the clock): a number never
+  // seen before is created by the read and not welcomed.
+  const brandNew = nextSimPhone().replace(/^\+/, "");
+  const fresh = await sweep(request, g.groupId, [old, known, brandNew]);
+  expect(fresh.welcomed).toBe(0);
+  expect(await welcomes(g, brandNew)).toHaveLength(0);
+
+  // A known person whose join event was missed, read within 7 days: welcomed.
+  const known2 = nextSimPhone().replace(/^\+/, "");
+  await join(request, other, known2, "Kim Known");
+  const later = await sweep(request, g.groupId, [old, known, brandNew, known2]);
+  expect(later.welcomed).toBe(1);
+  expect(await welcomes(g, known2)).toHaveLength(1);
 });

@@ -35,11 +35,18 @@ describe("importParticipants: first joins", () => {
     expect((await importParticipants("sutton", P)).firstJoinUserIds).toEqual(["liam"]);
   });
 
-  it("a brand-new number is a first join", async () => {
+  it("a brand-new number is a first join, and reported as created by this read (the welcome skips it)", async () => {
     db.user.findUnique.mockResolvedValue(null);
     db.user.create.mockResolvedValue({ id: "u-new", name: "Liam" });
     db.membership.findUnique.mockResolvedValue(null);
-    expect((await importParticipants("sutton", P)).firstJoinUserIds).toEqual(["u-new"]);
+    const res = await importParticipants("sutton", P);
+    expect(res.firstJoinUserIds).toEqual(["u-new"]);
+    expect(res.createdUserIds).toEqual(["u-new"]);
+  });
+
+  it("a known user is never reported as created", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    expect((await importParticipants("sutton", P)).createdUserIds).toEqual([]);
   });
 
   it("a guest made a member is a first join, even one whose guest row had left", async () => {

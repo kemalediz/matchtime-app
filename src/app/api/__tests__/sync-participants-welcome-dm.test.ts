@@ -18,7 +18,7 @@ const welcome = vi.hoisted(() => ({ queueWelcomeDm: vi.fn(async () => "queued") 
 vi.mock("@/lib/welcome-dm", () => welcome);
 
 import { POST } from "@/app/api/whatsapp/sync-participants/route";
-import { WELCOME_SWEEP_MAX } from "@/lib/welcome-dm-rules";
+import { WELCOME_BATCH_MAX } from "@/lib/welcome-dm-rules";
 
 const KEY = "test-key";
 const req = () =>
@@ -27,12 +27,24 @@ const req = () =>
     headers: { "x-api-key": KEY, "content-type": "application/json" },
     body: JSON.stringify({ groupId: "players@g.us", participants: [{ phone: "447700900123" }] }),
   });
-const imported = (ids: string[]) => ({ added: 0, alreadyKnown: 0, skippedNoPhone: 0, restoredMembership: 0, linkedPlaceholders: 0, adopted: 0, adoptedUserIds: [], total: 1, firstJoinUserIds: ids });
+const imported = (ids: string[], created: string[] = []) => ({
+  added: created.length,
+  alreadyKnown: 0,
+  skippedNoPhone: 0,
+  restoredMembership: 0,
+  linkedPlaceholders: 0,
+  adopted: 0,
+  adoptedUserIds: [],
+  total: 1,
+  firstJoinUserIds: ids,
+  createdUserIds: created,
+});
+const DAY = 24 * 3600 * 1000;
 
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.WHATSAPP_API_KEY = KEY;
-  db.organisation.findFirst.mockResolvedValue({ id: "sutton", name: "Sutton FC", lastParticipantSweepAt: new Date("2026-12-09T10:00:00Z") });
+  db.organisation.findFirst.mockResolvedValue({ id: "sutton", name: "Sutton FC", lastParticipantSweepAt: new Date(Date.now() - DAY) });
 });
 
 describe("sync-participants: the welcome DM", () => {
@@ -51,9 +63,23 @@ describe("sync-participants: the welcome DM", () => {
   });
 
   it("more first joins in one read than the limit: nobody is welcomed", async () => {
-    sync.importParticipants.mockResolvedValue(imported(Array.from({ length: WELCOME_SWEEP_MAX + 1 }, (_, i) => `u${i}`)));
+    sync.importParticipants.mockResolvedValue(imported(Array.from({ length: WELCOME_BATCH_MAX + 1 }, (_, i) => `u${i}`)));
     await POST(req());
     expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
+  });
+
+  it("the club's previous read was more than 7 days ago: nobody is welcomed", async () => {
+    db.organisation.findFirst.mockResolvedValue({ id: "sutton", name: "Sutton FC", lastParticipantSweepAt: new Date(Date.now() - 8 * DAY) });
+    sync.importParticipants.mockResolvedValue(imported(["liam"]));
+    await POST(req());
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
+  });
+
+  it("a number the sweep has just created (never seen, maybe a phoneless placeholder's owner): not welcomed; a known user's first join is", async () => {
+    sync.importParticipants.mockResolvedValue(imported(["new-num", "liam"], ["new-num"]));
+    await POST(req());
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledTimes(1);
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledWith(expect.objectContaining({ userId: "liam" }));
   });
 
   it("no first joins: nothing", async () => {

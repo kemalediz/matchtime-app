@@ -9,10 +9,14 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_HELLO_SETTINGS, type GroupHelloInput, type GroupHelloSettings } from "../group-hello";
 import {
+  WELCOME_BATCH_MAX,
   WELCOME_DM_KIND,
-  WELCOME_SWEEP_MAX,
+  WELCOME_SWEEP_FRESH_DAYS,
   composeWelcomeDm,
+  joinEventMayWelcome,
+  parseWelcomeAboutKey,
   sweepMayWelcome,
+  welcomeJobVerdict,
   welcomeDmDecision,
   welcomeDmKey,
   welcomeDmSendAfter,
@@ -130,9 +134,31 @@ describe("composeWelcomeDm: a setting swaps a line", () => {
     expect(l.some((x) => x.startsWith("💷"))).toBe(false);
   });
 
-  it("drop-out deadline and list time set: they replace the 5pm line", () => {
+  it("drop-out deadline and list time set: they replace the 5pm line, and the final list goes in the group", () => {
     const l = lines({ dropOutDeadline: { day: 1, time: "21:00" }, listPublish: { day: 2, time: "20:00" } });
-    expect(l).toContain("📋 *The list:* if you can't play, say *Out* before *Monday 21:00*. I post the final list here on Tuesday at 20:00.");
+    expect(l).toContain("📋 *The list:* if you can't play, say *Out* before *Monday 21:00*. I post the final list in the group on Tuesday at 20:00.");
+  });
+
+  it("monthly squad with a deadline and list time stored: no deadline and no final list lines (the scheduler skips them for monthly)", () => {
+    // Both stored also makes every day but match day quiet for the 17:00
+    // post (bot-scheduler.ts `weeklyRhythmQuietDay`, monthly too), so no
+    // "5pm each day" promise either: no list line at all.
+    const l = lines({ squadMode: "monthly", dropOutDeadline: { day: 1, time: "21:00" }, listPublish: { day: 2, time: "20:00" } });
+    expect(l.some((x) => x.startsWith("📋"))).toBe(false);
+    expect(l.join("\n")).not.toContain("Monday 21:00");
+    expect(l.join("\n")).not.toContain("final list");
+  });
+
+  it("monthly squad with only a deadline stored: the daily list line, no deadline line", () => {
+    const l = lines({ squadMode: "monthly", dropOutDeadline: { day: 1, time: "21:00" } });
+    expect(l).toContain("📋 *The list:* I post it in the group at 5pm each day until the squad is full with 3 on the bench.");
+    expect(l.join("\n")).not.toContain("Monday 21:00");
+  });
+
+  it("Turkish final list line says the group, not here", () => {
+    const tr = composeWelcomeDm(input({ dropOutDeadline: { day: 1, time: "21:00" }, listPublish: { day: 2, time: "20:00" } }, { lang: "tr" }));
+    expect(tr).toContain("Son listeyi Salı 20:00 saatinde gruba gönderirim.");
+    expect(tr).not.toContain("buraya");
   });
 
   it("deadline only: the daily list still goes out, so both are said", () => {
@@ -228,7 +254,11 @@ describe("composeWelcomeDm: Turkish", () => {
 });
 
 describe("welcomeDmDecision: who gets it", () => {
-  const base = { join: "first" as const, role: "PLAYER", hasPhone: true };
+  const base = { join: "first" as const, role: "PLAYER", hasPhone: true, superadmin: false };
+
+  it("never to a MatchTime superadmin, whatever his role in the club", () => {
+    expect(welcomeDmDecision({ ...base, superadmin: true })).toEqual({ send: false, skip: "superadmin" });
+  });
 
   it("a first-time joiner, known or a brand-new number, gets it", () => {
     expect(welcomeDmDecision(base)).toEqual({ send: true });
@@ -254,14 +284,54 @@ describe("welcomeDmDecision: who gets it", () => {
 });
 
 describe("sweepMayWelcome: the sweep never turns a roster read into a blast", () => {
-  it("a club swept before, a handful of first joins: yes", () => {
-    expect(sweepMayWelcome({ sweptBefore: true, firstJoins: 1 })).toBe(true);
-    expect(sweepMayWelcome({ sweptBefore: true, firstJoins: WELCOME_SWEEP_MAX })).toBe(true);
+  const now = new Date("2026-12-10T18:00:00Z");
+  const daysAgo = (d: number) => new Date(now.getTime() - d * 24 * 3600 * 1000);
+
+  it("the club's previous successful read within the last 7 days, a handful of first joins: yes", () => {
+    expect(WELCOME_SWEEP_FRESH_DAYS).toBe(7);
+    expect(sweepMayWelcome({ lastSweepAt: daysAgo(1), now, firstJoins: 1 })).toBe(true);
+    expect(sweepMayWelcome({ lastSweepAt: daysAgo(6.9), now, firstJoins: WELCOME_BATCH_MAX })).toBe(true);
   });
-  it("a club's first read, more than the limit at once, or none: no", () => {
-    expect(sweepMayWelcome({ sweptBefore: false, firstJoins: 1 })).toBe(false);
-    expect(sweepMayWelcome({ sweptBefore: true, firstJoins: WELCOME_SWEEP_MAX + 1 })).toBe(false);
-    expect(sweepMayWelcome({ sweptBefore: true, firstJoins: 0 })).toBe(false);
+  it("a club never read, or last read more than 7 days ago: no (the people found may have been there for weeks)", () => {
+    expect(sweepMayWelcome({ lastSweepAt: null, now, firstJoins: 1 })).toBe(false);
+    expect(sweepMayWelcome({ lastSweepAt: daysAgo(7.1), now, firstJoins: 1 })).toBe(false);
+  });
+  it("more than the limit at once, or none: no", () => {
+    expect(WELCOME_BATCH_MAX).toBe(3);
+    expect(sweepMayWelcome({ lastSweepAt: daysAgo(1), now, firstJoins: WELCOME_BATCH_MAX + 1 })).toBe(false);
+    expect(sweepMayWelcome({ lastSweepAt: daysAgo(1), now, firstJoins: 0 })).toBe(false);
+  });
+});
+
+describe("joinEventMayWelcome: one join event carrying many first joiners is a bulk add, not joins", () => {
+  it("up to 3 first joiners in one event: yes; more: nobody; none: no", () => {
+    expect(joinEventMayWelcome(1)).toBe(true);
+    expect(joinEventMayWelcome(WELCOME_BATCH_MAX)).toBe(true);
+    expect(joinEventMayWelcome(WELCOME_BATCH_MAX + 1)).toBe(false);
+    expect(joinEventMayWelcome(0)).toBe(false);
+  });
+});
+
+describe("the send-time check on a held welcome", () => {
+  it("the job's aboutKey names the club and the person", () => {
+    expect(parseWelcomeAboutKey("welcome-dm:org1:user1")).toEqual({ orgId: "org1", userId: "user1" });
+    expect(parseWelcomeAboutKey("m1:fee-confirm")).toBeNull();
+    expect(parseWelcomeAboutKey(null)).toBeNull();
+    expect(parseWelcomeAboutKey("welcome-dm:org1")).toBeNull();
+  });
+
+  it("still an active ordinary member: send", () => {
+    expect(welcomeJobVerdict({ membership: { role: "PLAYER", leftAt: null }, superadmin: false })).toBe("send");
+  });
+
+  it("left the group (or the club) before it went: drop", () => {
+    expect(welcomeJobVerdict({ membership: { role: "PLAYER", leftAt: new Date() }, superadmin: false })).toBe("drop");
+    expect(welcomeJobVerdict({ membership: null, superadmin: false })).toBe("drop");
+  });
+
+  it("made an organiser meanwhile, or a superadmin: drop", () => {
+    expect(welcomeJobVerdict({ membership: { role: "ADMIN", leftAt: null }, superadmin: false })).toBe("drop");
+    expect(welcomeJobVerdict({ membership: { role: "PLAYER", leftAt: null }, superadmin: true })).toBe("drop");
   });
 });
 

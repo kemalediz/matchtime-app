@@ -52,6 +52,7 @@ import { usableWhatsAppName } from "@/lib/resolve-sender";
 import { isGuestMembership } from "@/lib/guest-membership";
 import { adoptGuestWhoJoined, closeInvitationsOnJoin } from "@/lib/pool/club-invitation";
 import { queueWelcomeDm } from "@/lib/welcome-dm";
+import { joinEventMayWelcome } from "@/lib/welcome-dm-rules";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
@@ -96,6 +97,8 @@ export async function POST(request: Request) {
     name?: string | null;
   };
   const results: Result[] = [];
+  /** First-time joiners of this event, welcomed after the loop (step 7). */
+  const toWelcome: Array<{ userId: string; join: "new" | "first" }> = [];
 
   for (const raw of phones) {
     const normalised = normalisePhone(raw);
@@ -232,14 +235,9 @@ export async function POST(request: Request) {
         text: (url) => composeJoinDm(org.language, input, url),
       });
 
-      // Step 7: the player's own welcome (10 Dec 2026), once ever, for a
-      // first-time joiner only: the rules turn away a rejoin, an organiser
-      // and a joiner with no phone (welcome-dm-rules.ts).
-      try {
-        await queueWelcomeDm({ orgId: org.id, userId: user.id, join: created ? "new" : rejoined ? "rejoined" : "first", now });
-      } catch (err) {
-        console.error(`[group-join] org ${org.id}: welcome DM failed:`, err instanceof Error ? err.message : "failed");
-      }
+      // Step 7 (after the loop): the player's own welcome, for a
+      // first-time joiner only. A rejoin is never welcomed.
+      if (!rejoined) toWelcome.push({ userId: user.id, join: created ? "new" : "first" });
     }
 
     results.push({
@@ -251,6 +249,24 @@ export async function POST(request: Request) {
       userId: user.id,
       name: user.name,
     });
+  }
+
+  // Step 7: the player's own welcome (10 Dec 2026), once ever. The rules
+  // turn away an organiser, a superadmin and a joiner with no phone
+  // (welcome-dm-rules.ts). One event carrying more than 3 first-time
+  // joiners is a bulk add, not people joining: nobody from it is welcomed
+  // (`joinEventMayWelcome`, review of 10 Dec 2026).
+  if (joinEventMayWelcome(toWelcome.length)) {
+    const now = new Date();
+    for (const w of toWelcome) {
+      try {
+        await queueWelcomeDm({ orgId: org.id, userId: w.userId, join: w.join, now });
+      } catch (err) {
+        console.error(`[group-join] org ${org.id}: welcome DM failed:`, err instanceof Error ? err.message : "failed");
+      }
+    }
+  } else if (toWelcome.length > 0) {
+    console.log(`[group-join] org ${org.id}: ${toWelcome.length} first-time joiners in one event, no welcome (bulk add)`);
   }
 
   return NextResponse.json({ ok: true, orgId: org.id, results });

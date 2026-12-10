@@ -58,11 +58,16 @@ export async function POST(request: Request) {
   const result = await importParticipants(org.id, body.participants);
 
   // The new player welcome DM (10 Dec 2026) for a join whose event was
-  // missed, never a blast: only a club read before, and only a handful of
-  // first joins in one read (`sweepMayWelcome`). Once ever per player.
-  const firstJoins = result.firstJoinUserIds ?? [];
+  // missed, never a blast: only when the club's previous successful read
+  // (`lastParticipantSweepAt`, read above before this read stamps it) was
+  // within the last 7 days, and only a handful of first joins
+  // (`sweepMayWelcome`). Nobody this read created is welcomed: a number new
+  // to MatchTime may have been in the group for weeks, or be a phoneless
+  // placeholder's owner (the possible-duplicate notice's set). Once ever.
+  const created = new Set(result.createdUserIds ?? []);
+  const firstJoins = (result.firstJoinUserIds ?? []).filter((id) => !created.has(id));
   let welcomed = 0;
-  if (sweepMayWelcome({ sweptBefore: org.lastParticipantSweepAt != null, firstJoins: firstJoins.length })) {
+  if (sweepMayWelcome({ lastSweepAt: org.lastParticipantSweepAt, now, firstJoins: firstJoins.length })) {
     for (const userId of firstJoins) {
       try {
         if ((await queueWelcomeDm({ orgId: org.id, userId, join: "first", now })) === "queued") welcomed++;
@@ -71,7 +76,7 @@ export async function POST(request: Request) {
       }
     }
   } else if (firstJoins.length > 0) {
-    console.log(`[sync-participants] org ${org.id}: ${firstJoins.length} first join(s), no welcome (${org.lastParticipantSweepAt ? "too many at once" : "first read"})`);
+    console.log(`[sync-participants] org ${org.id}: ${firstJoins.length} first join(s), no welcome (too many at once, or no read in the last 7 days)`);
   }
 
   return NextResponse.json({

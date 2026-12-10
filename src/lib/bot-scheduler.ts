@@ -816,6 +816,13 @@ export async function computeDuePosts(
       jobs.filter((j) => j.kind === "dm"),
       { preview: opts.preview === true },
     );
+    // A new player's welcome held overnight goes only to someone still an
+    // ordinary active member of the club (review of the welcome DM,
+    // 10 Dec 2026, welcome-dm.ts). No welcome in the batch: no reads.
+    const welcomeVerdicts = await (await import("./welcome-dm")).welcomeJobVerdicts(
+      jobs.filter((j) => j.kind === "dm"),
+      { preview: opts.preview === true },
+    );
     for (const job of jobs) {
       const key = `botjob-${job.id}`;
       if (sentKeys.has(key)) continue;
@@ -824,6 +831,7 @@ export async function computeDuePosts(
         continue;
       }
       if ((payLinkVerdicts.get(job.id) ?? "send") !== "send") continue;
+      if ((welcomeVerdicts.get(job.id) ?? "send") !== "send") continue;
       if (job.kind === "dm" && job.phone) {
         out.push({
           kind: "dm",

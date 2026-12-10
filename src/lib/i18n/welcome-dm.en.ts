@@ -34,7 +34,7 @@ export const welcomeDmEn = {
   /** The daily 17:00 update (daily-update-rules.ts). `thin`: BENCH_THIN_BELOW. */
   list_daily: (p: { thin: number }) => `I post it in the group at 5pm each day until the squad is full with ${p.thin} on the bench.`,
   list_deadline: (p: { day: string; time: string }) => `If you can't play, say *Out* before *${p.day} ${p.time}*.`,
-  list_final: (p: { day: string; time: string }) => `I post the final list here on ${p.day} at ${p.time}.`,
+  list_final: (p: { day: string; time: string }) => `I post the final list in the group on ${p.day} at ${p.time}.`,
   /** Organisers mode (`listAnnouncer` "organisers"). Never both off. */
   organisers_share: (p: { list: boolean; teams: boolean }): string =>
     p.list && p.teams

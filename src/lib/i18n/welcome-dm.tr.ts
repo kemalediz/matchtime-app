@@ -26,7 +26,7 @@ export const welcomeDmTr: WelcomeDmStrings = {
   lead: (clause) => clause.charAt(0).toLocaleLowerCase("tr") + clause.slice(1),
   list_daily: (p) => `kadro dolup yedekte ${p.thin} kişi olana kadar her gün saat 17:00'de gruba gönderirim.`,
   list_deadline: (p) => `Oynayamayacaksan *${p.day} ${p.time}* saatine kadar *YOKUM* yaz.`,
-  list_final: (p) => `Son listeyi ${p.day} ${p.time} saatinde buraya gönderirim.`,
+  list_final: (p) => `Son listeyi ${p.day} ${p.time} saatinde gruba gönderirim.`,
   organisers_share: (p) =>
     p.list && p.teams
       ? `📋 *Liste ve takımlar:* kadro listesini ve takımları sana organizatörler paylaşır.`
