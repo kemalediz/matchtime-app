@@ -81,6 +81,8 @@ describe("the HQ topics, English", () => {
         `📨 Reply to a message that tags people with *"@Match Time DM them"*, or say *"@Match Time DM the people above"*: I DM each of them the invite for the next game. Only numbers I already know, up to 10 at a time.`,
         `👤 Share a guest's WhatsApp contact here, then *"@Match Time add him for tonight"*: I add him as a guest (in, or on the bench if it's full) and DM him the time, the venue and the fee.`,
         `🙋 When I ask you to pick who plays, tag me with the numbers or names from my list, or *ALL* or *NONE* (for example *@Match Time 2 3*).`,
+        // The new player welcome DM (10 Dec 2026).
+        `👋 Someone who joins the players' group for the first time gets one DM from me on how the group works, with a line for each feature you have switched on. A join between 22:00 and 08:00 waits until 08:00. Organisers and players coming back don't get it.`,
       ].join("\n"),
     );
     expect(buildHqTopicLines("game", g)).toBe(
@@ -140,6 +142,7 @@ describe("the HQ topics, Turkish", () => {
         `📨 Kişileri etiketleyen bir mesaja *"@Match Time onlara özelden yaz"* diye yanıt verin ya da *"@Match Time yukarıdakilere özelden yaz"* deyin: her birine sıradaki maçın davetini özelden gönderirim. Yalnızca tanıdığım numaralara, bir seferde en fazla 10 kişiye.`,
         `👤 Bir misafirin WhatsApp kişi kartını buraya paylaşın, sonra *"@Match Time bu akşama ekle"* yazın: onu misafir olarak eklerim (kadro doluysa yedeğe) ve saati, sahayı ve ücreti ona özelden gönderirim.`,
         `🙋 Kimin oynayacağını seçmenizi istediğimde beni etiketleyip listemdeki numaraları ya da isimleri, veya *HEPSİ* ya da *HİÇBİRİ* yazın (örneğin *@Match Time 2 3*).`,
+        `👋 Oyuncu grubuna ilk kez katılan herkese, grubun nasıl işlediğini anlatan tek bir özel mesaj gönderirim; açtığınız her özellik için bir satır olur. 22:00 ile 08:00 arasındaki katılımlarda mesaj 08:00'i bekler. Organizatörlere ve gruba geri dönenlere gönderilmez.`,
       ].join("\n"),
     );
     expect(buildHqTopicLines("payments", g)).toBe(

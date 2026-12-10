@@ -216,6 +216,10 @@ const HQ_WORD_TR: Record<HqMenuTopic, string> = {
 
 const tr_tagHow = "Etiketlemek için *@* yazıp listeden *Match Time*'ı seçin.";
 
+/** HQ "help players" (10 Dec 2026): the new player welcome DM; see the English table. */
+const HQ_HELP_WELCOME_TR =
+  "👋 Oyuncu grubuna ilk kez katılan herkese, grubun nasıl işlediğini anlatan tek bir özel mesaj gönderirim; açtığınız her özellik için bir satır olur. 22:00 ile 08:00 arasındaki katılımlarda mesaj 08:00'i bekler. Organizatörlere ve gruba geri dönenlere gönderilmez.";
+
 export const tr: Strings = {
   // ── shared fragments ─────────────────────────────────────────────
 
@@ -1308,6 +1312,7 @@ export const tr: Strings = {
         lines.push(`👤 Bir misafirin WhatsApp kişi kartını buraya paylaşın, sonra *"@Match Time bu akşama ekle"* yazın: onu misafir olarak eklerim (kadro doluysa yedeğe) ve saati, sahayı ve ücreti ona özelden gönderirim.`);
       }
       if (p.picks) lines.push(`🙋 Kimin oynayacağını seçmenizi istediğimde beni etiketleyip listemdeki numaraları ya da isimleri, veya *HEPSİ* ya da *HİÇBİRİ* yazın (örneğin *@Match Time 2 3*).`);
+      if (p.squad) lines.push(HQ_HELP_WELCOME_TR);
     }
     if (p.topic === "game") {
       if (p.squad) lines.push(`❌ *"@Match Time cuma maçını iptal et"*, *"@Match Time maç yapılıyor"*: sıradaki maçı iptal ederim ya da yeniden açarım, oyuncu grubuna da haber veririm.`);
@@ -1354,6 +1359,7 @@ export const tr: Strings = {
               : `🌍 Hâlâ boş yer mi var? Maç sayfasından yakındaki MatchTime oyuncu havuzu oyuncularına sorun.`,
           ]
         : []),
+      HQ_HELP_WELCOME_TR,
     ].join("\n"),
   hq_confirm_teams: (p) => `Bu EVET, ${p.day} için önerilen takımlara mı?`,
   hq_confirm_list: `Bu EVET, buraya yapıştırılan kadro listesine mi?`,

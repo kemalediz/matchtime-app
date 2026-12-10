@@ -55,6 +55,15 @@ export interface ImportResult {
   adopted: number;
   /** Their user ids, for the Pi's log line (never a phone). */
   adoptedUserIds: string[];
+  /** First-time joiners this read found (10 Dec 2026): a membership it
+   *  made, or a guest it made a member. Not a member restored after
+   *  leaving. For the new player welcome DM (sync-participants route). */
+  firstJoinUserIds: string[];
+  /** Users this read created from numbers never seen before (the same
+   *  set the possible-duplicate notice looks at). The welcome skips them:
+   *  a number new to MatchTime may be someone long in the group whose
+   *  number only now resolved, or a phoneless placeholder's owner. */
+  createdUserIds: string[];
   total: number;
 }
 
@@ -86,6 +95,7 @@ export async function importParticipants(
   let restoredMembership = 0;
   let linkedPlaceholders = 0;
   const adoptedUserIds: string[] = [];
+  const firstJoinUserIds: string[] = [];
   /** The members this sweep made from numbers it had never seen. */
   const newcomers: { userId: string; name: string | null }[] = [];
 
@@ -167,6 +177,7 @@ export async function importParticipants(
         },
       });
       membershipChanged = true;
+      firstJoinUserIds.push(user.id);
     } else {
       await db.membership.update({
         where: { id: existing.id },
@@ -188,6 +199,8 @@ export async function importParticipants(
           if (await adoptGuestWhoJoined(orgId, user.id, now)) {
             membershipChanged = true;
             adoptedUserIds.push(user.id);
+            // His first join as a member, as group-join reads it.
+            firstJoinUserIds.push(user.id);
           }
         } catch (err) {
           console.error(`[participant-sync] org ${orgId}: adopting guest ${user.id} failed:`, err instanceof Error ? err.message : "failed");
@@ -242,6 +255,8 @@ export async function importParticipants(
     linkedPlaceholders,
     adopted: adoptedUserIds.length,
     adoptedUserIds,
+    firstJoinUserIds,
+    createdUserIds: newcomers.map((n) => n.userId),
     total: participants.length,
   };
 }
