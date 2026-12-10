@@ -36,6 +36,7 @@
 import { formatLondon } from "../london-time";
 import { anthropicModel, extractJson, HAIKU_CALL, type ModelCall, type PipelineModel } from "../pipeline/llm";
 import { HAIKU_SHORT_ANSWER_MAX_TOKENS } from "../models";
+import { dmClassifierStubCall } from "../dm-classifier-stub";
 
 export type InviteReplyAnswer = "yes" | "no" | "later" | "neither";
 export const INVITE_REPLY_ANSWERS: readonly InviteReplyAnswer[] = ["yes", "no", "later", "neither"];
@@ -166,13 +167,45 @@ export function parseInviteReply(raw: string): InviteReplyReading {
   return { answer, confidence, reasoning };
 }
 
+/**
+ * TEST-ONLY seam, as the sibling DM readers have (`reply-reader.ts`): what
+ * the model would have said, keyed by the reply body, read from a file.
+ * Labels: "yes", "no", "later", "neither", or "low:<answer>" for an unsure
+ * reading (confidence 0.5, below the floor); no mapping is "neither".
+ * `e2e/helpers/live-llm.ts` refuses a live run that can see it.
+ */
+export const INVITE_REPLY_STUB_FILE_ENV = "MT_TEST_INVITE_REPLY_STUB_FILE";
+
+function stubModel(env: NodeJS.ProcessEnv): PipelineModel | null {
+  const call = dmClassifierStubCall(env[INVITE_REPLY_STUB_FILE_ENV], {
+    label: LABEL,
+    header: REPLY_HEADER,
+    answer: (label) => {
+      const low = label?.startsWith("low:") ?? false;
+      const answer = low ? label!.slice(4) : (label ?? "neither");
+      return JSON.stringify({ answer, confidence: low ? 0.5 : 1, reasoning: "invite-reply stub" });
+    },
+  });
+  if (!call) return null;
+  return {
+    name: "invite-reply-stub",
+    complete: async (req) => ({
+      text: await call(req.system, req.user),
+      stopReason: "end_turn",
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      costUsd: 0,
+      ms: 0,
+    }),
+  };
+}
+
 function defaultModel(): PipelineModel | null {
-  return process.env.ANTHROPIC_API_KEY?.trim() ? anthropicModel() : null;
+  return stubModel(process.env) ?? (process.env.ANTHROPIC_API_KEY?.trim() ? anthropicModel() : null);
 }
 
 /**
- * Read his message, once. `deps.model` undefined uses the real model, null
- * asserts there is none. Never throws.
+ * Read his message, once. `deps.model` undefined uses the real model (or
+ * the e2e stub), null asserts there is none. Never throws.
  */
 export async function readInviteReply(text: string, ctx: InviteReplyContext, deps?: { model?: PipelineModel | null }): Promise<InviteReplyReading> {
   if (!text?.trim()) return NEITHER("empty reply");

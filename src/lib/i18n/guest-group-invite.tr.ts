@@ -15,6 +15,8 @@ export const guestGroupInviteTr: GuestGroupInviteStrings = {
   passed_on_dm: (p) => `👍 Güzel haber: *${p.club}* seni gruplarında görmek istiyor. Numaranı organizatörlerine ilettim, seni onlar ekleyecek.`,
   inv_passed_on: "Tamam. Numaran organizatörlerine iletiliyor, seni gruba onlar ekleyecek.",
   reply_yes_waiting: (p) => `👍 Harika, *${p.club}* organizatörlerine sordum. Seni grupta görmek isterlerse buradan haber vereceğim.`,
+  reply_yes_link_soon: (p) => `👍 Harika, *${p.club}* grubunun bağlantısı hazır olunca buradan göndereceğim.`,
+  reply_no_invited: "👍 Sorun değil, haber verdiğin için teşekkürler.",
   reply_no: (p) => `👍 Sorun değil. *${p.club}* ile oynadığın için tekrar teşekkürler.`,
   reply_later: (p) => `👍 Sorun değil, *${p.club}* ile bir sonraki maçından sonra tekrar soracağım.`,
   reply_later_last: (p) => `👍 Sorun değil, bir daha sormayacağım. *${p.club}* ile oynadığın için teşekkürler.`,

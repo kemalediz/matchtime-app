@@ -4,11 +4,15 @@
  * what the model is shown (never the guest's name, never a link), and the
  * call's posture. No model: $0.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { HAIKU_MODEL } from "../../models";
 import { MIN_CACHEABLE_TOKENS, estimateTokens, type ModelRequest, type PipelineModel } from "../../pipeline/llm";
 import {
   INVITE_REPLY_MIN_CONFIDENCE,
+  INVITE_REPLY_STUB_FILE_ENV,
   INVITE_REPLY_SCHEMA,
   INVITE_REPLY_SYSTEM_PROMPT,
   buildInviteReplyUserTurn,
@@ -152,5 +156,24 @@ describe("readInviteReply", () => {
     expect((await readInviteReply("yes", CTX, { model: null })).answer).toBe("neither");
     const throwing: PipelineModel = { name: "x", complete: async () => Promise.reject(new Error("529")) };
     expect((await readInviteReply("yes", CTX, { model: throwing })).answer).toBe("neither");
+  });
+});
+
+describe("the e2e test seam (no model, $0)", () => {
+  afterEach(() => {
+    delete process.env[INVITE_REPLY_STUB_FILE_ENV];
+  });
+  const ctx: InviteReplyContext = { now: new Date("2026-12-10T13:23:00Z"), role: "guest", club: "FNF", question: "Join? <link>", askedAt: new Date("2026-12-10T09:01:00Z"), quoted: false };
+
+  it("answers by the reply body; low:<answer> is an unsure reading (below the floor: neither); unmapped is neither", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "invite-reply-stub-"));
+    const file = path.join(dir, "stub.json");
+    writeFileSync(file, JSON.stringify({ bodies: { Yes: "yes", "no thanks": "no", "not now": "later", "hmm yes?": "low:yes" } }));
+    process.env[INVITE_REPLY_STUB_FILE_ENV] = file;
+    expect(await readInviteReply("Yes", ctx)).toMatchObject({ answer: "yes", confidence: 1 });
+    expect(await readInviteReply("no thanks", ctx)).toMatchObject({ answer: "no" });
+    expect(await readInviteReply("not now", ctx)).toMatchObject({ answer: "later" });
+    expect(await readInviteReply("hmm yes?", ctx)).toMatchObject({ answer: "neither" });
+    expect(await readInviteReply("unmapped", ctx)).toMatchObject({ answer: "neither" });
   });
 });

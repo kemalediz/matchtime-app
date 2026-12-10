@@ -27,6 +27,10 @@ export const guestGroupInviteEn = {
   /** His typed yes, while the organisers have still to agree. */
   reply_yes_waiting: (p: { club: string }) =>
     `👍 Great, I've asked *${p.club}*'s organisers. If they'd like you in the group, I'll let you know here.`,
+  /** An organiser's Invite to club: his typed yes while the group's link is not ready yet. */
+  reply_yes_link_soon: (p: { club: string }) => `👍 Great, I'll send you *${p.club}*'s group link here as soon as it's ready.`,
+  /** An organiser's Invite to club: his typed no (he may never have played with them). */
+  reply_no_invited: "👍 No problem, thanks for letting me know.",
   /** His typed no. */
   reply_no: (p: { club: string }) => `👍 No problem. Thanks again for playing with *${p.club}*.`,
   /** His typed "not now" (Kemal, 8 Dec 2026): asked again after his next game. */

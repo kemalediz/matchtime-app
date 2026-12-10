@@ -461,10 +461,11 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
         if (pick) claimant = { id: pick.user.id, matchId: pick.matchId };
       }
 
-      // A bare yes to the guest group invite question (the newest DM to
-      // him, or the one he swipe-replied to) is not an answer to the
-      // offer: the bench step stands aside and step 1b reads it. Off with
-      // the guest invite flag, and no reads then.
+      // A bare yes to a club's group invite question (the guest's, or the
+      // pool's after-game question or Invite to club and their reminders;
+      // the newest DM to him, or the one he swipe-replied to) is not an
+      // answer to the offer: the bench step stands aside and step 1b reads
+      // it. The guest's question only with the guest invite flag on.
       if (claimant) {
         const forInvite = await import("@/lib/pool/guest-invite-reply")
           .then(({ dmAnswersInviteQuestion }) =>
@@ -772,7 +773,13 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   //   (`answerAsPlayer`, the admin group's YES, `answerAsClub`), so a
   //   guest's yes is only his: the organisers must still agree.
   //
-  //   PLACEMENT. Behind GUEST_GROUP_INVITE_ENABLED, and only for an open
+  //   The pool's own questions too (10 Dec 2026): the after-game question
+  //   and an organiser's Invite to club, and their daily reminders, read
+  //   the same way and answered through the same `answerAsPlayer` on the
+  //   pool's switch as this request resolves it (`poolEnv`).
+  //
+  //   PLACEMENT. The guest's and organisers' questions behind
+  //   GUEST_GROUP_INVITE_ENABLED (the pool's always), and only for an open
   //   question that went to this number AND is the message he answers: the
   //   one he swipe-replied to, else MatchTime's newest DM to him on any
   //   queue (`inviteQuestionAnswered`). That fact puts it ahead of every
@@ -784,15 +791,23 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   //   keeps his plain reply away from here, and a reading that is not a
   //   clear yes or no carries on below untouched. A "stop messaging me" is
   //   "neither" here, so the subscription step below still takes it. The
-  //   coded partner ask owns its DM. For anybody with no question out: the
-  //   flag check, then one indexed read of his open invitations, and a
-  //   membership read; the organisers' DM copies (a BotJob read by phone)
+  //   coded partner ask owns its DM. For anybody with no question out: one
+  //   indexed read of his open invitations (and, with the guest flag on, a
+  //   membership read); the organisers' DM copies (a BotJob read by phone)
   //   are read only for an owner or admin of a club. No model.
   if (!codedAsk) {
     // A module that fails to load costs this step, never the DM.
     const invite = await import("@/lib/pool/guest-invite-reply")
       .then(({ answerGuestInviteReply }) =>
-        answerGuestInviteReply({ userId: user.id, text, waMessageId, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv }),
+        answerGuestInviteReply({
+          userId: user.id,
+          text,
+          waMessageId,
+          phones: [phone, senderAltPhone],
+          quote: inviteQuote,
+          env: inviteEnv,
+          poolEnv: () => poolEnvForApiRequest(request, inviteEnv),
+        }),
       )
       .catch((err) => {
         console.error("[inbound-dm] guest invite reply step failed:", err instanceof Error ? err.message : "failed");
