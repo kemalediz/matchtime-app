@@ -165,6 +165,21 @@ export function withOptionalTag(line: string, tag: string): string {
   return at < 0 ? `${line}${tag}` : `${line.slice(0, at)}${tag}${line.slice(at)}`;
 }
 
+/** Rating DMs go to the confirmed players (bot-scheduler.ts 6b), which a
+ *  club has only when it tracks attendance or reads a pasted squad. Also
+ *  read by the new player welcome DM (welcome-dm-rules.ts). */
+export function helloRatingsOn(c: GroupHelloSettings): boolean {
+  return c.playerRating && (c.attendance || c.squadFromList);
+}
+
+/** ORGANISERS MODE (2026-10-15): which of the list and the teams the
+ *  organisers share (bot-scheduler.ts `toOrganisers`). Also read by the
+ *  new player welcome DM (welcome-dm-rules.ts). */
+export function helloOrganisersShare(c: GroupHelloSettings): { list: boolean; teams: boolean } {
+  const organisers = c.organisersAnnounce === true;
+  return { list: organisers && c.attendance && c.squadMode !== "monthly", teams: organisers && c.teamBalancing };
+}
+
 /** The features paragraph, each line true for this club's settings. */
 export function helloFeatureLines(input: GroupHelloInput): string[] {
   const s = t(input.lang);
@@ -172,9 +187,7 @@ export function helloFeatureLines(input: GroupHelloInput): string[] {
   const facts = input.clubFacts ?? NO_HELLO_CLUB_FACTS;
   const tag = s.sj_hello_optional({ organiser: input.organiser });
   const opt = (line: string, on: boolean) => (on ? line : withOptionalTag(line, tag));
-  // Rating DMs go to the confirmed players (bot-scheduler.ts 6b), which a
-  // club has only when it tracks attendance or reads a pasted squad.
-  const ratingsOn = c.playerRating && (c.attendance || c.squadFromList);
+  const ratingsOn = helloRatingsOn(c);
   const organisers = c.organisersAnnounce === true;
   const teams = organisers && c.teamBalancing ? s.sj_hello_teams_organisers : opt(s.sj_hello_teams, c.teamBalancing);
   // The players vote on their rating link, so a players' vote needs the
@@ -207,8 +220,7 @@ export function buildGroupHello(input: GroupHelloInput): string {
   // share (bot-scheduler.ts `toOrganisers`), so "I post it here" is not
   // said and the opening says the organisers share them.
   const organisers = c.organisersAnnounce === true;
-  const shareList = organisers && c.attendance && !monthly;
-  const shareTeams = organisers && c.teamBalancing;
+  const { list: shareList, teams: shareTeams } = helloOrganisersShare(c);
   const dayTime = (v: HelloDayTime) => ({ day: s.wd_weekday({ dow: v.day }), time: v.time });
   const lines: string[] = [];
 

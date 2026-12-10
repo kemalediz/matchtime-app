@@ -502,6 +502,19 @@ export default async function AdminGuidePage() {
         them off future matches. While anyone is waiting, you get one DM a day
         reminding you.
       </p>
+      <p id="welcome-dm" data-testid="guide-welcome-dm">
+        <strong>Their welcome message.</strong>{" "}The first time someone
+        joins your players&apos; group, MatchTime sends them one private
+        message about how the group works, in your club&apos;s language. It
+        has a line for each feature you have switched on in Settings (In and
+        Out, the bench, the list, teams, ratings and Man of the Match, match
+        fees, bringing a friend, reminders) and nothing about the ones that
+        are off, so changing a setting changes what the next new player
+        reads. Each player gets it once per club. A player coming back after
+        leaving, and organisers, don&apos;t get it, and nothing is sent for a
+        join in your organisers&apos; group. A join between 22:00 and 08:00
+        waits until 08:00. You still get your own message that they joined.
+      </p>
       <p>
         A player you remove here won&apos;t be brought back into your games
         as a guest through the MatchTime player pool or a friend&apos;s link.

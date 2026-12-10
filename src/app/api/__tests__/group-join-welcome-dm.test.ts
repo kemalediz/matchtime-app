@@ -1,0 +1,93 @@
+/**
+ * The group-join route hands the new player welcome DM (10 Dec 2026) the
+ * join it saw: a brand-new number is "new", a known user's first
+ * membership (a guest made a member included) is "first", a member coming
+ * back is "rejoined" and an already active member is "already-active",
+ * which the rules turn away. A join in a group that is not a club's
+ * players' group (the admin group, HQ) never reaches it.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({
+  organisation: { findFirst: vi.fn() },
+  user: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  membership: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+}));
+vi.mock("@/lib/db", () => ({ db }));
+vi.mock("@/lib/admin-channel", () => ({ sendAdminNotice: vi.fn() }));
+vi.mock("@/lib/placeholder-link", () => ({ linkJoinerToPlaceholder: vi.fn(async () => ({ kind: "none" })) }));
+const invites = vi.hoisted(() => ({ adoptGuestWhoJoined: vi.fn(async () => true), closeInvitationsOnJoin: vi.fn(async () => 0) }));
+vi.mock("@/lib/pool/club-invitation", () => invites);
+const welcome = vi.hoisted(() => ({ queueWelcomeDm: vi.fn(async () => "queued") }));
+vi.mock("@/lib/welcome-dm", () => welcome);
+
+import { POST } from "@/app/api/whatsapp/group-join/route";
+
+const KEY = "test-key";
+
+function req(groupId = "players@g.us"): Request {
+  return new Request("http://x/api/whatsapp/group-join", {
+    method: "POST",
+    headers: { "x-api-key": KEY, "content-type": "application/json" },
+    body: JSON.stringify({ groupId, phones: ["+447700900123"] }),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  process.env.WHATSAPP_API_KEY = KEY;
+  db.organisation.findFirst.mockImplementation(async ({ where }: { where: { whatsappGroupId: string } }) =>
+    where.whatsappGroupId === "players@g.us" ? { id: "sutton", name: "Sutton FC", language: "en" } : null,
+  );
+  db.user.findUnique.mockResolvedValue({ id: "liam", name: "Liam", email: "l@x" });
+  db.membership.create.mockResolvedValue({});
+  db.membership.update.mockResolvedValue({});
+});
+
+describe("group-join: the welcome DM", () => {
+  it("a known user's first membership here: 'first'", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    await POST(req());
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledWith({ orgId: "sutton", userId: "liam", join: "first", now: expect.any(Date) });
+  });
+
+  it("a number MatchTime has never seen: 'new'", async () => {
+    db.user.findUnique.mockResolvedValue(null);
+    db.user.create.mockResolvedValue({ id: "u-new", name: null, email: "wa@x" });
+    db.membership.findUnique.mockResolvedValue(null);
+    await POST(req());
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-new", join: "new" }));
+  });
+
+  it("a guest made a member by joining (Liam, Sutton FC): 'first'", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, role: "PLAYER", guestMatchId: "tue", guestFromOrgId: null, guestVia: "pool" });
+    await POST(req());
+    expect(welcome.queueWelcomeDm).toHaveBeenCalledWith(expect.objectContaining({ join: "first" }));
+  });
+
+  it("a member who had left and rejoins: handed over as 'rejoined' (the rules send nothing)", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: new Date("2026-11-01"), role: "PLAYER", guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    await POST(req());
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalledWith(expect.objectContaining({ join: "first" }));
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalledWith(expect.objectContaining({ join: "new" }));
+  });
+
+  it("an already active member (a repeat event): no welcome", async () => {
+    db.membership.findUnique.mockResolvedValue({ id: "m1", leftAt: null, role: "PLAYER", guestMatchId: null, guestFromOrgId: null, guestVia: null });
+    await POST(req());
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
+  });
+
+  it("a join in a group that is not a club's players' group (HQ): ignored, no welcome", async () => {
+    const res = await (await POST(req("hq@g.us"))).json();
+    expect(res.ignored).toBe("unknown-or-disabled-group");
+    expect(welcome.queueWelcomeDm).not.toHaveBeenCalled();
+  });
+
+  it("a welcome that fails never fails the join", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    welcome.queueWelcomeDm.mockRejectedValueOnce(new Error("boom"));
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+  });
+});

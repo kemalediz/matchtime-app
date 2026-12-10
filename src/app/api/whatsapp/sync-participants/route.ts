@@ -13,6 +13,11 @@
  * autonomous onboarding, 2026-06-12). This route is the thin
  * org-lookup + auth wrapper.
  *
+ * A first-time joiner the read finds (a join event that was missed) gets
+ * the new player welcome DM (10 Dec 2026, src/lib/welcome-dm.ts), only for
+ * a club read before and a handful at once (`sweepMayWelcome`). The
+ * roster import at club approval (club-approval.ts) welcomes nobody.
+ *
  * Auth via WHATSAPP_API_KEY same as the rest of /api/whatsapp/*.
  */
 import { NextResponse } from "next/server";
@@ -21,6 +26,8 @@ import {
   importParticipants,
   type SnapshotParticipant,
 } from "@/lib/participant-sync";
+import { queueWelcomeDm } from "@/lib/welcome-dm";
+import { sweepMayWelcome } from "@/lib/welcome-dm-rules";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
@@ -41,17 +48,36 @@ export async function POST(request: Request) {
 
   const org = await db.organisation.findFirst({
     where: { whatsappGroupId: body.groupId, whatsappBotEnabled: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, lastParticipantSweepAt: true },
   });
   if (!org) {
     return NextResponse.json({ ok: true, ignored: "unknown-group" });
   }
 
+  const now = new Date();
   const result = await importParticipants(org.id, body.participants);
+
+  // The new player welcome DM (10 Dec 2026) for a join whose event was
+  // missed, never a blast: only a club read before, and only a handful of
+  // first joins in one read (`sweepMayWelcome`). Once ever per player.
+  const firstJoins = result.firstJoinUserIds ?? [];
+  let welcomed = 0;
+  if (sweepMayWelcome({ sweptBefore: org.lastParticipantSweepAt != null, firstJoins: firstJoins.length })) {
+    for (const userId of firstJoins) {
+      try {
+        if ((await queueWelcomeDm({ orgId: org.id, userId, join: "first", now })) === "queued") welcomed++;
+      } catch (err) {
+        console.error(`[sync-participants] org ${org.id}: welcome DM failed:`, err instanceof Error ? err.message : "failed");
+      }
+    }
+  } else if (firstJoins.length > 0) {
+    console.log(`[sync-participants] org ${org.id}: ${firstJoins.length} first join(s), no welcome (${org.lastParticipantSweepAt ? "too many at once" : "first read"})`);
+  }
 
   return NextResponse.json({
     ok: true,
     org: org.name,
     ...result,
+    welcomed,
   });
 }

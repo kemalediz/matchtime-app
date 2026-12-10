@@ -159,6 +159,11 @@ const guestVenueEn = (v: string | null | undefined): string => (v?.trim() ? ` at
  *  HQ notices end with. */
 const en_tagHow ="To tag me, type *@* and pick *Match Time* from the list.";
 
+/** "help players" in HQ (10 Dec 2026): the new player welcome DM
+ *  (welcome-dm-rules.ts), in the weekly and the monthly topic alike. */
+const HQ_HELP_WELCOME_EN =
+  "👋 Someone who joins the players' group for the first time gets one DM from me on how the group works, with a line for each feature you have switched on. A join between 22:00 and 08:00 waits until 08:00. Organisers and players coming back don't get it.";
+
 export const en = {
   // ── shared fragments ─────────────────────────────────────────────
 
@@ -1617,6 +1622,7 @@ export const en = {
         lines.push(`👤 Share a guest's WhatsApp contact here, then *"@Match Time add him for tonight"*: I add him as a guest (in, or on the bench if it's full) and DM him the time, the venue and the fee.`);
       }
       if (p.picks) lines.push(`🙋 When I ask you to pick who plays, tag me with the numbers or names from my list, or *ALL* or *NONE* (for example *@Match Time 2 3*).`);
+      if (p.squad) lines.push(HQ_HELP_WELCOME_EN);
     }
     if (p.topic === "game") {
       if (p.squad) lines.push(`❌ *"@Match Time cancel Friday"*, *"@Match Time it's back on"*: call the next match off or back on, and I tell the players' group.`);
@@ -1670,6 +1676,7 @@ export const en = {
               : `🌍 A place still open? Ask nearby players from the MatchTime player pool from the match page.`,
           ]
         : []),
+      HQ_HELP_WELCOME_EN,
     ].join("\n"),
 
   // ── The safe YES in the admin group (2026-10-16, admin-group-confirm-rules.ts) ──

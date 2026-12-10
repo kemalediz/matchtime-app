@@ -30,6 +30,16 @@ export default function PlayerGuidePage() {
         last hour before kickoff).
       </p>
 
+      <h3 id="welcome-dm">New to the group? Your welcome message</h3>
+      <p data-testid="guide-welcome-dm">
+        The first time you join a club&apos;s players&apos; group, MatchTime
+        sends you one private message about how that group works: how to say
+        In or Out, the bench, the list, and a line for each thing your club
+        uses, like teams, ratings, match fees and reminders. It only mentions
+        what your club has switched on. You get it once per club. If you join
+        between 22:00 and 08:00, it arrives at 08:00.
+      </p>
+
       {/* ───────────────────────────────────────────────── */}
       <h2 id="signup">1. Saying you&apos;re in</h2>
 

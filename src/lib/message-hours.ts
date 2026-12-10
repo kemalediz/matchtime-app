@@ -51,6 +51,10 @@
  *   - the times an organiser may choose for the weekly deadlines
  *     (weekly-deadlines.ts `SETTING_EARLIEST`, `SETTING_LATEST`).
  *
+ * ITS OWN WINDOW: the new player welcome DM (welcome-dm-rules.ts; Kemal,
+ * approved 10 Dec 2026 22:08), held from 22:00 to 08:00 London whatever
+ * the club's quiet hours say: `WELCOME_DM_QUIET_HOURS` below.
+ *
  * NEVER held: a match's pay links (Kemal, 8 Dec 2026, "people forget to
  * pay in the next morning"). They go the moment the collector confirms the
  * amount, at any hour (the release in the payment flow sets no send time).
@@ -86,6 +90,14 @@ export const DEFAULT_QUIET_HOURS: Readonly<QuietHours> = Object.freeze({
   from: QUIET_HOURS_DEFAULT_FROM,
   to: MESSAGE_HOURS_FROM_TIME,
 });
+
+/**
+ * The new player welcome DM's own hold (Kemal, approved 10 Dec 2026 22:08,
+ * the mock-up board's rule 4): a join between 22:00 and 08:00 London waits
+ * until 08:00, for every club, whatever its quiet hours setting. Read
+ * through `messageHoursSendAfter` (welcome-dm-rules.ts).
+ */
+export const WELCOME_DM_QUIET_HOURS: Readonly<QuietHours> = Object.freeze({ enabled: true, from: "22:00", to: "08:00" });
 
 /**
  * A NEW club starts with quiet hours OFF (Kemal, 2026-10-31); its times

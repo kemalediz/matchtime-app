@@ -32,6 +32,12 @@
  *      brand-new number, a known user's FIRST membership here ("joined"),
  *      or a membership that had left ("rejoined"). Already-active members
  *      don't spam admins. In the club's language (src/lib/join-dm.ts).
+ *   7. The new player welcome DM (Kemal, approved 10 Dec 2026): a
+ *      first-time joiner (step 6's "new" or "first") gets one DM about how
+ *      the group works, built from the club's settings, once ever, held
+ *      from 22:00 to 08:00 London (src/lib/welcome-dm.ts). Never a rejoin,
+ *      never an organiser. This route only serves the players' group
+ *      (`whatsappGroupId`), so a join in the admin group gets nothing.
  *
  * Accepts `{ groupId, phones: string[] }` so a single event carrying
  * several added recipients gets one round-trip.
@@ -45,6 +51,7 @@ import { composeJoinDm, joinDmPath, type JoinDmInput, type JoinLinkNote } from "
 import { usableWhatsAppName } from "@/lib/resolve-sender";
 import { isGuestMembership } from "@/lib/guest-membership";
 import { adoptGuestWhoJoined, closeInvitationsOnJoin } from "@/lib/pool/club-invitation";
+import { queueWelcomeDm } from "@/lib/welcome-dm";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
@@ -224,6 +231,15 @@ export async function POST(request: Request) {
         nextPath: joinDmPath(input),
         text: (url) => composeJoinDm(org.language, input, url),
       });
+
+      // Step 7: the player's own welcome (10 Dec 2026), once ever, for a
+      // first-time joiner only: the rules turn away a rejoin, an organiser
+      // and a joiner with no phone (welcome-dm-rules.ts).
+      try {
+        await queueWelcomeDm({ orgId: org.id, userId: user.id, join: created ? "new" : rejoined ? "rejoined" : "first", now });
+      } catch (err) {
+        console.error(`[group-join] org ${org.id}: welcome DM failed:`, err instanceof Error ? err.message : "failed");
+      }
     }
 
     results.push({
