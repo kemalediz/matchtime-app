@@ -197,6 +197,21 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
   }
 }
 
+/**
+ * Does he hold an offer a plain yes or no may be meant for: one that went
+ * to his number and is not over (open, or a place he holds), exactly the
+ * offers this reader's own scope counts as live (`replyScope`). For the
+ * pool's club invitation reminder (`guest-invite-reply.ts`), which must
+ * never take a yes meant for an earlier offer (review of 40faf6e8). No
+ * model.
+ */
+export async function hasLivePoolOffer(userId: string, now: Date = new Date()): Promise<boolean> {
+  const profile = await db.poolProfile.findUnique({ where: { userId }, select: { user: { select: { phoneNumber: true } } } });
+  const his = digitsOf(profile?.user?.phoneNumber);
+  if (!his) return false;
+  return (await loadReplyOffers(userId, his, null, now)).some((o) => o.state !== "ended");
+}
+
 /** His delivered offers in the window and the places he holds, newest
  *  first, each only if it went to his number. */
 async function loadReplyOffers(userId: string, his: string, quotedId: string | null, now: Date): Promise<LoadedReplyOffer[]> {

@@ -70,3 +70,13 @@ describe("the bench offer stands aside for the invite question (review of 4a5795
     expect(block).toMatch(/if \(forInvite\) claimant = null;/);
   });
 });
+
+describe("one invite check per DM for a bench claimant (review of 40faf6e8, 3)", () => {
+  it("the bench step tells the check an open bench offer is his, and step 1b is skipped when that check already said no", () => {
+    const guardAt = at("dmAnswersInviteQuestion({");
+    expect(src.slice(guardAt, guardAt + 300)).toMatch(/benchOfferOpen: true/);
+    const stepAt = at("answerGuestInviteReply({");
+    const before = src.slice(src.lastIndexOf("if (!codedAsk", stepAt), stepAt);
+    expect(before).toMatch(/inviteCheck !== false/);
+  });
+});

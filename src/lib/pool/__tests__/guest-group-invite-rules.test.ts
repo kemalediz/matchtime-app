@@ -18,6 +18,10 @@ import {
   parseGuestJoinAboutKey,
   laterTakeBackOpen,
   GUEST_INVITE_TAKE_BACK_HOURS,
+  TYPED_QUESTION_PURPOSES,
+  typedReplyOrigins,
+  typedPlayerAnswer,
+  typedAnswerLine,
 } from "../guest-group-invite-rules";
 import { isGuestGroupInviteEnabled } from "../../guest-group-invite-flag";
 
@@ -293,5 +297,48 @@ describe("taking back a not now (Kemal, 8 Dec 2026: within 24 hours)", () => {
     expect(laterTakeBackOpen(row({ status: "open" }), at(1))).toBe(false);
     expect(laterTakeBackOpen(row({ closedAt: null }), at(1))).toBe(false);
     expect(laterTakeBackOpen(row(), at(-1))).toBe(false);
+  });
+});
+
+// ── The pool's own club invitation answered in words (T-typed-yes, 10 Dec
+//    2026: Liam typed "Yes" to the after-game question and nothing happened) ──
+
+describe("which club invitation questions a typed answer may answer", () => {
+  it("the pool's after-game question always; the guest's only with its flow on; an organiser's Invite to club never (its yes sends the link at once, review of 40faf6e8)", () => {
+    expect([...typedReplyOrigins(true)].sort()).toEqual(["after-game", "guest-after-game"]);
+    expect([...typedReplyOrigins(false)].sort()).toEqual(["after-game"]);
+  });
+  it("the question and the daily reminder are both the question; MatchTime's own reply line is not", () => {
+    expect([...TYPED_QUESTION_PURPOSES].sort()).toEqual(["club-invite-ask", "club-invite-reminder"]);
+  });
+});
+
+describe("what a typed reading does, by the invitation's origin", () => {
+  it("yes is Join and no is No thanks on every question", () => {
+    for (const origin of ["guest-after-game", "after-game"]) {
+      expect(typedPlayerAnswer(origin, "yes")).toBe("join");
+      expect(typedPlayerAnswer(origin, "no")).toBe("no");
+    }
+  });
+  it("'not now' is the guest's Not now; the pool's questions have no Not now, so it changes nothing there", () => {
+    expect(typedPlayerAnswer("guest-after-game", "later")).toBe("later");
+    expect(typedPlayerAnswer("after-game", "later")).toBeNull();
+  });
+});
+
+describe("the one line back after a typed answer", () => {
+  it("the guest's lines as before", () => {
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "waiting-club", firmNo: false })).toBe("reply_yes_waiting");
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "declined", firmNo: false })).toBe("reply_no");
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "declined", firmNo: true })).toBe("reply_no_firm");
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "later", firmNo: false })).toBe("reply_later");
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "later-last", firmNo: false })).toBe("reply_later_last");
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "link-sent", firmNo: false })).toBeNull();
+    expect(typedAnswerLine({ origin: "guest-after-game", result: "passed-on", firmNo: false })).toBeNull();
+  });
+  it("the pool's after-game question: he played, the organisers are asked on his yes", () => {
+    expect(typedAnswerLine({ origin: "after-game", result: "waiting-club", firmNo: false })).toBe("reply_yes_waiting");
+    expect(typedAnswerLine({ origin: "after-game", result: "declined", firmNo: false })).toBe("reply_no");
+    expect(typedAnswerLine({ origin: "after-game", result: "link-sent", firmNo: false })).toBeNull();
   });
 });

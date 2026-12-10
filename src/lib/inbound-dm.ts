@@ -399,6 +399,10 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
     if (paid) return NextResponse.json({ ok: true, ...paid });
   }
 
+  // The bench step's invite check, when it ran (a bench claimant): true or
+  // false, else null. Step 1b reuses a false rather than reading again.
+  let inviteCheck: boolean | null = null;
+
   // ── Bench-confirmation DM reply ──────────────────────────────────
   //   Added 2026-05-18 (Kemal): when a slot opens we now DM the
   //   bencher as well as tagging them in the group, because benchers
@@ -461,16 +465,20 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
         if (pick) claimant = { id: pick.user.id, matchId: pick.matchId };
       }
 
-      // A bare yes to the guest group invite question (the newest DM to
-      // him, or the one he swipe-replied to) is not an answer to the
-      // offer: the bench step stands aside and step 1b reads it. Off with
-      // the guest invite flag, and no reads then.
+      // A bare yes to a club's group invite question (the guest's, or the
+      // pool's after-game question and its reminders; the newest DM to him,
+      // or the one he swipe-replied to) is not an answer to the offer: the
+      // bench step stands aside and step 1b reads it. The guest's question
+      // only with the guest invite flag on. The pool's daily reminder never
+      // takes a plain yes from his open bench offer (`benchOfferOpen`): only
+      // a swipe-reply to it does.
       if (claimant) {
         const forInvite = await import("@/lib/pool/guest-invite-reply")
           .then(({ dmAnswersInviteQuestion }) =>
-            dmAnswersInviteQuestion({ userId: claimant!.id, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv }),
+            dmAnswersInviteQuestion({ userId: claimant!.id, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv, benchOfferOpen: true }),
           )
           .catch(() => false);
+        inviteCheck = forInvite;
         if (forInvite) claimant = null;
       }
 
@@ -772,7 +780,14 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   //   (`answerAsPlayer`, the admin group's YES, `answerAsClub`), so a
   //   guest's yes is only his: the organisers must still agree.
   //
-  //   PLACEMENT. Behind GUEST_GROUP_INVITE_ENABLED, and only for an open
+  //   The pool's own after-game question too (10 Dec 2026), and its daily
+  //   reminders, read the same way and answered through the same
+  //   `answerAsPlayer` on the pool's switch as this request resolves it
+  //   (`poolEnv`); a plain DM is left to a live pool offer or his open bench
+  //   offer when he has one (only a swipe-reply to the question answers it).
+  //
+  //   PLACEMENT. The guest's and organisers' questions behind
+  //   GUEST_GROUP_INVITE_ENABLED (the pool's always), and only for an open
   //   question that went to this number AND is the message he answers: the
   //   one he swipe-replied to, else MatchTime's newest DM to him on any
   //   queue (`inviteQuestionAnswered`). That fact puts it ahead of every
@@ -784,15 +799,27 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
   //   keeps his plain reply away from here, and a reading that is not a
   //   clear yes or no carries on below untouched. A "stop messaging me" is
   //   "neither" here, so the subscription step below still takes it. The
-  //   coded partner ask owns its DM. For anybody with no question out: the
-  //   flag check, then one indexed read of his open invitations, and a
-  //   membership read; the organisers' DM copies (a BotJob read by phone)
-  //   are read only for an owner or admin of a club. No model.
-  if (!codedAsk) {
+  //   coded partner ask owns its DM. For anybody with no question out: one
+  //   read of his open invitations by user (and, with the guest flag on, a
+  //   membership read); with one out, his recent DMs by phone (indexed on
+  //   phone and sentAt). A bench claimant was already checked by the bench
+  //   step: a "no" there is reused, not read again (`inviteCheck`). The
+  //   organisers' DM copies (a BotJob read by phone) are read only for an
+  //   owner or admin of a club. No model.
+  if (!codedAsk && inviteCheck !== false) {
     // A module that fails to load costs this step, never the DM.
     const invite = await import("@/lib/pool/guest-invite-reply")
       .then(({ answerGuestInviteReply }) =>
-        answerGuestInviteReply({ userId: user.id, text, waMessageId, phones: [phone, senderAltPhone], quote: inviteQuote, env: inviteEnv }),
+        answerGuestInviteReply({
+          userId: user.id,
+          text,
+          waMessageId,
+          phones: [phone, senderAltPhone],
+          quote: inviteQuote,
+          env: inviteEnv,
+          poolEnv: () => poolEnvForApiRequest(request, inviteEnv),
+          benchOfferOpen: inviteCheck !== null,
+        }),
       )
       .catch((err) => {
         console.error("[inbound-dm] guest invite reply step failed:", err instanceof Error ? err.message : "failed");

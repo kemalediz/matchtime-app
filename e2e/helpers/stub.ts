@@ -518,6 +518,19 @@ export function clearPoolReplyStub(): void {
   rmSync(`${E2E.POOL_REPLY_STUB_FILE}.calls`, { force: true });
 }
 
+/** The club GROUP INVITE reply stub (10 Dec 2026): his reply to a club's
+ *  "join our group?" question → "yes" | "no" | "later" | "neither", or
+ *  "low:<answer>" for an unsure reading. `{}` means "neither". */
+export function setInviteReplyStub(stub: { bodies?: Record<string, string>; fail?: string[] }): void {
+  mkdirSync(path.dirname(E2E.INVITE_REPLY_STUB_FILE), { recursive: true });
+  writeFileSync(E2E.INVITE_REPLY_STUB_FILE, JSON.stringify(stub, null, 2));
+}
+
+export function clearInviteReplyStub(): void {
+  setInviteReplyStub({});
+  rmSync(`${E2E.INVITE_REPLY_STUB_FILE}.calls`, { force: true });
+}
+
 /** The user turns a DM classifier stub was asked about, oldest first. */
 export function stubCalls(file: string): Array<{ label: string; user: string }> {
   try {

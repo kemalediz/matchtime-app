@@ -142,6 +142,10 @@ export const E2E = {
    *  which saves no name and asks again. */
   VOLUNTEER_NAME_STUB_FILE: path.join(REPO_ROOT, ".e2e", "volunteer-name-stub.json"),
   POOL_REPLY_STUB_FILE: path.join(REPO_ROOT, ".e2e", "pool-reply-stub.json"),
+  /** The club GROUP INVITE reply stub (10 Dec 2026, `lib/pool/invite-reply-reader.ts`):
+   *  his reply to a club's "join our group?" question → "yes" | "no" |
+   *  "later" | "neither" | "low:<answer>". Absent or `{}` → "neither". */
+  INVITE_REPLY_STUB_FILE: path.join(REPO_ROOT, ".e2e", "invite-reply-stub.json"),
   /** The CALL-OFF stub file (2026-10-29, `lib/calloff-reader.ts`): an
    *  organiser's untagged group message → "calloff", his DM reply to the
    *  offer → "yes" | "no". Absent or `{}` → no call-off and "other". */
@@ -281,6 +285,7 @@ export function buildTestEnv(): Record<string, string> {
     MT_TEST_ROSTER_SURVEY_STUB_FILE: E2E.ROSTER_SURVEY_STUB_FILE,
     MT_TEST_VOLUNTEER_NAME_STUB_FILE: E2E.VOLUNTEER_NAME_STUB_FILE,
     MT_TEST_POOL_REPLY_STUB_FILE: E2E.POOL_REPLY_STUB_FILE,
+    MT_TEST_INVITE_REPLY_STUB_FILE: E2E.INVITE_REPLY_STUB_FILE,
     MT_TEST_CALLOFF_STUB_FILE: E2E.CALLOFF_STUB_FILE,
     MT_TEST_MONTHLY_READER_STUB_FILE: E2E.MONTHLY_READER_STUB_FILE,
     MT_TEST_HQ_SQUAD_READER_STUB_FILE: E2E.HQ_SQUAD_READER_STUB_FILE,
@@ -400,6 +405,9 @@ export function buildTestEnv(): Record<string, string> {
     // saves a name and puts him in a squad.
     env.MT_TEST_VOLUNTEER_NAME_STUB_FILE = "";
     env.MT_TEST_POOL_REPLY_STUB_FILE = "";
+    // And for the club group invite reply reader (10 Dec 2026), which
+    // answers a club's "join our group?" question from his reply.
+    env.MT_TEST_INVITE_REPLY_STUB_FILE = "";
     // And for the untagged call-off reader (2026-10-29), which DMs an
     // organiser and, on his yes, cancels a game.
     env.MT_TEST_CALLOFF_STUB_FILE = "";

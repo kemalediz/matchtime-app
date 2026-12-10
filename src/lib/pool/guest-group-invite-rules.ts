@@ -32,7 +32,7 @@
  * joins (`adoptGuestWhoJoined`, group-join).
  */
 import { formatLondon, londonDateTimeToUtc } from "../london-time";
-import { blocksAfterGameAsk } from "./club-invitation-rules";
+import { blocksAfterGameAsk, REMINDED_ORIGINS } from "./club-invitation-rules";
 import type { InviteToClubState } from "./club-invite";
 import type { ClubInvitationOrigin } from "./vocab";
 
@@ -201,6 +201,57 @@ export function inviteQuestionAnswered(a: {
   if (!newest) return null;
   if (a.newestOtherDmAt && a.newestOtherDmAt.getTime() > newest.sentAt.getTime()) return null;
   return { key: newest.key, quoted: false };
+}
+
+// ── The pool's own club invitation, answered in words too (10 Dec 2026:
+//    Liam typed "Yes" to Sutton FC's after-game question and its reminder,
+//    and nothing happened) ──────────────────────────────────────────────
+
+/**
+ * The questions a typed answer may answer, by the invitation's origin: the
+ * pool's after-game question always (the DM itself says "answer here" and
+ * his page takes the answer whatever the switches), the guest's question
+ * only with its own flow on. NOT an organiser's Invite to club (review of
+ * 40faf6e8): the club already said yes, so his yes sends the link at once,
+ * and the reader's prompt (a guest who played; a wrong yes is cheap because
+ * the other side must still agree) does not hold for it. (pure)
+ */
+export const POOL_TYPED_ORIGIN = "after-game" as const satisfies (typeof REMINDED_ORIGINS)[number];
+
+export function typedReplyOrigins(guestFlowOn: boolean): readonly string[] {
+  return guestFlowOn ? [GUEST_INVITE_ORIGIN, POOL_TYPED_ORIGIN] : [POOL_TYPED_ORIGIN];
+}
+
+/** The DMs that ARE the question: the first ask and the daily reminder
+ *  (T562). MatchTime's own reply line (`club-invite-reply`) is not one. */
+export const TYPED_QUESTION_PURPOSES = ["club-invite-ask", "club-invite-reminder"] as const;
+
+/**
+ * What a clear reading does: the tap it stands for on My invitations. Only
+ * the guest's question has a Not now; the pool's questions have Join and
+ * No thanks only, so a "not now" there is no tap at all (null: nothing
+ * changes, the DM carries on, the question stays open). (pure)
+ */
+export function typedPlayerAnswer(origin: string, answer: "yes" | "no" | "later"): "join" | "no" | "later" | null {
+  if (answer === "yes") return "join";
+  if (answer === "no") return "no";
+  return isGuestInviteOrigin(origin) ? "later" : null;
+}
+
+export type TypedAnswerLineKey = "reply_yes_waiting" | "reply_no" | "reply_no_firm" | "reply_later" | "reply_later_last";
+
+/**
+ * His one line back (`guest-group-invite` copy), the same for the guest's
+ * question and the pool's after-game question (he played, and on his yes
+ * the organisers are asked), or null when the link (or "passed on") is
+ * already on its way. (pure)
+ */
+export function typedAnswerLine(a: { origin: string; result: string; firmNo: boolean }): TypedAnswerLineKey | null {
+  if (a.result === "waiting-club") return "reply_yes_waiting";
+  if (a.result === "declined") return a.firmNo ? "reply_no_firm" : "reply_no";
+  if (a.result === "later") return "reply_later";
+  if (a.result === "later-last") return "reply_later_last";
+  return null;
 }
 
 // ── "Not now" (Kemal, 8 Dec 2026: a guest who says "not now" should be

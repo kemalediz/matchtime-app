@@ -20,6 +20,8 @@
  *                  "I'm out for Thursday" is left alone, the question open
  *   the organiser  of a club with no admin group, asked by DM: "yes go
  *                  ahead" is the club's yes, and the link goes to him
+ *   the pool       (10 Dec 2026, Liam): a plain "Yes" to the pool's own
+ *                  after-game reminder is his Join, the guest flow off
  */
 import { scenario, scenarios, liveOnly, expect } from "./fixtures";
 import { openClub } from "./offers-world";
@@ -27,6 +29,7 @@ import { PASTED, invitationsOf, pasteLink, playedGuest, type PlayedGuest } from 
 import type { PoolClub, PoolWorld } from "./world";
 import { nextMsgId } from "../group";
 import { guestGroupInviteCopy } from "../../../src/lib/i18n/guest-group-invite";
+import { inviteCopy } from "../../../src/lib/i18n/pool-invite";
 
 const ON = { "x-mt-test-guest-invite": "1" };
 const digits = (phone: string) => phone.replace(/\D/g, "");
@@ -130,5 +133,30 @@ scenarios("the group invite question answered in words (live model)", () => {
     const link = pool.sent.filter((m) => m.purpose === "club-invite-link");
     expect(link.map((m) => m.to)).toEqual(["sam"]);
     expect(link[0].text).toContain(PASTED);
+  });
+
+  scenario("the pool's after-game reminder (guest flow off): a plain 'Yes' is his Join, the organisers asked", async ({ pool }) => {
+    liveOnly();
+    const sfc = await openClub(pool, "sfc", { name: "Sutton Football Club", hq: true });
+    await pasteLink(pool, sfc);
+    const liam = await playedGuest(pool, sfc, "liam", { name: "Liam Hart" });
+    const id = `sim-inv-${nextMsgId()}`;
+    await pool.db.run(`INSERT INTO "ClubInvitation" (id, "orgId", "userId", "matchId", origin, "updatedAt") VALUES ($1, $2, $3, $4, 'after-game', now())`, [id, sfc.group.orgId, liam.userId, liam.matchId]);
+    await pool.db.run(`UPDATE "PlatformJob" SET "sentAt" = now() - interval '3 days' WHERE phone = $1 AND "sentAt" IS NOT NULL`, [digits(liam.phone)]);
+    await pool.db.run(`UPDATE "BotJob" SET "sentAt" = now() - interval '3 days' WHERE phone = $1 AND "sentAt" IS NOT NULL`, [digits(liam.phone)]);
+    const c = inviteCopy("en");
+    for (const [purpose, text, ago] of [
+      ["club-invite-ask", c.ask_after_game({ club: sfc.name, day: "Tue 8 Dec", link: "https://matchtime.ai/r/SIGNED" }), "1 day"],
+      ["club-invite-reminder", c.remind_after_game({ club: sfc.name, link: "https://matchtime.ai/r/SIGNED2" }), "1 minute"],
+    ] as const) {
+      await pool.db.run(
+        `INSERT INTO "PlatformJob" (id, kind, phone, text, purpose, "refId", status, "sentAt", "waMessageId", "updatedAt") VALUES ($1, 'dm', $2, $3, $4, $5, 'sent', now() - $6::interval, $7, now())`,
+        [`sim-pj-${nextMsgId()}`, digits(liam.phone), text, purpose, id, ago, `wamid-${purpose}-${id}`],
+      );
+    }
+    await pool.collect();
+    const ex = await liam.dm("Yes", { headers: { "x-mt-test-guest-invite": "0", "x-mt-test-pool-open": "1" } });
+    expect(ex.json).toMatchObject({ handled: "guest-invite-yes", outcome: "waiting-club", invitationId: id });
+    expect(await invitationsOf(pool, sfc, liam)).toMatchObject([{ status: "open", origin: "after-game", playerYesAt: expect.any(Date) }]);
   });
 });

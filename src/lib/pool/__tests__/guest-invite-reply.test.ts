@@ -36,6 +36,8 @@ vi.mock("../../platform-jobs", () => jobs);
 vi.mock("../guest-group-invite-notify", () => ({ guestLanguageFor: vi.fn(async () => "en") }));
 vi.mock("../../ai-budget", () => ({ withOrgAiBudget: (_org: string, fn: () => unknown) => fn() }));
 vi.mock("../links", () => ({ buildPoolInvitationsLink: vi.fn(async () => "https://mt.test/r/inv") }));
+const offers = vi.hoisted(() => ({ hasLivePoolOffer: vi.fn(async () => false) }));
+vi.mock("../reply", () => offers);
 
 import { answerGuestInviteReply, dmAnswersInviteQuestion } from "../guest-invite-reply";
 
@@ -43,7 +45,7 @@ const NOW = new Date("2026-12-09T12:00:00Z");
 const ON = { GUEST_GROUP_INVITE_ENABLED: "1" };
 const ASK_TEXT = "⚽ Thanks for playing with *FNF* on Tuesday 8 December ... Just reply yes or no, or answer here: https://mt.test/r/x";
 const askJob = { id: "pj1", refId: "inv1", sentAt: new Date("2026-12-09T10:05:00Z"), waMessageId: "wamid-ask", text: ASK_TEXT, phone: "447700900111" };
-const guestInv = { id: "inv1", orgId: "o1", userId: "u1", org: { name: "FNF", language: "en" } };
+const guestInv = { id: "inv1", orgId: "o1", userId: "u1", status: "open", origin: "guest-after-game", org: { name: "FNF", language: "en" } };
 
 const YES = { answer: "yes", confidence: 0.97, reasoning: "yes" };
 const NO = { answer: "no", confidence: 0.95, reasoning: "no" };
@@ -64,6 +66,7 @@ const guestDm = (text: string, over: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  offers.hasLivePoolOffer.mockResolvedValue(false);
   db.sentNotification.create.mockResolvedValue({});
   db.sentNotification.deleteMany.mockResolvedValue({ count: 1 });
   db.membership.findFirst.mockResolvedValue(null);
@@ -167,7 +170,7 @@ describe("the guest answers in words", () => {
   });
 
   it("two clubs' questions open and a plain yes: nothing is answered, he is asked which", async () => {
-    db.clubInvitation.findMany.mockResolvedValue([guestInv, { id: "inv2", orgId: "o2", userId: "u1", org: { name: "Vets", language: "en" } }]);
+    db.clubInvitation.findMany.mockResolvedValue([guestInv, { ...guestInv, id: "inv2", orgId: "o2", org: { name: "Vets", language: "en" } }]);
     db.platformJob.findMany.mockResolvedValue([askJob, { ...askJob, id: "pj2", refId: "inv2", sentAt: new Date("2026-12-09T09:00:00Z"), waMessageId: "wamid-ask2" }]);
     reader.readInviteReply.mockResolvedValue(YES);
     expect(await guestDm("yes")).toMatchObject({ handled: "guest-invite-which" });
@@ -207,10 +210,12 @@ describe("never capturing a reply meant for something else", () => {
     expect(reader.readInviteReply).not.toHaveBeenCalled();
   });
 
-  it("with the flag off nothing is read at all", async () => {
+  it("with the guest flag off a guest's question is not read (only the pool's own questions are looked for)", async () => {
     guestWorld();
     expect(await guestDm("yes", { env: { GUEST_GROUP_INVITE_ENABLED: "0" } })).toBeNull();
-    expect(db.clubInvitation.findMany).not.toHaveBeenCalled();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    const where = db.clubInvitation.findMany.mock.calls[0][0].where;
+    expect(JSON.stringify(where)).not.toContain("guest-after-game");
   });
 
   it("only a question that went to the number this DM came from", async () => {
@@ -346,10 +351,9 @@ describe("the bench-offer guard: is this DM an answer to an invite question?", (
     guestWorld({ newerBotDm: new Date("2026-12-09T11:00:00Z") });
     expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: ON })).toBe(false);
   });
-  it("no with the flag off, without a read", async () => {
+  it("no for a guest's question with the guest flag off", async () => {
     guestWorld();
     expect(await dmAnswersInviteQuestion({ userId: "u1", phones: ["447700900111"], quote: null, now: NOW, env: { GUEST_GROUP_INVITE_ENABLED: "0" } })).toBe(false);
-    expect(db.clubInvitation.findMany).not.toHaveBeenCalled();
   });
   it("no on a failed read (the bench offer carries on as before)", async () => {
     db.clubInvitation.findMany.mockRejectedValue(new Error("db down"));
@@ -443,7 +447,7 @@ describe("taking back a not now within 24 hours (Kemal, 8 Dec 2026)", () => {
   });
 
   function withOpenVets() {
-    db.clubInvitation.findMany.mockResolvedValue([laterInv, { id: "inv2", orgId: "o2", userId: "u1", status: "open", org: { name: "Vets", language: "en" } }]);
+    db.clubInvitation.findMany.mockResolvedValue([laterInv, { id: "inv2", orgId: "o2", userId: "u1", status: "open", origin: "guest-after-game", org: { name: "Vets", language: "en" } }]);
     db.platformJob.findMany.mockResolvedValue([
       { ...askJob, purpose: "club-invite-ask" },
       ackJob,
@@ -533,5 +537,183 @@ describe("a failure after the delivery marker is written (review finding)", () =
     db.clubInvitation.findMany.mockRejectedValue(new Error("db down"));
     expect(await guestDm("yes")).toBeNull();
     expect(db.sentNotification.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("the pool's own club invitation answered in words (Liam, Sutton FC, 10 Dec 2026)", () => {
+  // The after-game question on 9 Dec 09:00 and the daily reminder on 10 Dec
+  // 09:01; his plain "Yes" at 13:23.
+  const NOW_LIAM = new Date("2026-12-10T13:23:00Z");
+  const PHONE = "447700900333";
+  const ASK = "Enjoyed the game with *Sutton Football Club* on Tue 8 Dec? Want to join their group for future games? Answer here: https://mt.test/r/a";
+  const REMIND = "Still keen to join *Sutton Football Club*'s group for future games? Tap Yes or No here: https://mt.test/r/b";
+  const askPj = { id: "pj-ask", refId: "inv-l", purpose: "club-invite-ask", sentAt: new Date("2026-12-09T09:00:00Z"), waMessageId: "wamid-l-ask", text: ASK, phone: PHONE };
+  const remindPj = { id: "pj-rem", refId: "inv-l", purpose: "club-invite-reminder", sentAt: new Date("2026-12-10T09:01:00Z"), waMessageId: "wamid-l-rem", text: REMIND, phone: PHONE };
+  const poolInv = { id: "inv-l", orgId: "sfc", userId: "liam", status: "open", origin: "after-game", org: { name: "Sutton Football Club", language: "en" } };
+  const OFF = { GUEST_GROUP_INVITE_ENABLED: "0" };
+  const POOL_ENV = { ...OFF, MT_POOL_TEST_RESOLVED: "1" };
+  const poolEnv = vi.fn(async () => POOL_ENV);
+
+  function poolWorld(opts: { inv?: Record<string, unknown>; jobs?: unknown[]; newerPlatformDm?: Date; newerBotDm?: Date } = {}) {
+    db.clubInvitation.findMany.mockResolvedValue([{ ...poolInv, ...(opts.inv ?? {}) }]);
+    db.platformJob.findMany.mockResolvedValue(opts.jobs ?? [askPj, remindPj]);
+    db.platformJob.findFirst.mockResolvedValue(opts.newerPlatformDm ? { sentAt: opts.newerPlatformDm } : null);
+    db.botJob.findFirst.mockResolvedValue(opts.newerBotDm ? { sentAt: opts.newerBotDm } : null);
+  }
+  const liamDm = (text: string, over: Record<string, unknown> = {}) =>
+    answerGuestInviteReply({ userId: "liam", text, waMessageId: "wa-liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF, poolEnv, ...over });
+
+  beforeEach(() => poolEnv.mockClear());
+
+  it("his plain 'Yes' after the reminder is his Join tap: answerAsPlayer join on the pool's resolved switch, one line that the organisers were asked", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    const r = await liamDm("Yes");
+    expect(r).toMatchObject({ handled: "guest-invite-yes", invitationId: "inv-l", outcome: "waiting-club" });
+    expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ invitationId: "inv-l", userId: "liam", answer: "join", env: POOL_ENV }));
+    expect(poolEnv).toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).toHaveBeenCalledTimes(1);
+    expect(jobs.queuePlatformDm.mock.calls[0][0]).toMatchObject({ phone: PHONE, purpose: "club-invite-reply", refId: "inv-l" });
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toBe("👍 Great, I've asked *Sutton Football Club*'s organisers. If they'd like you in the group, I'll let you know here.");
+  });
+
+  it("the question and the reminder are one invitation: never 'which one?'; the reader sees the newest (the reminder), links hidden", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    await liamDm("Yes");
+    const ctx = reader.readInviteReply.mock.calls[0][1];
+    expect(ctx).toMatchObject({ role: "guest", club: "Sutton Football Club", quoted: false, askedAt: remindPj.sentAt });
+    expect(ctx.question).toContain("Still keen to join");
+    expect(ctx.question).toContain("<link>");
+  });
+
+  it("looks for the pool's origins and reads the reminder as a question; MatchTime's question and reminder are never 'another DM'", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(NEITHER);
+    await liamDm("Yes");
+    const invWhere = JSON.stringify(db.clubInvitation.findMany.mock.calls[0][0].where);
+    expect(invWhere).toContain("after-game");
+    expect(invWhere).not.toContain("organiser");
+    expect(db.platformJob.findMany.mock.calls[0][0].where.purpose.in).toEqual(expect.arrayContaining(["club-invite-ask", "club-invite-reminder"]));
+    const excluded = db.platformJob.findFirst.mock.calls[0][0].where.id.notIn as string[];
+    expect([...excluded].sort()).toEqual(["pj-ask", "pj-rem"]);
+  });
+
+  it("'no thanks' is his No thanks, one kind line", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(NO);
+    inv.answerAsPlayer.mockResolvedValue("declined");
+    expect(await liamDm("no thanks")).toMatchObject({ handled: "guest-invite-no", outcome: "declined" });
+    expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ answer: "no" }));
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toBe("👍 No problem. Thanks again for playing with *Sutton Football Club*.");
+  });
+
+  it("'not now': the pool's question has no Not now, so nothing changes and the DM carries on", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(LATER);
+    expect(await liamDm("not now")).toBeNull();
+    expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+    expect(db.sentNotification.deleteMany).toHaveBeenCalledWith({ where: { key: "guest-invite-reply:wa-liam" } });
+  });
+
+  it("an organiser's Invite to club is not read in words (its yes sends the link at once): the DM carries on", async () => {
+    poolWorld({ inv: { origin: "organiser" } });
+    reader.readInviteReply.mockResolvedValue(YES);
+    expect(await liamDm("yes")).toBeNull();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+    expect(JSON.stringify(db.clubInvitation.findMany.mock.calls[0][0].where)).not.toContain("organiser");
+  });
+
+  describe("a yes meant for an earlier live offer is never taken by the reminder (review of 40faf6e8, 1)", () => {
+    it("a live pool offer (Mon 18:00) before the reminder (Tue 09:01): his plain 'Yes' is not read here, and the bench step is not made to stand aside", async () => {
+      poolWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      expect(await liamDm("Yes")).toBeNull();
+      expect(reader.readInviteReply).not.toHaveBeenCalled();
+      expect(offers.hasLivePoolOffer).toHaveBeenCalledWith("liam", NOW_LIAM);
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF })).toBe(false);
+    });
+
+    it("an open bench offer for him (the bench step's own claimant): not read, and the guard says no", async () => {
+      poolWorld();
+      expect(await liamDm("Yes", { benchOfferOpen: true })).toBeNull();
+      expect(reader.readInviteReply).not.toHaveBeenCalled();
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF, benchOfferOpen: true })).toBe(false);
+    });
+
+    it("a swipe-reply to the invitation question is his answer, whatever offer he holds", async () => {
+      poolWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      reader.readInviteReply.mockResolvedValue(YES);
+      inv.answerAsPlayer.mockResolvedValue("waiting-club");
+      expect(await liamDm("Yes", { quote: { id: "wamid-l-rem", text: null, botJobId: null }, benchOfferOpen: true })).toMatchObject({ handled: "guest-invite-yes" });
+      expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: { id: "wamid-l-rem", text: null, botJobId: null }, now: NOW_LIAM, env: OFF, benchOfferOpen: true })).toBe(true);
+    });
+
+    it("the guest's own question is unchanged (its rules already keep a later offer's yes away)", async () => {
+      guestWorld();
+      offers.hasLivePoolOffer.mockResolvedValue(true);
+      reader.readInviteReply.mockResolvedValue(YES);
+      inv.answerAsPlayer.mockResolvedValue("waiting-club");
+      expect(await guestDm("yes", { benchOfferOpen: true })).toMatchObject({ handled: "guest-invite-yes" });
+      expect(offers.hasLivePoolOffer).not.toHaveBeenCalled();
+    });
+  });
+
+  it("a bench or pool offer sent after the reminder keeps his plain yes for itself: not read", async () => {
+    poolWorld({ newerBotDm: new Date("2026-12-10T12:00:00Z") });
+    expect(await liamDm("Yes")).toBeNull();
+    expect(reader.readInviteReply).not.toHaveBeenCalled();
+    expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF })).toBe(false);
+  });
+
+  it("a swipe-reply to the first question is read even after something newer", async () => {
+    poolWorld({ newerPlatformDm: new Date("2026-12-10T12:00:00Z") });
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    expect(await liamDm("Yes", { quote: { id: "wamid-l-ask", text: null, botJobId: null } })).toMatchObject({ handled: "guest-invite-yes" });
+    expect(reader.readInviteReply.mock.calls[0][1]).toMatchObject({ quoted: true, askedAt: askPj.sentAt });
+  });
+
+  it("a pool question and a guest question both open and a plain yes: he is asked which", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([poolInv, { ...poolInv, id: "inv-g", orgId: "o2", origin: "guest-after-game", org: { name: "Vets", language: "en" } }]);
+    db.platformJob.findMany.mockResolvedValue([askPj, remindPj, { ...askPj, id: "pj-g", refId: "inv-g", sentAt: new Date("2026-12-10T08:00:00Z"), waMessageId: "wamid-g" }]);
+    reader.readInviteReply.mockResolvedValue(YES);
+    expect(await liamDm("Yes", { env: ON })).toMatchObject({ handled: "guest-invite-which" });
+    expect(inv.answerAsPlayer).not.toHaveBeenCalled();
+    expect(jobs.queuePlatformDm.mock.calls[0][0].text).toContain("more than one club");
+  });
+
+  it("a 'not now' to the pool's question while another is open: still nothing, never 'which one?'", async () => {
+    db.clubInvitation.findMany.mockResolvedValue([poolInv, { ...poolInv, id: "inv-2", orgId: "o2", org: { name: "Vets", language: "en" } }]);
+    db.platformJob.findMany.mockResolvedValue([askPj, remindPj, { ...askPj, id: "pj-2", refId: "inv-2", sentAt: new Date("2026-12-10T08:00:00Z"), waMessageId: "wamid-2" }]);
+    reader.readInviteReply.mockResolvedValue(LATER);
+    expect(await liamDm("not now")).toBeNull();
+    expect(jobs.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("no pool switch resolver passed: the call's own env is used", async () => {
+    poolWorld();
+    reader.readInviteReply.mockResolvedValue(YES);
+    inv.answerAsPlayer.mockResolvedValue("waiting-club");
+    await liamDm("Yes", { poolEnv: undefined });
+    expect(inv.answerAsPlayer).toHaveBeenCalledWith(expect.objectContaining({ env: OFF }));
+  });
+
+  it("the bench-offer guard sees the pool's question too, guest flag off", async () => {
+    poolWorld();
+    expect(await dmAnswersInviteQuestion({ userId: "liam", phones: [PHONE], quote: null, now: NOW_LIAM, env: OFF })).toBe(true);
+  });
+
+  it("the organisers' DM copies are never read with the guest flow off (they are the guest flow's)", async () => {
+    poolWorld();
+    db.membership.findFirst.mockResolvedValue({ orgId: "sfc" });
+    reader.readInviteReply.mockResolvedValue(NEITHER);
+    await liamDm("hello");
+    expect(db.botJob.findMany).not.toHaveBeenCalled();
   });
 });

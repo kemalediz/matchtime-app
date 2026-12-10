@@ -24,6 +24,30 @@
  *                  never told a no.
  * No new path can send a link: every write is one of those functions.
  *
+ *   the pool's    the pool's own after-game question (10 Dec 2026: Liam
+ *   player        typed "Yes" to Sutton FC's after-game question and its
+ *                 reminder, and nothing happened): origin `after-game`,
+ *                 asked by `club-invite-ask` and reminded daily by
+ *                 `club-invite-reminder` (T562). Not an organiser's Invite
+ *                 to club (review of 40faf6e8): its yes sends the link at
+ *                 once, which the reader's prompt does not allow for. Read
+ *                 like the guest's, as the same "guest" side: his yes is
+ *                 `answerAsPlayer` "join", his no "no", exactly his Join or
+ *                 No thanks tap on My invitations, on the pool's switch as
+ *                 the request resolved it (`poolEnv`, as the page does).
+ *                 Those questions have no Not now, so a "not now" there
+ *                 changes nothing (`typedPlayerAnswer`). Read whatever
+ *                 GUEST_GROUP_INVITE_ENABLED says: the page takes the
+ *                 answer whatever the switches, and the DM says "answer
+ *                 here". Answering takes back a queued reminder (`step`).
+ *                 The reminder comes daily, so it is often MatchTime's
+ *                 newest DM while an EARLIER offer still waits for his yes
+ *                 (review of 40faf6e8): with a live pool offer
+ *                 (`hasLivePoolOffer`, the offer reader's own scope) or an
+ *                 open bench offer for him (`benchOfferOpen`, the bench
+ *                 step's own claimant), a plain DM is left to those, and
+ *                 only a swipe-reply to the question answers it.
+ *
  * TAKING BACK A "NOT NOW" (Kemal, 8 Dec 2026). For 24 hours after a guest's
  * "not now" (`laterTakeBackOpen`) the question and MatchTime's reply to it
  * stay one conversation he may answer, read by the same reader with his
@@ -36,7 +60,8 @@
  * organisers are asked and must still agree). "Ok", thanks, or a second
  * "not now" change nothing.
  *
- * WHEN A DM IS READ AT ALL. Only with GUEST_GROUP_INVITE_ENABLED on; only
+ * WHEN A DM IS READ AT ALL. A guest's or an organiser's question only with
+ * GUEST_GROUP_INVITE_ENABLED on (the pool's own questions always); only
  * for an open question that went to the number this DM came from (the DM
  * itself proves it is his, as `pool/reply.ts` does); and only when it is
  * the message he answers: the one he swipe-replied to, else MatchTime's
@@ -65,6 +90,11 @@ import { guestLanguageFor } from "./guest-group-invite-notify";
 import {
   GUEST_INVITE_ORIGIN,
   GUEST_INVITE_REPLY_WINDOW_DAYS,
+  TYPED_QUESTION_PURPOSES,
+  isGuestInviteOrigin,
+  typedAnswerLine,
+  typedPlayerAnswer,
+  typedReplyOrigins,
   GUEST_INVITE_TAKE_BACK_HOURS,
   GUEST_JOIN_ABOUT_PREFIX,
   guestInviteLaterKey,
@@ -74,6 +104,7 @@ import {
 } from "./guest-group-invite-rules";
 import { inviteQuestionForModel, readInviteReply } from "./invite-reply-reader";
 import { buildPoolInvitationsLink } from "./links";
+import { hasLivePoolOffer } from "./reply";
 
 type Env = Record<string, string | undefined>;
 
@@ -105,6 +136,12 @@ export interface GuestInviteReplyInput {
   quote: { id: string | null; text: string | null; botJobId: string | null } | null;
   now?: Date;
   env?: Env;
+  /** The pool's switch as this request resolves it (`poolEnvForApiRequest`),
+   *  for a yes to one of the pool's own questions: the env My invitations
+   *  answers on. Absent: `env`. */
+  poolEnv?: () => Promise<Env>;
+  /** The bench step found an open bench offer that is his (its claimant). */
+  benchOfferOpen?: boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -126,6 +163,8 @@ type Ask =
       quoted: boolean;
       role: "guest";
       invitationId: string;
+      /** The invitation's origin: the guest's question or one of the pool's. */
+      origin: string;
       orgId: string;
       club: string;
       text: string | null;
@@ -140,9 +179,15 @@ const markerKey = (waMessageId: string) => `guest-invite-reply:${waMessageId}`;
 
 /** The questions out to him and the one this DM answers, or null. Shared
  *  by the reply itself and the bench-offer guard (`dmAnswersInviteQuestion`). */
-async function findAnswered(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], now: Date): Promise<{ asks: Ask[]; ask: Ask; quoted: boolean } | null> {
+async function findAnswered(
+  input: { userId: string; quote: GuestInviteReplyInput["quote"]; benchOfferOpen?: boolean },
+  phones: string[],
+  now: Date,
+  guestOn: boolean,
+): Promise<{ asks: Ask[]; ask: Ask; quoted: boolean } | null> {
   const since = new Date(now.getTime() - GUEST_INVITE_REPLY_WINDOW_DAYS * DAY_MS);
-  const all = [...(await guestAsks(input, phones, since, now)), ...(await organiserAsks(input, phones, since))];
+  // The organisers' DM copies are the guest flow's own question.
+  const all = [...(await guestAsks(input, phones, since, now, guestOn)), ...(guestOn ? await organiserAsks(input, phones, since) : [])];
   if (all.length === 0) return null;
   // Every invite DM in play is set aside as "another DM", the take-back
   // conversations' too, so one club's not now never hides another's question.
@@ -151,7 +196,11 @@ async function findAnswered(input: { userId: string; quote: GuestInviteReplyInpu
   const asks = quotedSomething ? all : await plainCandidates(all);
   const pick = inviteQuestionAnswered({ asks, quotedSomething, newestOtherDmAt, now });
   const ask = pick ? asks.find((a) => a.key === pick.key) : undefined;
-  return pick && ask ? { asks, ask, quoted: pick.quoted } : null;
+  if (!pick || !ask) return null;
+  // The pool's daily reminder never takes a plain yes or no meant for an
+  // earlier offer still waiting for him; a swipe-reply to it always answers.
+  if (ask.role === "guest" && !isGuestInviteOrigin(ask.origin) && !pick.quoted && (input.benchOfferOpen || (await hasLivePoolOffer(input.userId, now)))) return null;
+  return { asks, ask, quoted: pick.quoted };
 }
 
 const isTakeBack = (a: Ask) => a.role === "guest" && !!a.earlier;
@@ -188,8 +237,8 @@ const phonesOf = (raw: Array<string | null | undefined>) => [...new Set(raw.map(
  * Is this DM an answer to a group invite question (the quoted one, or the
  * newest DM MatchTime sent him)? For the steps that run BEFORE this one and
  * read a bare yes or no without knowing which message it answers (the
- * bench offer): they stand aside when it is. False with the flag off, and
- * on any failure. No model.
+ * bench offer): they stand aside when it is. A guest's or organiser's
+ * question only with the guest flag on; False on any failure. No model.
  */
 export async function dmAnswersInviteQuestion(input: {
   userId: string;
@@ -197,12 +246,13 @@ export async function dmAnswersInviteQuestion(input: {
   quote: GuestInviteReplyInput["quote"];
   now?: Date;
   env?: Env;
+  /** The caller is the bench step and he is its claimant: an open bench offer is his. */
+  benchOfferOpen?: boolean;
 }): Promise<boolean> {
   try {
-    if (!isGuestGroupInviteEnabled(input.env ?? process.env)) return false;
     const phones = phonesOf(input.phones);
     if (phones.length === 0) return false;
-    return (await findAnswered(input, phones, input.now ?? new Date())) !== null;
+    return (await findAnswered(input, phones, input.now ?? new Date(), isGuestGroupInviteEnabled(input.env ?? process.env))) !== null;
   } catch (err) {
     console.error(`[guest-invite-reply] ${input.userId}: invite check failed:`, err instanceof Error ? err.message : "failed");
     return false;
@@ -219,11 +269,10 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
   // Only ever release a marker this call wrote (a re-delivery's is not ours).
   let claimed = false;
   try {
-    if (!isGuestGroupInviteEnabled(env)) return null;
     const phones = phonesOf(input.phones);
     if (phones.length === 0) return null;
 
-    const found = await findAnswered(input, phones, now);
+    const found = await findAnswered(input, phones, now, isGuestGroupInviteEnabled(env));
     if (!found) return null;
     const { asks, ask, quoted } = found;
 
@@ -269,7 +318,9 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
       }),
     );
     console.log(`[guest-invite-reply] ${input.userId}: ${ask.role} reply to invitation ${ask.invitationId} read ${reading.answer} (${reading.confidence.toFixed(2)})`);
-    if (reading.answer === "neither") {
+    // "neither", or a "not now" to one of the pool's questions (they have
+    // no Not now, `typedPlayerAnswer`): nothing changes, the DM carries on.
+    if (reading.answer === "neither" || (ask.role === "guest" && !typedPlayerAnswer(ask.origin, reading.answer))) {
       await release();
       return null;
     }
@@ -290,7 +341,7 @@ export async function answerGuestInviteReply(input: GuestInviteReplyInput): Prom
 
     const done =
       ask.role === "guest"
-        ? await actAsGuest(ask, reading.answer, input.userId, now, env)
+        ? await actAsGuest(ask, reading.answer, input.userId, now, env, input.poolEnv)
         : await actAsOrganiser(ask, reading.answer, { userId: input.userId, guestUserId: guestUserId!, language: club!.language, now, env });
     if (!done) await release();
     return done;
@@ -314,13 +365,15 @@ function waitingForClub(row: { status: string; origin: string; playerYesAt: Date
   return row.status === "open" && row.origin === GUEST_INVITE_ORIGIN && !!row.playerYesAt && !row.clubYesAt;
 }
 
-/** How many of his questions of this kind are still waiting for him. A
- *  take-back is never counted: it never asks "which one?" (a plain DM only
- *  reaches one when nothing else is open, `plainCandidates`). */
+/** How many of his questions of this kind are still waiting for him, one
+ *  per invitation (its question and its reminders are one). A take-back is
+ *  never counted: it never asks "which one?" (a plain DM only reaches one
+ *  when nothing else is open, `plainCandidates`). */
 async function waitingCount(role: Ask["role"], asks: Ask[]): Promise<number> {
   const mine = asks.filter((a) => a.role === role && !isTakeBack(a));
   // His guest questions here are open with his answer still to give.
-  if (role === "guest" || mine.length < 2) return mine.length;
+  if (role === "guest") return new Set(mine.map((a) => a.invitationId)).size;
+  if (mine.length < 2) return mine.length;
   const rows = await db.clubInvitation.findMany({
     where: { id: { in: [...new Set(mine.map((a) => a.invitationId))] } },
     select: { id: true, status: true, origin: true, playerYesAt: true, clubYesAt: true },
@@ -332,23 +385,27 @@ function replyToOrganiser(orgId: string, phone: string, text: string) {
   return db.botJob.create({ data: { orgId, kind: "dm", phone, text, ...REPLY_PRIORITY } });
 }
 
-/** His open guest questions (his own yes not given yet) whose DM reached
- *  this number in the window; and each "not now" of his he may still take
- *  back (`laterTakeBackOpen`: within 24 hours, the marker still there), as
- *  one conversation: the question and MatchTime's reply to his "not now". */
-async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date, now: Date): Promise<Ask[]> {
+/** His open questions (his own yes not given yet; the guest's, and the
+ *  pool's own `typedReplyOrigins`) whose DM, the question or a reminder,
+ *  reached this number in the window, one entry per DM; and, with the guest
+ *  flow on, each "not now" of his he may still take back
+ *  (`laterTakeBackOpen`: within 24 hours, the marker still there), as one
+ *  conversation: the question and MatchTime's reply to his "not now". */
+async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["quote"] }, phones: string[], since: Date, now: Date, guestOn: boolean): Promise<Ask[]> {
   const takeBackFrom = new Date(now.getTime() - GUEST_INVITE_TAKE_BACK_HOURS * HOUR_MS);
-  const invs = await db.clubInvitation.findMany({
+  const origins = typedReplyOrigins(guestOn);
+  const found = await db.clubInvitation.findMany({
     where: {
       userId: input.userId,
-      origin: GUEST_INVITE_ORIGIN,
       OR: [
-        { status: "open", playerYesAt: null },
-        { status: "declined", declinedBy: "player", closedAt: { gte: takeBackFrom } },
+        { origin: { in: [...origins] }, status: "open", playerYesAt: null },
+        ...(guestOn ? [{ origin: GUEST_INVITE_ORIGIN, status: "declined", declinedBy: "player", closedAt: { gte: takeBackFrom } }] : []),
       ],
     },
-    select: { id: true, orgId: true, status: true, declinedBy: true, closedAt: true, org: { select: { name: true } } },
+    select: { id: true, orgId: true, origin: true, status: true, declinedBy: true, closedAt: true, org: { select: { name: true } } },
   });
+  // As the query asked: an open question of a readable origin, or a guest's not now.
+  const invs = found.filter((i) => (i.status === "declined" ? guestOn && isGuestInviteOrigin(i.origin) : origins.includes(i.origin)));
   if (invs.length === 0) return [];
   const declined = invs.filter((i) => i.status === "declined");
   const marked = new Set(
@@ -362,7 +419,7 @@ async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["
   const live = invs.filter((i) => i.status !== "declined" || takeBack(i));
   if (live.length === 0) return [];
   const jobs = await db.platformJob.findMany({
-    where: { kind: "dm", purpose: { in: ["club-invite-ask", "club-invite-reply"] }, refId: { in: live.map((i) => i.id) }, phone: { in: phones }, sentAt: { not: null, gte: since } },
+    where: { kind: "dm", purpose: { in: [...TYPED_QUESTION_PURPOSES, "club-invite-reply"] }, refId: { in: live.map((i) => i.id) }, phone: { in: phones }, sentAt: { not: null, gte: since } },
     select: { id: true, refId: true, purpose: true, sentAt: true, waMessageId: true, text: true, phone: true },
   });
   const quotes = (j: { waMessageId: string | null; text: string | null }) =>
@@ -373,7 +430,8 @@ async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["
     const questions = mine.filter((j) => j.purpose !== "club-invite-reply");
     if (i.status !== "declined") {
       for (const j of questions) {
-        out.push({ key: `guest:${i.id}`, sentAt: j.sentAt, quoted: quotes(j), role: "guest", invitationId: i.id, orgId: i.orgId, club: i.org.name, text: j.text, askedAt: j.sentAt, jobIds: [j.id], phone: j.phone });
+        // One entry per DM (the question, each reminder), each its own key.
+        out.push({ key: `guest:${i.id}:${j.id}`, sentAt: j.sentAt, quoted: quotes(j), role: "guest", invitationId: i.id, origin: i.origin, orgId: i.orgId, club: i.org.name, text: j.text, askedAt: j.sentAt, jobIds: [j.id], phone: j.phone });
       }
       continue;
     }
@@ -394,6 +452,7 @@ async function guestAsks(input: { userId: string; quote: GuestInviteReplyInput["
       quoted: convo.some(quotes),
       role: "guest",
       invitationId: i.id,
+      origin: i.origin,
       orgId: i.orgId,
       club: i.org.name,
       text: question.text,
@@ -448,14 +507,28 @@ async function newestOtherDm(userId: string, phones: string[], asks: Ask[]): Pro
   return times.length ? new Date(Math.max(...times.map((d) => d.getTime()))) : null;
 }
 
-async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | "no" | "later", userId: string, now: Date, env: Env): Promise<GuestInviteReplyResult | null> {
+async function actAsGuest(
+  ask: Extract<Ask, { role: "guest" }>,
+  answer: "yes" | "no" | "later",
+  userId: string,
+  now: Date,
+  env: Env,
+  poolEnv?: () => Promise<Env>,
+): Promise<GuestInviteReplyResult | null> {
   // Within 24 hours of his "not now" (Kemal, 8 Dec 2026): a no makes it a
   // firm no, a yes reopens it as his yes. Saying not now again changes
   // nothing, so the DM carries on.
   if (ask.earlier && answer === "later") return null;
+  // The tap his reading stands for; none (a "not now" to one of the pool's
+  // questions, which have no Not now): nothing changes, the DM carries on.
+  const tap = typedPlayerAnswer(ask.origin, answer);
+  if (!tap) return null;
+  // The pool's own question is answered on the pool's switch as the request
+  // resolved it, exactly as My invitations answers it.
+  const actEnv = !isGuestInviteOrigin(ask.origin) && poolEnv ? await poolEnv() : env;
   const result = ask.earlier
-    ? await takeBackLater({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : "no", now, env })
-    : await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: answer === "yes" ? "join" : answer, now, env });
+    ? await takeBackLater({ invitationId: ask.invitationId, userId, answer: tap === "join" ? "join" : "no", now, env: actEnv })
+    : await answerAsPlayer({ invitationId: ask.invitationId, userId, answer: tap, now, env: actEnv });
   // Closed meanwhile, already a member, not his: not an answer to anything
   // open, so the DM goes on to the other handlers (review of 4a579542, 6).
   if (result !== "waiting-club" && result !== "link-sent" && result !== "passed-on" && result !== "declined" && result !== "later" && result !== "later-last") return null;
@@ -464,18 +537,9 @@ async function actAsGuest(ask: Extract<Ask, { role: "guest" }>, answer: "yes" | 
   const c = guestGroupInviteCopy(lang);
   // His one line, to the number the question went to. When both have said
   // yes, the link (or "passed on") is already on its way: nothing more.
-  const line =
-    result === "waiting-club"
-      ? c.reply_yes_waiting({ club: ask.club })
-      : firmNo
-        ? c.reply_no_firm({ club: ask.club })
-        : result === "declined"
-          ? c.reply_no({ club: ask.club })
-          : result === "later"
-            ? c.reply_later({ club: ask.club })
-            : result === "later-last"
-              ? c.reply_later_last({ club: ask.club })
-              : null;
+  const key = typedAnswerLine({ origin: ask.origin, result, firmNo });
+  const entry = key ? c[key] : null;
+  const line = entry === null ? null : typeof entry === "function" ? entry({ club: ask.club }) : entry;
   if (line) await queuePlatformDm({ phone: ask.phone, purpose: "club-invite-reply", refId: ask.invitationId, text: line });
   const handled: GuestInviteReplyHandled = firmNo
     ? "guest-invite-firm-no"

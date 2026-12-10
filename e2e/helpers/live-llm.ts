@@ -100,6 +100,9 @@ export const VOLUNTEER_NAME_STUB_FILE_ENV = "MT_TEST_VOLUNTEER_NAME_STUB_FILE";
 /** The pool offer reply reader (slice L6, 2026-10-24). Mirrors
  *  `POOL_REPLY_STUB_FILE_ENV` in `src/lib/pool/reply-reader.ts`. */
 export const POOL_REPLY_STUB_FILE_ENV = "MT_TEST_POOL_REPLY_STUB_FILE";
+/** The club group invite reply reader (10 Dec 2026). Mirrors
+ *  `INVITE_REPLY_STUB_FILE_ENV` in `src/lib/pool/invite-reply-reader.ts`. */
+export const INVITE_REPLY_STUB_FILE_ENV = "MT_TEST_INVITE_REPLY_STUB_FILE";
 /** The untagged call-off reader (2026-10-29). Mirrors
  *  `CALLOFF_STUB_FILE_ENV` in `src/lib/calloff-reader.ts`. */
 export const CALLOFF_STUB_FILE_ENV = "MT_TEST_CALLOFF_STUB_FILE";
@@ -296,6 +299,7 @@ export function assertSeamMatchesMode(
       [ROSTER_SURVEY_STUB_FILE_ENV, "lib/roster-survey-classifier.ts, which saves a player's roster check-in answer"],
       [VOLUNTEER_NAME_STUB_FILE_ENV, "lib/volunteer-name-reply.ts, which saves a volunteer's name and puts him in a squad"],
       [POOL_REPLY_STUB_FILE_ENV, "lib/pool/reply-reader.ts, which books, declines or stops a pool player's game offers from his reply"],
+      [INVITE_REPLY_STUB_FILE_ENV, "lib/pool/invite-reply-reader.ts, which answers a club's join-our-group question from a player's or organiser's reply"],
       [CALLOFF_STUB_FILE_ENV, "lib/calloff-reader.ts, which DMs an organiser about a call-off and cancels the game on his yes"],
       [MONTHLY_READER_STUB_FILE_ENV, "lib/monthly-reader.ts, which reads a monthly club's pasted lists and sign-ups"],
       [HQ_SQUAD_READER_STUB_FILE_ENV, "lib/hq-squad-reader.ts, which reads a list pasted in HQ as the squad, the teams or chatter"],
