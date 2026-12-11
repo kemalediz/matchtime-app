@@ -52,7 +52,7 @@ import { usableWhatsAppName } from "@/lib/resolve-sender";
 import { isGuestMembership } from "@/lib/guest-membership";
 import { adoptGuestWhoJoined, closeInvitationsOnJoin } from "@/lib/pool/club-invitation";
 import { queueWelcomeDm } from "@/lib/welcome-dm";
-import { joinEventMayWelcome } from "@/lib/welcome-dm-rules";
+import { joinEventMayWelcome, WELCOME_BATCH_MAX } from "@/lib/welcome-dm-rules";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
@@ -99,6 +99,13 @@ export async function POST(request: Request) {
   const results: Result[] = [];
   /** First-time joiners of this event, welcomed after the loop (step 7). */
   const toWelcome: Array<{ userId: string; join: "new" | "first" }> = [];
+  /**
+   * The organisers' "joined" notices for active members MatchTime had never
+   * seen in the group, sent after the loop: more than 3 in one event is a
+   * bulk add of people already on the list, not people joining, and sends
+   * none (review, 11 Dec 2026).
+   */
+  const neverSeenNotices: Array<Parameters<typeof sendAdminNotice>[0]> = [];
 
   for (const raw of phones) {
     const normalised = normalisePhone(raw);
@@ -159,13 +166,11 @@ export async function POST(request: Request) {
     const now = new Date();
     const existing = await db.membership.findUnique({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },
-      // `lastSeenInGroupAt` is read HERE, before the branches below stamp
-      // it: NULL on an active member means MatchTime has never seen him
-      // in the players' group (see the already-active branch).
-      select: { id: true, leftAt: true, role: true, guestMatchId: true, guestFromOrgId: true, guestVia: true, lastSeenInGroupAt: true },
+      select: { id: true, leftAt: true, role: true, guestMatchId: true, guestFromOrgId: true, guestVia: true },
     });
     let rejoined = false;
     let alreadyActive = false;
+    let neverSeen = false;
     if (!existing) {
       await db.membership.create({
         data: { userId: user.id, orgId: org.id, role: "PLAYER", lastSeenInGroupAt: now },
@@ -177,10 +182,6 @@ export async function POST(request: Request) {
       });
       rejoined = true;
     } else {
-      await db.membership.update({
-        where: { id: existing.id },
-        data: { lastSeenInGroupAt: now },
-      });
       // An active member MatchTime has NEVER seen in the group (Liam,
       // Sutton FC, 11 Dec 2026: a pool club invitation accepted by the
       // organiser made him a full member before he was sent the group
@@ -190,7 +191,25 @@ export async function POST(request: Request) {
       // the sighting (this route, the participant sweep, his own group
       // message) only ever sets it, so NULL means "never seen in the
       // group". Anyone already seen stays already-active: no DMs.
-      alreadyActive = existing.lastSeenInGroupAt !== null;
+      //
+      // The sighting is CLAIMED in one conditional write, so of two join
+      // events racing for the same row only one sees it NULL. A guest
+      // keeps his own path (step 5b) and is not claimed here.
+      const claimed =
+        !isGuestMembership(existing) &&
+        (await db.membership.updateMany({
+          where: { id: existing.id, lastSeenInGroupAt: null },
+          data: { lastSeenInGroupAt: now },
+        })).count === 1;
+      if (claimed) {
+        neverSeen = true;
+      } else {
+        await db.membership.update({
+          where: { id: existing.id },
+          data: { lastSeenInGroupAt: now },
+        });
+        alreadyActive = true;
+      }
     }
 
     // Step 5b: a guest who joined is a member now, by whatever route he
@@ -237,7 +256,7 @@ export async function POST(request: Request) {
       const input: JoinDmInput = created
         ? { kind: "new", club: org.name, phone: normalised, name: user.name, link: linkNote }
         : { kind: rejoined ? "rejoined" : "first", club: org.name, name: displayName, link: linkNote };
-      await sendAdminNotice({
+      const notice: Parameters<typeof sendAdminNotice>[0] = {
         orgId: org.id,
         // Always sent at once, as before the admin channel.
         holdOvernight: false,
@@ -245,7 +264,9 @@ export async function POST(request: Request) {
         excludeUserId: user.id,
         nextPath: joinDmPath(input),
         text: (url) => composeJoinDm(org.language, input, url),
-      });
+      };
+      if (neverSeen) neverSeenNotices.push(notice);
+      else await sendAdminNotice(notice);
 
       // Step 7 (after the loop): the player's own welcome, for a
       // first-time joiner only. A rejoin is never welcomed.
@@ -261,6 +282,14 @@ export async function POST(request: Request) {
       userId: user.id,
       name: user.name,
     });
+  }
+
+  // Step 6b: the "joined" notices for never-seen members, unless the event
+  // carried more than 3 of them (a bulk add of people already on the list).
+  if (neverSeenNotices.length <= WELCOME_BATCH_MAX) {
+    for (const notice of neverSeenNotices) await sendAdminNotice(notice);
+  } else {
+    console.log(`[group-join] org ${org.id}: ${neverSeenNotices.length} never-seen members in one event, no joined notices (bulk add)`);
   }
 
   // Step 7: the player's own welcome (10 Dec 2026), once ever. The rules
