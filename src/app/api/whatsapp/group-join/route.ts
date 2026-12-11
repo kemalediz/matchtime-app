@@ -254,7 +254,7 @@ export async function POST(request: Request) {
       const displayName =
         user.name?.trim() || (link.kind === "linked" ? link.placeholderName : "") || normalised;
       const input: JoinDmInput = created
-        ? { kind: "new", club: org.name, phone: normalised, name: user.name, link: linkNote }
+        ? { kind: "new", club: org.name, phone: normalised, name: user.name, userId: user.id, link: linkNote }
         : { kind: rejoined ? "rejoined" : "first", club: org.name, name: displayName, link: linkNote };
       const notice: Parameters<typeof sendAdminNotice>[0] = {
         orgId: org.id,

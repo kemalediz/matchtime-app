@@ -2849,6 +2849,10 @@ export const en = {
   admin_players_club_rating_hint:
     "The average of the ratings this club's players have given them, the same number they see on their own page. The team balancer also leans on the seed until more ratings come in.",
   admin_players_not_rated_yet: "Not rated yet",
+  /** /admin/players?player=<id> (T589): the list narrowed to one row,
+   *  from the "new player joined" notice. */
+  admin_players_filter_one: "Showing 1 player.",
+  admin_players_filter_show_all: "Show all",
   admin_players_rated_games: (p: { count: number }): string =>
     `${p.count} rated ${p.count === 1 ? "game" : "games"}`,
   /** The owner's row on /admin/players: a label, never a picker. Changing

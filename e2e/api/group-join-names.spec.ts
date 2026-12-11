@@ -45,6 +45,9 @@ const lastAdminDm = async (db: TestDb) =>
 const nameOf = async (db: TestDb, phone: string) =>
   (await db.one<{ name: string | null }>(`SELECT name FROM "User" WHERE "phoneNumber" = $1`, [`+${phone}`]))?.name;
 
+const idOf = async (db: TestDb, phone: string) =>
+  (await db.one<{ id: string }>(`SELECT id FROM "User" WHERE "phoneNumber" = $1`, [`+${phone}`]))!.id;
+
 async function payloadOf(db: TestDb, text: string) {
   const code = text.match(/\/r\/([A-Za-z0-9_-]+)/)?.[1];
   const row = await db.one<{ token: string }>(`SELECT token FROM "ShortLink" WHERE code = $1`, [code]);
@@ -59,7 +62,8 @@ test("a joiner the Pi could name: the player is named, the DM says so, with a si
   expect(dm).toContain("Tap to check their details");
   expect(dm).not.toMatch(/(^|\s)\/admin/);
   const p = await payloadOf(db, dm);
-  expect(p).toMatchObject({ userId: U.admin, nextPath: "/admin/players", orgId: ORG_ID });
+  // T589: the Players page filtered to the joiner, by user id, no phone.
+  expect(p).toMatchObject({ userId: U.admin, nextPath: `/admin/players?player=${await idOf(db, ALI)}`, orgId: ORG_ID });
 });
 
 test("a joiner with no name: a signed-in link to set it, then their first post names them", async ({ request, db }) => {
@@ -68,7 +72,8 @@ test("a joiner with no name: a signed-in link to set it, then their first post n
   const dm = await lastAdminDm(db);
   expect(dm).toMatch(/fill in their WhatsApp name when they first post/);
   expect(dm).not.toMatch(/(^|\s)\/admin/);
-  expect((await payloadOf(db, dm)).nextPath).toBe("/admin/players/phones");
+  // T589: his own row on the Players page, so the name is typed straight in.
+  expect((await payloadOf(db, dm)).nextPath).toBe(`/admin/players?player=${await idOf(db, BO)}`);
 
   // Their first post carries their WhatsApp name.
   await postAnalyze(request, [

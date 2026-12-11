@@ -46,6 +46,12 @@ describe("magicLinkLanding: where the /r page goes", () => {
     expect(d.signIn).toHaveBeenCalledWith(real);
   });
 
+  it("a short code signs in and lands on its page WITH the query string (T589: Players filtered to one player)", async () => {
+    const real = tokenFor({ userId: "u1", purpose: "sign-in", nextPath: "/admin/players?player=u-new", orgId: "o1" });
+    const d = deps({ resolve: vi.fn(async () => ({ status: 200, token: real })) });
+    expect(await magicLinkLanding("Ab12Cd", d)).toEqual({ kind: "go", to: "/admin/players?player=u-new" });
+  });
+
   it("signIn throwing is the error card, not an unhandled failure", async () => {
     const d = deps({ signIn: vi.fn(async () => { throw new Error("network"); }) });
     expect(await magicLinkLanding(tokenFor({ purpose: "sign-in" }), d)).toEqual({ kind: "error" });

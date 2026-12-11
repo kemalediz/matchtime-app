@@ -42,6 +42,12 @@ describe("buildAdminLink", () => {
     });
   });
 
+  it("keeps the query string of the page (T589: the Players page filtered to one player)", async () => {
+    await buildAdminLink({ userId: "u-admin", orgId: "org-1", nextPath: "/admin/players?player=u-new" });
+    const p = await verifyMagicLinkToken(shortUrl.mock.calls[0][0] as string);
+    expect(p!.nextPath).toBe("/admin/players?player=u-new");
+  });
+
   it("defaults to the 48h action-nudge lifetime", async () => {
     await buildAdminLink({ userId: "u", orgId: "o", nextPath: "/admin" });
     const p = await verifyMagicLinkToken(shortUrl.mock.calls[0][0] as string);

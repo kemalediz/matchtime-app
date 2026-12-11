@@ -74,6 +74,8 @@ describe("expiredLinkDestination", () => {
   it("the page the link was for, when it is a path on this site", () => {
     expect(expiredLinkDestination({ purpose: "sign-in", nextPath: "/admin/settings#go-live" })).toBe("/admin/settings#go-live");
     expect(expiredLinkDestination({ purpose: "rate-match", matchId: "m1" })).toBe("/matches/m1/rate");
+    // An expired link still carries its query on to after the sign-in (T589).
+    expect(expiredLinkDestination({ purpose: "sign-in", nextPath: "/admin/players?player=u-new" })).toBe("/admin/players?player=u-new");
   });
 
   it("nothing for a link with no page, or a page the validator refuses", () => {

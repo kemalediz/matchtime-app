@@ -1183,8 +1183,8 @@ function cases(lang: Lang): Case[] {
   add("R148 buildHelpReply / payments on / admin", buildHelpReply("payments", ALL_ON, lang, { audience: "admin", links: SIGNED }));
   add("R148 buildHelpReply / bare / admin", buildHelpReply(null, ALL_ON, lang, { audience: "admin", links: SIGNED }));
   add("R149 requestNotHandledAdminReply", requestNotHandledAdminReply(lang));
-  add("R151 composeJoinDm / new, unnamed", composeJoinDm(lang, { kind: "new", club: "MT Test", phone: "+447546111893" }, "https://mt.example/r/phones"));
-  add("R151 composeJoinDm / new, named", composeJoinDm(lang, { kind: "new", club: "MT Test", phone: "+447546111893", name: "Ali" }, "https://mt.example/r/players"));
+  add("R151 composeJoinDm / new, unnamed", composeJoinDm(lang, { kind: "new", club: "MT Test", phone: "+447546111893", userId: "u-new" }, "https://mt.example/r/phones"));
+  add("R151 composeJoinDm / new, named", composeJoinDm(lang, { kind: "new", club: "MT Test", phone: "+447546111893", name: "Ali", userId: "u-new" }, "https://mt.example/r/players"));
   add("R151 composeJoinDm / possible duplicate", composeJoinDm(lang, { kind: "first", club: "MT Test", name: "Hamzah Khan", link: { kind: "suggest", names: ["Hamzah", "Hamza"] } }, "https://mt.example/r/players"));
   // ── 1.4c "help badges" (2026-10-01): NEW cases ──────────────────────
   add("R152 buildHelpReply / badges / group", buildHelpReply("badges", ALL_ON, lang, { audience: "group" }));

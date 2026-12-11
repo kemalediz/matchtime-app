@@ -19,22 +19,36 @@
 import { t } from "./i18n/t";
 import { dayOfMonthLabel } from "./i18n/dates";
 import type { Lang } from "./i18n/lang";
+import { adminPlayerPath } from "./admin-players-filter";
 
 export type JoinLinkNote =
   | { kind: "linked"; placeholderName: string; addedAt: Date }
   | { kind: "suggest"; names: string[] };
 
 export type JoinDmInput =
-  | { kind: "new"; club: string; phone: string; name?: string | null; link?: JoinLinkNote }
+  | {
+      kind: "new";
+      club: string;
+      phone: string;
+      name?: string | null;
+      /** The joiner's user id: his link opens the Players page on his row. */
+      userId: string;
+      link?: JoinLinkNote;
+    }
   | { kind: "first" | "rejoined"; club: string; name: string; link?: JoinLinkNote };
 
 /**
  * The admin page a DM of this shape links to, or null when it links to
  * none. The caller mints ONE signed-in link per admin for it
  * (`buildAdminLink`), because a bare path is not tappable on WhatsApp.
+ *
+ * A new number, named or not, opens the Players page filtered to his one
+ * row, by user id and never by phone (T589, Kemal, 11 Dec 2026: it used
+ * to open the whole phones list). A possible duplicate is about two or
+ * more rows the organiser must compare, so it opens the whole list.
  */
 export function joinDmPath(input: JoinDmInput): string | null {
-  if (input.kind === "new") return input.name ? "/admin/players" : "/admin/players/phones";
+  if (input.kind === "new") return adminPlayerPath(input.userId);
   if (input.link?.kind === "suggest") return "/admin/players";
   return null;
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { isUnchangedSeed, parseSeedBox, seedBoxValue } from "@/lib/default-seed";
 import {
@@ -40,6 +40,7 @@ import { PhoneLinkDialog } from "./phone-link-dialog";
 import { ProvisionalPlayersBanner, ClubRatingCell, DuplicateSuggestionsBanner, PlayersInfoLegend } from "./player-row-bits";
 import { SectionInfo } from "@/components/info/section-info";
 import type { DuplicateSuggestion } from "@/lib/placeholder-link-rules";
+import { PLAYER_FILTER_PARAM, filterPlayersTo, playerFilterId } from "@/lib/admin-players-filter";
 
 interface Player {
   id: string;
@@ -63,7 +64,15 @@ interface Player {
   _count: { attendances: number };
 }
 
-export default function PlayersPage() {
+export default function PlayersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // ?player=<userId> (T589): the "new player joined" notice opens this
+  // page on that one row. Only ever narrows this club's own list
+  // (lib/admin-players-filter.ts).
+  const filterId = playerFilterId(use(searchParams)[PLAYER_FILTER_PARAM]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(true);
   const [orgId, setOrgId] = useState<string | null>(null);
@@ -372,6 +381,9 @@ export default function PlayersPage() {
   const withPhoneCount = players.filter((p) => p.phoneNumber).length;
   const leftCount = players.filter((p) => p.leftAt).length;
   const provisionalPlayers = players.filter((p) => p.provisionallyAddedAt && !p.leftAt);
+  // The rows shown; everything else (counts, the merge picker) keeps the
+  // whole list.
+  const shown = filterPlayersTo(players, filterId);
   const groupSyncWarning =
     lastGroupSyncAt === undefined
       ? null
@@ -526,6 +538,18 @@ export default function PlayersPage() {
 
       <DuplicateSuggestionsBanner suggestions={duplicates} lang={lang} onMerge={handleMerge} />
 
+      {shown.filtered && (
+        <div
+          data-testid="players-filter-one"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm text-slate-700"
+        >
+          <span>{t(lang).admin_players_filter_one}</span>
+          <Link href="/admin/players" data-testid="players-filter-show-all" className="font-medium text-blue-700 hover:underline">
+            {t(lang).admin_players_filter_show_all}
+          </Link>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="hidden sm:grid grid-cols-[1fr_auto_auto_auto] gap-4 px-6 py-3 border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
           <span>Player</span>
@@ -534,7 +558,7 @@ export default function PlayersPage() {
           <span className="w-28 text-center">Role</span>
         </div>
         <div className="divide-y divide-slate-100">
-          {players.map((p) => (
+          {shown.rows.map((p) => (
             <div
               key={p.id}
               data-testid={`player-row-${p.id}`}
@@ -557,6 +581,9 @@ export default function PlayersPage() {
                       data-testid="player-name-input"
                       type="text"
                       defaultValue={p.name ?? ""}
+                      // Opened from the "new player joined" notice on a
+                      // player with no name: ready to type it (T589).
+                      autoFocus={shown.filtered && !p.name}
                       // A guest keeps his "Guest from <club>" label; anyone else
                       // with no name is asked for one (Kemal, 2026-11-02: the
                       // phone is already on the row's meta line).

@@ -62,6 +62,27 @@ function joinOf(phones: string[]): Request {
 }
 
 describe("group-join: the welcome DM", () => {
+  // T589 (Kemal, 11 Dec 2026): the organisers' "set their name now" link
+  // opens the Players page filtered to the joiner, by user id, no phone.
+  it("a number MatchTime has never seen: the organiser notice links to the Players page filtered to him", async () => {
+    db.user.findUnique.mockResolvedValue(null);
+    db.user.create.mockResolvedValue({ id: "u-new", name: null, email: "wa@x" });
+    db.membership.findUnique.mockResolvedValue(null);
+    await POST(req());
+    expect(admin.sendAdminNotice).toHaveBeenCalledTimes(1);
+    const notice = admin.sendAdminNotice.mock.calls[0][0] as { nextPath: string | null; text: (url: string) => string };
+    expect(notice.nextPath).toBe("/admin/players?player=u-new");
+    expect(notice.nextPath).not.toContain("447700900123");
+    expect(notice.text("https://matchtime.ai/r/abc")).toContain("you can set it now:\nhttps://matchtime.ai/r/abc");
+  });
+
+  it("a known user's first membership here: no link in the organiser notice", async () => {
+    db.membership.findUnique.mockResolvedValue(null);
+    await POST(req());
+    const notice = admin.sendAdminNotice.mock.calls[0][0] as { nextPath: string | null };
+    expect(notice.nextPath).toBeNull();
+  });
+
   it("a known user's first membership here: 'first'", async () => {
     db.membership.findUnique.mockResolvedValue(null);
     await POST(req());
