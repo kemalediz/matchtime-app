@@ -2139,6 +2139,8 @@ export const tr: Strings = {
   admin_players_club_rating_hint:
     "Bu kulübün oyuncularının verdiği puanların ortalaması, oyuncunun kendi sayfasında gördüğü sayının aynısı. Takım dengeleyici, daha fazla puan gelene kadar başlangıç puanını da hesaba katar.",
   admin_players_not_rated_yet: "Henüz puan yok",
+  admin_players_filter_one: "1 oyuncu gösteriliyor.",
+  admin_players_filter_show_all: "Tümünü göster",
   admin_players_rated_games: (p: { count: number }): string => `${p.count} puanlanmış maç`,
   admin_players_role_owner: "Sahibi",
   admin_players_role_updated: "Rol güncellendi",

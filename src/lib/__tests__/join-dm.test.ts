@@ -19,7 +19,7 @@ describe("composeJoinDm: which sentence", () => {
   it("a brand new number, name unknown: the phone, a TAPPABLE signed-in link, and the promise to fill the name", () => {
     // 2026-09-30, MT Test: this DM ended "Please set their name:\n/admin/players/phones",
     // a bare path WhatsApp does not make tappable.
-    const text = composeJoinDm("en", { kind: "new", club: CLUB, phone: "+447376548222" }, URL);
+    const text = composeJoinDm("en", { kind: "new", club: CLUB, phone: "+447376548222", userId: "u-new" }, URL);
     expect(text).toContain("New player joined *Sutton Football Club*");
     expect(text).toContain("+447376548222");
     expect(text).toContain(`\n${URL}`);
@@ -28,7 +28,7 @@ describe("composeJoinDm: which sentence", () => {
   });
 
   it("a brand new number whose WhatsApp name we know: named, and 'tap to check their details'", () => {
-    const text = composeJoinDm("en", { kind: "new", club: "MT Test", phone: "+447546111893", name: "Ali" }, URL);
+    const text = composeJoinDm("en", { kind: "new", club: "MT Test", phone: "+447546111893", name: "Ali", userId: "u-new" }, URL);
     expect(text).toContain("🆕 *Ali* joined *MT Test* on WhatsApp");
     expect(text).toContain("Tap to check their details");
     expect(text).toContain(URL);
@@ -36,10 +36,19 @@ describe("composeJoinDm: which sentence", () => {
   });
 
   it("joinDmPath: which admin page each shape links to", () => {
-    expect(joinDmPath({ kind: "new", club: CLUB, phone: "+44" })).toBe("/admin/players/phones");
-    expect(joinDmPath({ kind: "new", club: CLUB, phone: "+44", name: "Ali" })).toBe("/admin/players");
+    // T589 (Kemal, 11 Dec 2026): a new joiner's link opens the Players page
+    // filtered to HIS row (by user id, never by phone), so the organiser
+    // types the name straight in; it used to open the whole phones list.
+    expect(joinDmPath({ kind: "new", club: CLUB, phone: "+44", userId: "u-new" })).toBe("/admin/players?player=u-new");
+    expect(joinDmPath({ kind: "new", club: CLUB, phone: "+44", name: "Ali", userId: "u-new" })).toBe("/admin/players?player=u-new");
     expect(joinDmPath({ kind: "first", club: CLUB, name: "H" })).toBeNull();
     expect(joinDmPath({ kind: "first", club: CLUB, name: "H", link: { kind: "suggest", names: ["Hamza"] } })).toBe("/admin/players");
+  });
+
+  it("joinDmPath: never puts a phone number in the URL, and escapes the id", () => {
+    const path = joinDmPath({ kind: "new", club: CLUB, phone: "+447376548222", userId: "a b&c" });
+    expect(path).toBe("/admin/players?player=a%20b%26c");
+    expect(path).not.toContain("447376548222");
   });
 
   it("THE INCIDENT: a known user's FIRST membership says joined, never rejoined", () => {
@@ -95,8 +104,8 @@ describe("composeJoinDm: the link line", () => {
   it("no em or en dashes in any shape, in either language", () => {
     for (const lang of ["en", "tr"] as const) {
       for (const msg of [
-        composeJoinDm(lang, { kind: "new", club: CLUB, phone: "+447376548222" }, URL),
-        composeJoinDm(lang, { kind: "new", club: CLUB, phone: "+447376548222", name: "Ali" }, URL),
+        composeJoinDm(lang, { kind: "new", club: CLUB, phone: "+447376548222", userId: "u-new" }, URL),
+        composeJoinDm(lang, { kind: "new", club: CLUB, phone: "+447376548222", name: "Ali", userId: "u-new" }, URL),
         composeJoinDm(lang, { kind: "first", club: CLUB, name: "H", link: { kind: "suggest", names: ["Hamzah"] } }, URL),
         composeJoinDm(lang, { kind: "rejoined", club: CLUB, name: "H", link: { kind: "linked", placeholderName: "H", addedAt: ADDED } }),
       ]) {
@@ -108,10 +117,10 @@ describe("composeJoinDm: the link line", () => {
 
 describe("composeJoinDm: Turkish, the new shapes", () => {
   it("unnamed and named, both with the link", () => {
-    const a = composeJoinDm("tr", { kind: "new", club: "Kartallar", phone: "+905551112233" }, URL);
+    const a = composeJoinDm("tr", { kind: "new", club: "Kartallar", phone: "+905551112233", userId: "u-new" }, URL);
     expect(a).toContain(URL);
     expect(a).toContain("WhatsApp adını");
-    const b = composeJoinDm("tr", { kind: "new", club: "Kartallar", phone: "+905551112233", name: "Ali" }, URL);
+    const b = composeJoinDm("tr", { kind: "new", club: "Kartallar", phone: "+905551112233", name: "Ali", userId: "u-new" }, URL);
     expect(b).toContain("*Ali*");
     expect(b).toContain(URL);
     expect(b).not.toMatch(/[—–]/);

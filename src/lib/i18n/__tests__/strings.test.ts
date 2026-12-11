@@ -619,6 +619,8 @@ const SAMPLES: SampleArgs = {
   admin_players_club_rating_header: null,
   admin_players_club_rating_hint: null,
   admin_players_not_rated_yet: null,
+  admin_players_filter_one: null,
+  admin_players_filter_show_all: null,
   admin_players_role_owner: null,
   admin_players_role_updated: null,
   admin_players_role_owner_locked: null,

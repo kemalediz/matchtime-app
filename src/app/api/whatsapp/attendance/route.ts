@@ -24,6 +24,7 @@
 import { db } from "@/lib/db";
 import { registerAttendance, cancelAttendance } from "@/lib/attendance";
 import { sendAdminNotice } from "@/lib/admin-channel";
+import { adminPlayerPath } from "@/lib/admin-players-filter";
 import { NextResponse } from "next/server";
 
 function verifyApiKey(request: Request) {
@@ -202,7 +203,9 @@ export async function POST(request: Request) {
       // Always sent at once, as before the admin channel.
       holdOvernight: false,
       excludeUserId: user.id,
-      nextPath: autoReactivated ? null : "/admin/players/phones",
+      // The Players page on this one player's row, by user id, never by
+      // phone (T589, 11 Dec 2026; it was the whole phones list).
+      nextPath: autoReactivated ? null : adminPlayerPath(user.id),
       text: (url) =>
         autoReactivated
           ? [
