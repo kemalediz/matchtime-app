@@ -159,7 +159,10 @@ export async function POST(request: Request) {
     const now = new Date();
     const existing = await db.membership.findUnique({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },
-      select: { id: true, leftAt: true, role: true, guestMatchId: true, guestFromOrgId: true, guestVia: true },
+      // `lastSeenInGroupAt` is read HERE, before the branches below stamp
+      // it: NULL on an active member means MatchTime has never seen him
+      // in the players' group (see the already-active branch).
+      select: { id: true, leftAt: true, role: true, guestMatchId: true, guestFromOrgId: true, guestVia: true, lastSeenInGroupAt: true },
     });
     let rejoined = false;
     let alreadyActive = false;
@@ -178,7 +181,16 @@ export async function POST(request: Request) {
         where: { id: existing.id },
         data: { lastSeenInGroupAt: now },
       });
-      alreadyActive = true;
+      // An active member MatchTime has NEVER seen in the group (Liam,
+      // Sutton FC, 11 Dec 2026: a pool club invitation accepted by the
+      // organiser made him a full member before he was sent the group
+      // link; the same for anyone added on the web or by a friend link)
+      // is joining the group for the FIRST time: welcomed, and the
+      // organisers hear he joined, as for any first join. Every writer of
+      // the sighting (this route, the participant sweep, his own group
+      // message) only ever sets it, so NULL means "never seen in the
+      // group". Anyone already seen stays already-active: no DMs.
+      alreadyActive = existing.lastSeenInGroupAt !== null;
     }
 
     // Step 5b: a guest who joined is a member now, by whatever route he
