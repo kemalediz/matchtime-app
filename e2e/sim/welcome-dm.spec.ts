@@ -98,6 +98,35 @@ test("a member who left and rejoins gets no welcome; the organisers still hear h
   expect(adminDms.length).toBeGreaterThan(0);
 });
 
+test("a member MatchTime has never seen in the group (an accepted invitation, the web): his first join is welcomed once; a member already seen gets nothing", async ({ request, db }) => {
+  const g = await suttonLike(request, db, "Never Seen Sim FC");
+  // Liam's shape (Sutton FC, 11 Dec 2026): a full PLAYER member, no guest
+  // marks, never sighted in the group, sent the link, not joined yet.
+  const liam = g.player("pete");
+  await db.run(
+    `UPDATE "Membership" SET "leftAt" = NULL, "lastSeenInGroupAt" = NULL, "guestVia" = NULL, "guestMatchId" = NULL, "guestFromOrgId" = NULL WHERE "orgId" = $1 AND "userId" = $2`,
+    [g.orgId, liam.userId],
+  );
+  const phone = liam.phone!.replace(/^\+/, "");
+  await join(request, g, phone);
+  expect(await welcomes(g, phone)).toHaveLength(1);
+  const joinedDms = await db.all<{ text: string }>(`SELECT text FROM "BotJob" WHERE "orgId" = $1 AND kind = 'dm' AND text LIKE '%joined *Never Seen Sim FC*''s WhatsApp group%'`, [g.orgId]);
+  expect(joinedDms.length).toBeGreaterThan(0);
+  // The join stamped his sighting: the same event again is a repeat.
+  await join(request, g, phone);
+  expect(await welcomes(g, phone)).toHaveLength(1);
+
+  // A member MatchTime has already seen in the group: no welcome, no organiser DM.
+  const seen = g.player("dan");
+  await db.run(`UPDATE "Membership" SET "leftAt" = NULL, "lastSeenInGroupAt" = now() - interval '3 days' WHERE "orgId" = $1 AND "userId" = $2`, [g.orgId, seen.userId]);
+  const dmsBefore = (await db.all<{ n: number }>(`SELECT count(*)::int AS n FROM "BotJob" WHERE "orgId" = $1 AND kind = 'dm'`, [g.orgId]))[0].n;
+  const seenPhone = seen.phone!.replace(/^\+/, "");
+  await join(request, g, seenPhone);
+  expect(await welcomes(g, seenPhone)).toHaveLength(0);
+  const dmsAfter = (await db.all<{ n: number }>(`SELECT count(*)::int AS n FROM "BotJob" WHERE "orgId" = $1 AND kind = 'dm'`, [g.orgId]))[0].n;
+  expect(dmsAfter).toBe(dmsBefore);
+});
+
 test("a join in a group that is not a club's players' group (the admin group): nothing", async ({ request, db }) => {
   const g = await suttonLike(request, db, "HQ Sim FC");
   const hq = `${g.groupId.replace("@g.us", "")}-hq@g.us`;

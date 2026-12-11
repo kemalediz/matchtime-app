@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   organisation: { findFirst: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
-  membership: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  membership: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
 }));
 vi.mock("@/lib/db", () => ({ db }));
 const notice = vi.hoisted(() => ({ sendAdminNotice: vi.fn() }));
@@ -40,6 +40,8 @@ beforeEach(() => {
   db.organisation.findFirst.mockResolvedValue({ id: "sutton", name: "Sutton FC", language: "en" });
   db.user.findUnique.mockResolvedValue({ id: "sidney", name: "Sidney", email: "s@x" });
   db.membership.update.mockResolvedValue({});
+  // An active member here was already seen in the group (no never-seen claim).
+  db.membership.updateMany.mockResolvedValue({ count: 0 });
   invites.adoptGuestWhoJoined.mockResolvedValue(true);
   invites.closeInvitationsOnJoin.mockResolvedValue(0);
 });
