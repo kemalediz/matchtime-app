@@ -1229,3 +1229,4 @@ Next: Thu 10 Dec Raynes Park, Wimbledon & Morden mums; Fri 11 Dec Sutton & Walli
 - Sat 12 Dec morning catch-up (PA, ~10:40, posting paused per T547): pool 15 active (web 7, profile 4, fb2 2, nd 2), 0 new; FB approvals only (Woodmansterne, Wallington News posts; Cheam life, Surrey & Hampshire Chat posting allowed); Nextdoor nothing new; Sutton FC Tue 15 Dec 10/14, short 4; FNF Fri 18 Dec 18/18. No posts. $0.
 - Sat 12 Dec nightly count (MatchTime posts paused per T547): Sutton FC Tue 15 Dec 10/14, bench 0, short 4; FNF Fri 18 Dec 18/18 full. No posts.
 - Sun 13 Dec morning catch-up (PA, posting paused per T547): pool 16 active (+1 web), Sutton FC Tue 15 Dec 11/14 short 3, FNF Fri 18 Dec 18/18. FB/ND not read: two Chrome extensions connected after reboot, neither named CS2. No posts. $0.
+- Sun 13 Dec nightly count (MatchTime posts paused per T547): Sutton FC Tue 15 Dec 11/14, bench 0, short 3; FNF Fri 18 Dec 16/18, bench 0, short 2. No posts.
