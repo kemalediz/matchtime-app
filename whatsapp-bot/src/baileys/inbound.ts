@@ -31,6 +31,7 @@
 import { getContentType, normalizeMessageContent } from "baileys";
 import type { WAMessage, WAMessageKey } from "baileys";
 import { isGroupJid } from "./jid.js";
+import { readSecretEncrypted } from "./message-change.js";
 
 export interface MappedInbound {
   /** The bare WhatsApp id. Always present; this is not whatsapp-web.js. */
@@ -281,6 +282,12 @@ export function skipReason(msg: WAMessage): string {
     if (type === "reactionMessage") return "a reaction (handled on messages.reaction)";
     if (type === "protocolMessage") return "a protocol message (an edit, a delete or a key share)";
     if (type.startsWith("poll")) return `${type} (polls are Phase 4)`;
+    // An encrypted edit (T600): its type only, a bounded set, so the
+    // per-outcome tally stays small. The driver adds the target id.
+    if (type === "secretEncryptedMessage") {
+      const secret = readSecretEncrypted(msg);
+      return `${type} (secretEncType=${secret?.encType ?? "UNKNOWN"}) is not a type this bot reads`;
+    }
     if (type === "conversation" || type === "extendedTextMessage") return "an empty text";
     return `${type} is not a type this bot reads`;
   } catch {

@@ -201,7 +201,7 @@ import {
 import { createRetryCounterCache } from "../baileys/retry-cache.js";
 import { createReplayBuffer, type ReplayBuffer } from "../baileys/replay.js";
 import { mapInboundMessage, skipReason, toNumber } from "../baileys/inbound.js";
-import { isMergedEdit, readMessageChange } from "../baileys/message-change.js";
+import { isMergedEdit, readMessageChange, readSecretEncrypted } from "../baileys/message-change.js";
 import {
   JOIN_WATCH_MS,
   createJoinWatch,
@@ -1376,7 +1376,11 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     if (!mapped) {
       stats.skipped++;
       const reason = skipReason(m);
-      log(`${line} skipped: ${reason}`);
+      // An encrypted edit (T600): which message it edits, ids only, on the
+      // line and never in the tally, so a real one can be traced.
+      const secret = readSecretEncrypted(m);
+      const target = secret ? ` target=${secret.targetId ?? "?"} targetFromMe=${secret.targetFromMe ?? "?"}` : "";
+      log(`${line} skipped: ${reason}${target}`);
       // Diagnostic only: WHAT was on a message we could not put a type to,
       // by field name. This is where a shared-history bundle shows up.
       if (reason === "no content type") log(formatUnreadContentLine(m, upsertType));

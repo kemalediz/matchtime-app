@@ -197,4 +197,23 @@ describe("onMessageChange", () => {
     expect(t.changes).toEqual([]);
     expect(t.messages).toHaveLength(1);
   });
+
+  it("an encrypted edit (secretEncryptedMessage) is skipped, not handed up, and its log line names its type and the edited message's id (T600)", async () => {
+    const t = await started();
+    await t.upsert(
+      wa({
+        secretEncryptedMessage: {
+          targetMessageKey: { id: TARGET, remoteJid: GROUP, fromMe: false, participant: PLAYER_LID },
+          encPayload: Buffer.from("ciphertext"),
+          encIv: Buffer.from("iv-iv-iv-iv-"),
+          secretEncType: proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT,
+        },
+      }),
+    );
+    expect(t.changes).toEqual([]);
+    expect(t.messages).toEqual([]);
+    const line = t.logs.find((l) => l.includes("skipped: secretEncryptedMessage"));
+    expect(line).toContain("skipped: secretEncryptedMessage (secretEncType=MESSAGE_EDIT) is not a type this bot reads");
+    expect(line).toContain(`target=${TARGET} targetFromMe=false`);
+  });
 });
