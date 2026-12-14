@@ -146,9 +146,10 @@ export function readSecretEncrypted(msg: WAMessage): ReadSecretEncrypted | null 
 /**
  * A member message's technical key, for the 7-day store (T606): its id,
  * chat, author spellings (device-free) and `messageContextInfo.messageSecret`.
- * Null for our own message, a message with no secret, and an edit, delete
- * or encrypted edit itself (their secret is never needed). Never its words.
- * Pure and total.
+ * Null for our own message, a message with no secret, and anything that
+ * cannot be edited into words MatchTime reads: only a text, or a picture,
+ * video or document WITH a caption, is kept (T606 review: keeps the store
+ * small). Never its words. Pure and total.
  */
 export function readMessageSecret(
   msg: WAMessage,
@@ -159,7 +160,7 @@ export function readMessageSecret(
     const chat = key?.remoteJid;
     if (!id || !chat || key.fromMe) return null;
     const content = normalizeMessageContent(msg.message ?? undefined);
-    if (!content || content.protocolMessage || content.secretEncryptedMessage) return null;
+    if (!content || !isEditable(content)) return null;
     const secret = msg.message?.messageContextInfo?.messageSecret ?? content.messageContextInfo?.messageSecret;
     if (!secret || secret.length === 0) return null;
     const isGroup = chat.endsWith("@g.us");
@@ -169,6 +170,17 @@ export function readMessageSecret(
   } catch {
     return null;
   }
+}
+
+/** PURE. A text, or media with a caption: the messages whose edit has words. */
+function isEditable(content: proto.IMessage): boolean {
+  if (content.protocolMessage || content.secretEncryptedMessage) return false;
+  if (typeof content.conversation === "string" && content.conversation.trim()) return true;
+  if (content.extendedTextMessage?.text?.trim()) return true;
+  for (const media of [content.imageMessage, content.videoMessage, content.documentMessage]) {
+    if (media?.caption?.trim()) return true;
+  }
+  return false;
 }
 
 /** Device-free, deduplicated JIDs: the spellings an author can go by. */
@@ -277,14 +289,26 @@ function tryDecrypt(
   // An edit is its author's or nothing. Every group member holds the
   // original's secret, so the editor named in the key derivation must be
   // the editor WhatsApp authenticated (the notice's own key), and that
-  // editor must be the original's author: one shared spelling at least.
-  // Then every mix of that one person's spellings is tried (a LID original
-  // edited under the phone form, or back); the GCM tag says which is right.
-  if (!editors.some((e) => authors.includes(e))) return null;
-  const spellings = [...new Set([...authors, ...editors])];
+  // editor must be the original's author.
+  //
+  // Shared spelling: the same person. Every mix of that person's spellings
+  // is tried (a LID original edited under the phone form, or back).
+  //
+  // No shared spelling, but the two sides CAN be compared (both carry a
+  // LID, or both a phone JID) and differ: another person. Refused.
+  //
+  // No shared spelling and nothing comparable (the original known only by
+  // its LID, the edit only by a phone JID, or back): the stored author's
+  // spellings are tried as the editor too, as whatsmeow does. The GCM tag
+  // decides; the sender cannot be shown to be someone else.
+  const kind = (j: string) => j.slice(j.indexOf("@"));
+  const shared = editors.some((e) => authors.includes(e));
+  if (!shared && editors.some((e) => authors.some((a) => kind(a) === kind(e)))) return null;
+  const spellings = shared ? [...new Set([...authors, ...editors])] : [...new Set(authors)];
   const pairs: Array<[string, string]> = [];
   for (const a of spellings) pairs.push([a, a]);
   for (const a of spellings) for (const e of spellings) if (a !== e) pairs.push([a, e]);
+  if (!shared) for (const a of authors) for (const e of editors) pairs.push([a, e]);
   const key0 = hmacSign(Buffer.from(secret), new Uint8Array(32), "sha256");
   for (const [author, editor] of pairs) {
     const info = Buffer.concat([Buffer.from(targetId), Buffer.from(author), Buffer.from(editor), Buffer.from(label), new Uint8Array([1])]);

@@ -3,7 +3,7 @@
  * clock and an in-memory IO: no disk, no timers that really wait.
  */
 import { describe, it, expect } from "vitest";
-import { createMessageSecretStore, MESSAGE_SECRET_MAX_AGE_MS } from "./message-secrets.js";
+import { createMessageSecretStore, DEFAULT_MESSAGE_SECRET_MAX, MESSAGE_SECRET_MAX_AGE_MS, MESSAGE_SECRET_SAVE_DELAY_MS, startMessageSecretPurgeTimer } from "./message-secrets.js";
 import type { JsonIO } from "./json-file.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -130,5 +130,53 @@ describe("message secret store", () => {
     store.flush();
     expect(errors).toHaveLength(1);
     expect(errors[0]).not.toContain(Buffer.from(key(9)).toString("base64"));
+  });
+
+  it("keeps the FIRST copy of an id: a later message under the same id from another chat or author never replaces it", () => {
+    const { store } = setup();
+    store.remember({ id: "A000000000000001", chat: GROUP, senders: [PN], secret: key(1) });
+    store.remember({ id: "A000000000000001", chat: "120363000000000999@g.us", senders: ["447700900999@s.whatsapp.net"], secret: key(2) });
+    store.remember({ id: "A000000000000001", chat: GROUP, senders: [PN], secret: key(3) });
+    expect(store.get("A000000000000001")?.chat).toBe(GROUP);
+    expect(Buffer.from(store.get("A000000000000001")!.secret).equals(Buffer.from(key(1)))).toBe(true);
+  });
+
+  it("an expired entry under the same id is replaced", () => {
+    const { store, advance } = setup();
+    store.remember({ id: "A000000000000001", chat: GROUP, senders: [PN], secret: key(1) });
+    advance(MESSAGE_SECRET_MAX_AGE_MS + 1);
+    store.remember({ id: "A000000000000001", chat: GROUP, senders: [PN], secret: key(2) });
+    expect(Buffer.from(store.get("A000000000000001")!.secret).equals(Buffer.from(key(2)))).toBe(true);
+  });
+
+  it("sized from the Pi's measured volume, written at most every 5 minutes", () => {
+    expect(DEFAULT_MESSAGE_SECRET_MAX).toBe(5_000);
+    expect(MESSAGE_SECRET_SAVE_DELAY_MS).toBe(5 * 60_000);
+  });
+});
+
+describe("the purge timer", () => {
+  it("purges hourly with no messages arriving, unref'd, and stops", () => {
+    const { store, advance } = setup();
+    store.remember({ id: "OLD0000000000001", chat: GROUP, senders: [PN], secret: key(1) });
+    let tickFn: (() => void) | null = null;
+    let every = 0;
+    let unrefd = false;
+    let cleared = false;
+    const stop = startMessageSecretPurgeTimer(store, {
+      setInterval: (fn, ms) => {
+        tickFn = fn;
+        every = ms;
+        return { unref: () => (unrefd = true) };
+      },
+      clearInterval: () => (cleared = true),
+    });
+    expect(every).toBe(60 * 60 * 1000);
+    expect(unrefd).toBe(true);
+    advance(MESSAGE_SECRET_MAX_AGE_MS + 1);
+    tickFn!();
+    expect(store.size()).toBe(0);
+    stop();
+    expect(cleared).toBe(true);
   });
 });

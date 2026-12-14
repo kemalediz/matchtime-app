@@ -78,10 +78,11 @@ function wa(message: Record<string, unknown>, key: Partial<proto.IMessageKey> = 
 
 const original = (key: Partial<proto.IMessageKey> = {}) => wa({ conversation: "in", messageContextInfo: { messageSecret: SECRET } }, key);
 
-function encryptedEdit(o: { secret?: Uint8Array; tamper?: boolean } = {}): WAMessage {
-  const key = hkdf(Buffer.from(o.secret ?? SECRET), 32, { info: `${TARGET}${PLAYER_LID}${PLAYER_LID}Message Edit` });
+function encryptedEdit(o: { secret?: Uint8Array; tamper?: boolean; content?: Record<string, unknown>; type?: number } = {}): WAMessage {
+  const label = o.type === proto.Message.SecretEncryptedMessage.SecretEncType.EVENT_EDIT ? "Event Edit" : "Message Edit";
+  const key = hkdf(Buffer.from(o.secret ?? SECRET), 32, { info: `${TARGET}${PLAYER_LID}${PLAYER_LID}${label}` });
   const iv = Buffer.alloc(12, 9);
-  const plain = proto.Message.encode(proto.Message.fromObject({ conversation: NEW_WORDS })).finish();
+  const plain = proto.Message.encode(proto.Message.fromObject(o.content ?? { conversation: NEW_WORDS })).finish();
   const encPayload = aesEncryptGCM(Buffer.from(plain), Buffer.from(key), iv, Buffer.alloc(0));
   if (o.tamper) encPayload[1] ^= 1;
   return wa(
@@ -90,7 +91,7 @@ function encryptedEdit(o: { secret?: Uint8Array; tamper?: boolean } = {}): WAMes
         targetMessageKey: { remoteJid: GROUP, id: TARGET, fromMe: false, participant: PLAYER_LID },
         encPayload,
         encIv: iv,
-        secretEncType: proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT,
+        secretEncType: o.type ?? proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT,
       },
     },
     { id: "3EB0EDITNOTICE01" },
@@ -144,5 +145,39 @@ describe("an encrypted edit", () => {
     const t = await started();
     await t.upsert(original({ fromMe: true, id: "3EB0OURS00000001" }));
     expect(t.messageSecrets.size()).toBe(0);
+  });
+
+  it("an event edit (no words, only an event's name) is never handed up: a stored body is never blanked", async () => {
+    const t = await started();
+    await t.upsert(original());
+    await t.upsert(encryptedEdit({ content: { eventMessage: { name: "Friday 7pm", description: "Astro" } }, type: proto.Message.SecretEncryptedMessage.SecretEncType.EVENT_EDIT }));
+    expect(t.changes).toEqual([]);
+    expect(t.logs.some((l) => l.includes(`an edit (decrypted) of ${TARGET}`) && l.includes("no words, not handed up"))).toBe(true);
+    expect(t.logs.join("\n")).not.toContain("Friday 7pm");
+  });
+
+  it("a plain edit with no words is not handed up either", async () => {
+    const t = await started();
+    await t.upsert(
+      wa(
+        { protocolMessage: { key: { id: TARGET, remoteJid: GROUP, fromMe: false }, type: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, editedMessage: { imageMessage: {} } } },
+        { id: "3EB0EDITNOTICE02" },
+      ),
+    );
+    expect(t.changes).toEqual([]);
+    expect(t.logs.some((l) => l.includes(`an edit of ${TARGET}`) && l.includes("no words, not handed up"))).toBe(true);
+  });
+
+  it("a voice note's key is not kept: it cannot be edited into words", async () => {
+    const t = await started();
+    await t.upsert(wa({ audioMessage: { ptt: true }, messageContextInfo: { messageSecret: SECRET } }, { id: "3EB0VOICE0000001" }));
+    expect(t.messageSecrets.size()).toBe(0);
+  });
+
+  it("a merged edit whose new content has no words (a caption removed) is handed up as the message, but not as an edit", async () => {
+    const t = await started();
+    await t.upsert(wa({ editedMessage: { message: { imageMessage: { mimetype: "image/jpeg" } } } }, { id: "3EB0MERGED000001" }));
+    expect(t.messages).toHaveLength(1);
+    expect(t.changes).toEqual([]);
   });
 });

@@ -81,6 +81,20 @@ describe("decryptSecretEdit", () => {
     expect(decryptSecretEdit(editMsg(encrypt(revoke)), lookup)).toEqual({ ok: false, reason: "decrypt-failed" });
   });
 
+  it("original known only by its phone JID, the edit only by its LID: the stored author is tried as the editor too (the tag decides)", () => {
+    const pnOnly: StoredMessageSecret = { ...stored, senders: [PN] };
+    const enc = encrypt({ conversation: "in after all" }, { author: PN, editor: PN });
+    const r = decryptSecretEdit(editMsg(enc, T.MESSAGE_EDIT, { participant: LID, participantAlt: undefined }), (id) => (id === TARGET ? pnOnly : undefined));
+    expect(r.ok && readMessageChange(r.message)?.text).toBe("in after all");
+  });
+
+  it("no shared spelling but comparable (both phone JIDs, different): another person, refused before any try", () => {
+    const pnOnly: StoredMessageSecret = { ...stored, senders: [PN] };
+    const enc = encrypt({ conversation: "x" }, { author: PN, editor: PN });
+    const r = decryptSecretEdit(editMsg(enc, T.MESSAGE_EDIT, { participant: OTHER_PN, participantAlt: undefined }), (id) => (id === TARGET ? pnOnly : undefined));
+    expect(r).toEqual({ ok: false, reason: "decrypt-failed" });
+  });
+
   it("an event edit uses its own label", () => {
     const r = decryptSecretEdit(editMsg(encrypt({ conversation: "moved" }, { label: "Event Edit" }), T.EVENT_EDIT), lookup);
     expect(r.ok).toBe(true);
@@ -135,6 +149,17 @@ describe("readMessageSecret", () => {
   it("inside a wrapper too (device-sent, ephemeral)", () => {
     const r = readMessageSecret(original({}, { ephemeralMessage: { message: { conversation: "in", messageContextInfo: { messageSecret: SECRET } } } }));
     expect(r?.id).toBe(TARGET);
+  });
+
+  it("only messages whose edit has words: a text, or media with a caption", () => {
+    const withSecret = (m: Record<string, unknown>) => ({ ...m, messageContextInfo: { messageSecret: SECRET } });
+    expect(readMessageSecret(original({}, withSecret({ extendedTextMessage: { text: "in" } })))).not.toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ imageMessage: { caption: "teams" } })))).not.toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ imageMessage: {} })))).toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ stickerMessage: {} })))).toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ audioMessage: { ptt: true } })))).toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ reactionMessage: { text: "+1" } })))).toBeNull();
+    expect(readMessageSecret(original({}, withSecret({ eventMessage: { name: "Friday 7pm" } })))).toBeNull();
   });
 
   it("nothing for our own message, one with no secret, or an edit or encrypted edit itself", () => {

@@ -16,21 +16,33 @@
  *
  * Bounded twice: nothing older than `MESSAGE_SECRET_MAX_AGE_MS` (7 days:
  * an edit is allowed within 15 minutes of sending, so a week is ample), and
- * at most `max` entries, oldest out first. Purged on load, and again at
- * most once an hour as messages arrive; an expired entry is never served
- * even between purges.
+ * at most `max` entries, oldest out first. Purged on load, hourly on a
+ * timer (`startMessageSecretPurgeTimer`), and when a message arrives an
+ * hour or more after the last purge; an expired entry is never served even
+ * between purges.
+ *
+ * Only messages that can be edited are kept (text, and media with a
+ * caption: `readMessageSecret`), so the store stays small.
  *
  * Writes are coalesced (`createDebouncedWriter`), so a busy group does not
  * rewrite the file on every message; `flush()` is called on every close. A
- * crash can lose the last minute's keys, which only means an edit of one of
+ * crash can lose the last five minutes' keys, which only means an edit of one of
  * those messages is skipped as it is today.
  */
 import { createDebouncedWriter, type DebouncedWriter, type JsonIO } from "./json-file.js";
 
 export const MESSAGE_SECRET_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const DEFAULT_MESSAGE_SECRET_MAX = 20_000;
-export const MESSAGE_SECRET_SAVE_DELAY_MS = 60_000;
-const PURGE_EVERY_MS = 60 * 60 * 1000;
+/**
+ * Measured on the Pi's bot.log (8 to 14 Dec 2026): about 250 member
+ * messages a week across every group and DM, 75 on the busiest day. 5,000
+ * is twenty weeks of that: ample headroom, and the file stays under about
+ * 1 MB even when full.
+ */
+export const DEFAULT_MESSAGE_SECRET_MAX = 5_000;
+/** One write per 5 minutes at most; every close flushes too. */
+export const MESSAGE_SECRET_SAVE_DELAY_MS = 5 * 60_000;
+export const MESSAGE_SECRET_PURGE_EVERY_MS = 60 * 60 * 1000;
+const PURGE_EVERY_MS = MESSAGE_SECRET_PURGE_EVERY_MS;
 
 export interface StoredMessageSecret {
   id: string;
@@ -42,7 +54,11 @@ export interface StoredMessageSecret {
 }
 
 export interface MessageSecretStore {
-  /** Keep one message's key. A second copy of the same id replaces the first. */
+  /**
+   * Keep one message's key. The FIRST copy of an id is kept: a later one
+   * under the same id (a re-delivery, or another chat's or author's
+   * message reusing it) never replaces it while it is live.
+   */
   remember(entry: { id: string; chat: string; senders: string[]; secret: Uint8Array }): void;
   /** The key of a message, or undefined when unknown or older than 7 days. */
   get(id: string | null | undefined): StoredMessageSecret | undefined;
@@ -150,6 +166,8 @@ export function createMessageSecretStore(opts: {
     remember({ id, chat, senders, secret }) {
       if (!id || !secret || secret.length === 0) return;
       if (now() - lastPurge >= PURGE_EVERY_MS) purge();
+      const existing = entries.get(id);
+      if (existing && now() - existing.storedAt <= maxAge) return;
       entries.delete(id);
       entries.set(id, { id, chat, senders: [...new Set(senders.filter(Boolean))], secret: new Uint8Array(secret), storedAt: now() });
       trim();
@@ -165,4 +183,27 @@ export function createMessageSecretStore(opts: {
     size: () => entries.size,
     flush: () => writer.flush(),
   };
+}
+
+/**
+ * Purge on a clock as well (T606 review): expired keys leave the file even
+ * on a quiet week with no messages to trigger the purge. The timer is
+ * unref'd, so it never keeps the process alive. Returns a stop function.
+ */
+export function startMessageSecretPurgeTimer(
+  store: Pick<MessageSecretStore, "purge">,
+  opts: { everyMs?: number; setInterval?(fn: () => void, ms: number): { unref?(): unknown } | unknown; clearInterval?(h: unknown): void } = {},
+): () => void {
+  const every = opts.everyMs ?? MESSAGE_SECRET_PURGE_EVERY_MS;
+  const set = opts.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
+  const clear = opts.clearInterval ?? ((h: unknown) => clearInterval(h as ReturnType<typeof setInterval>));
+  const handle = set(() => {
+    try {
+      store.purge();
+    } catch {
+      // A purge that throws must not take the process down; the next tick tries again.
+    }
+  }, every);
+  (handle as { unref?(): unknown } | null)?.unref?.();
+  return () => clear(handle);
 }

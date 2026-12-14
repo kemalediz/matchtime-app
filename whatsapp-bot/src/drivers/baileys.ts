@@ -202,7 +202,7 @@ import { createRetryCounterCache } from "../baileys/retry-cache.js";
 import { createReplayBuffer, type ReplayBuffer } from "../baileys/replay.js";
 import { mapInboundMessage, skipReason, toNumber } from "../baileys/inbound.js";
 import { decryptSecretEdit, isMergedEdit, readMessageChange, readMessageSecret, readSecretEncrypted } from "../baileys/message-change.js";
-import { createMessageSecretStore, type MessageSecretStore } from "../baileys/message-secrets.js";
+import { createMessageSecretStore, startMessageSecretPurgeTimer, type MessageSecretStore } from "../baileys/message-secrets.js";
 import {
   JOIN_WATCH_MS,
   createJoinWatch,
@@ -1355,6 +1355,15 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
         tally(`${what} (ours)`);
         return;
       }
+      // An edit with no words (an event's new name, a caption removed) is
+      // never handed up: the server would put nothing in place of the
+      // stored words and blank them (T606 review). Ids only on the line.
+      if (change.kind === "edit" && !change.text) {
+        stats.skipped++;
+        log(`${line} ${what}${decryptedEdit ? " (decrypted)" : ""} of ${change.targetId} has no words, not handed up`);
+        tally(`${what} (no words)`);
+        return;
+      }
       const isGroup = isGroupJid(change.chatJid);
       // Who sent it, every spelling: MatchTime's own number for our own
       // device's delete (an admin deleting from the bot's phone).
@@ -1459,7 +1468,9 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     // handed up as it arrived, as any message is, and ALSO as an edit by its
     // author (ids only), so the server forgets its stored words. Nothing
     // else about it changes (2026-11-15).
-    if (mapped.isGroup && !mapped.fromMe && isMergedEdit(m)) {
+    // With no words (a caption removed) it is the message only: an edit
+    // with no words would blank the stored words (T606 review).
+    if (mapped.isGroup && !mapped.fromMe && isMergedEdit(m) && mapped.body) {
       const senderJids = [...new Set([key.participant, key.participantAlt].map((j) => legacyJid(j)).filter((j): j is string => !!j))];
       log(`${line} a merged edit of ${mapped.id}: handed up as the message, and as an edit`);
       tally("a merged edit");
@@ -2584,6 +2595,8 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
   });
   const pollArchive = createPollArchive({ io: jsonFileIO(join(config.authDir, POLLS_FILE)) });
   const messageSecrets = createMessageSecretStore({ io: jsonFileIO(join(config.authDir, MESSAGE_SECRETS_FILE)) });
+  // Hourly, unref'd: expired keys leave the file on a quiet week too.
+  startMessageSecretPurgeTimer(messageSecrets);
 
   // Once per process, not per socket: see baileys/retry-cache.ts.
   const msgRetryCounterCache = createRetryCounterCache();
