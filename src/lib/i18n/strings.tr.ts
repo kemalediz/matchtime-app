@@ -1471,6 +1471,8 @@ export const tr: Strings = {
   possible_duplicate_notice: (p) =>
     `WhatsApp grubunda MatchTime'ın bilmediği numaralarla bazı kişiler var; daha önce yalnızca adıyla eklenen oyuncular olabilirler:\n${p.pairs}\nÖyleyse lütfen oyuncular sayfasında birleştirin${p.link ? `: ${p.link}` : "."}`,
   possible_duplicate_pair: (p) => `${p.newName}, ${p.oldName} olabilir`,
+  friend_maybe_same_notice: (p) =>
+    `${p.newName}, ${p.member} tarafından paylaşılan arkadaş bağlantısıyla yer aldı. Listede zaten olan ${p.oldNames.join(" veya ")} ile aynı kişi mi? Öyleyse lütfen oyuncular sayfasında birleştirin${p.link ? `: ${p.link}` : "."}`,
   phone_adopted_notice: (p) =>
     `${p.name} yalnızca adıyla eklenmişti; MatchTime, grupta yazan ve kesin olarak o olan "${p.whatsAppName}" kişisinin numarasını ona verdi. Yanlışsa lütfen oyuncular sayfasında düzeltin${p.link ? `: ${p.link}` : "."}`,
   hq_fee_free_no_match: `Şu anda ücretsiz yer verilecek bir maç yok.`,

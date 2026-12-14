@@ -50,6 +50,9 @@ import { normaliseLang } from "../i18n/lang";
 import { platformPhoneDigits } from "../platform-jobs";
 import { queue, queueOnce } from "./queue-once";
 import { bookFriend } from "../friend-link/book";
+import { loadBookedPlayers } from "../friend-link/booked-players";
+import { friendPlaceholderToClaim } from "../friend-link/placeholder-claim";
+import { friendLinkState } from "../friend-link/rules";
 import { claimFriendCode, confirmFriendWithProfile, friendCodeExpiresAt, friendCodeHandled, friendCodeSeen, releaseFriendCode, retryFriendBooking } from "./friend-confirm";
 import {
   codeReplyAllowed,
@@ -269,7 +272,7 @@ async function confirmOnce(profileId: string, code: string, phone: string, waMes
  *  confirmed it first, or the number got a profile meanwhile. */
 async function confirm(profileId: string, code: string, phone: string, waMessageId: string, now: Date) {
   return db.$transaction(async (tx: Tx) => {
-    const row = await tx.poolProfile.findUnique({ where: { id: profileId }, select: { status: true, displayName: true, userId: true, language: true, claimPhone: true } });
+    const row = await tx.poolProfile.findUnique({ where: { id: profileId }, select: { status: true, displayName: true, userId: true, language: true, claimPhone: true, friendLinkId: true } });
     if (row?.status !== "pending-verify" || row.claimPhone) return null;
 
     const existing = await tx.user.findUnique({ where: { phoneNumber: `+${phone}` }, select: { id: true, poolProfile: { select: { id: true } } } });
@@ -286,10 +289,15 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
       return count === 1 ? { kind: "claim" as const, id: profileId, language: row.language } : null;
     }
 
+    // A friend link's code from a new number, for the one name-only player
+    // an organiser already booked on that match under exactly the link's
+    // name (Sutton FC, 14 Dec 2026): that player takes this number, so he
+    // is never on the list twice (`friend-link/placeholder-claim.ts`).
+    const claimedId = target.kind === "new-account" && row.friendLinkId ? await claimFriendPlaceholder(tx, row.friendLinkId, phone, now) : null;
     const userId =
       target.kind === "number-account"
         ? target.userId
-        : (
+        : claimedId ?? (
             await tx.user.create({
               data: {
                 name: row.displayName,
@@ -310,6 +318,33 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
     if (live) await settlePoolReferral(tx, profileId, { friendAccountExisted: target.kind === "number-account" });
     return live ? { kind: "confirmed" as const, ...live } : null;
   });
+}
+
+/**
+ * The placeholder a friend link's code from a new number claims, with the
+ * number written on it (as an organiser sets one on the players page), or
+ * null for today's new account. Only while it is still phoneless.
+ */
+async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, now: Date): Promise<string | null> {
+  const link = await tx.friendLink.findUnique({
+    where: { id: linkId },
+    select: { orgId: true, matchId: true, friendName: true, issuedByUserId: true, usedAt: true, match: { select: { status: true, isHistorical: true, date: true } } },
+  });
+  if (!link?.friendName || !link.match) return null;
+  // Only while the booking that follows can still use this link (review of
+  // 1ef9104e, 1): a link spent by somebody else, or a game kicked off,
+  // called off or over, writes nobody's number on anybody.
+  const state = friendLinkState({ used: !!link.usedAt, matchStatus: link.match.status, isHistorical: link.match.isHistorical, kickoff: link.match.date, now });
+  if (state !== "open") return null;
+  const booked = await loadBookedPlayers(tx, { orgId: link.orgId, matchId: link.matchId });
+  const claimId = friendPlaceholderToClaim({ friendName: link.friendName, issuedByUserId: link.issuedByUserId, booked });
+  if (!claimId) return null;
+  // His sign-up becomes that player's profile: never a second one on him.
+  if ((await tx.poolProfile.count({ where: { userId: claimId } })) > 0) return null;
+  const { count } = await tx.user.updateMany({ where: { id: claimId, phoneNumber: null }, data: { phoneNumber: `+${phone}` } });
+  if (count !== 1) return null;
+  console.log(`[pool-confirm] friend link ${linkId}: the code's number goes to the organiser's name-only player ${claimId}`);
+  return claimId;
 }
 
 /**

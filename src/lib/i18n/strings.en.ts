@@ -1869,6 +1869,11 @@ export const en = {
   possible_duplicate_notice: (p: { pairs: string; link: string }): string =>
     `Some people in the WhatsApp group have a number MatchTime didn't have, and may be players added earlier by name only:\n${p.pairs}\nIf so, please merge them on the players page${p.link ? `: ${p.link}` : "."}`,
   possible_duplicate_pair: (p: { newName: string; oldName: string }): string => `${p.newName} may be ${p.oldName}`,
+  /** A friend booked by his link as a NEW player while a player whose name
+   *  is like his is already on that match (Sutton FC, 14 Dec 2026): the
+   *  organisers decide, nothing is merged by code. No numbers. */
+  friend_maybe_same_notice: (p: { newName: string; member: string; oldNames: string[]; link: string }): string =>
+    `${p.newName} just took a place with ${p.member}'s friend link. Is this the same person as ${p.oldNames.join(" or ")}, already on the list? If so, please merge them on the players page${p.link ? `: ${p.link}` : "."}`,
   /** A player added by name only took the number of a sender MatchTime was
    *  sure was him (final review of #574 round 3): told once, so a wrong
    *  one can be undone. */
