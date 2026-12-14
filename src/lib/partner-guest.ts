@@ -955,6 +955,38 @@ export async function placeFriendGuest(w: { linkId: string; userId: string; orgI
 }
 
 /**
+ * THE FRIEND'S CODE CLAIMED THE ORGANISER'S NAME-ONLY PLAYER (Sutton FC,
+ * 14 Dec 2026; `pool/confirm.ts`). Kemal: a friend booked through a
+ * member's friend link is a player-pool member booked for that match as a
+ * POOL GUEST, exactly as `placeFriendGuest` books one. The placeholder's
+ * ordinary membership takes the same guest marks (`guestVia` "pool", this
+ * match, no home club, role PLAYER), loses its "to review" flag (he is a
+ * guest, not a club player awaiting review), and gets his `GuestPlace` by
+ * the link. His CONFIRMED or BENCH row is the one the organiser booked:
+ * kept, not registered again. Runs inside the confirm's transaction, which
+ * has already decided he is a ONE-OFF (`isOneOffPlaceholder`: a player the
+ * club knew stays a member, since a guest row is retired after its game)
+ * and spent the link for him; only on a live ordinary row
+ * (compare-and-set). False when nothing was marked.
+ */
+export async function markClaimedFriendAsPoolGuest(
+  tx: Pick<typeof db, "membership" | "guestPlace">,
+  w: { userId: string; orgId: string; matchId: string; linkId: string },
+): Promise<boolean> {
+  const { count } = await tx.membership.updateMany({
+    where: { userId: w.userId, orgId: w.orgId, leftAt: null, guestMatchId: null },
+    data: { role: "PLAYER", guestVia: "pool", guestFromOrgId: null, guestMatchId: w.matchId, provisionallyAddedAt: null },
+  });
+  if (count !== 1) return false;
+  await tx.guestPlace.upsert({
+    where: { matchId_userId: { matchId: w.matchId, userId: w.userId } },
+    create: { orgId: w.orgId, matchId: w.matchId, userId: w.userId, source: "pool", poolOfferId: null, friendLinkId: w.linkId },
+    update: { source: "pool", fromOrgId: null, partnerAskId: null, poolOfferId: null, friendLinkId: w.linkId, result: "booked", resultAt: null, resultById: null, settledAt: null },
+  });
+  return true;
+}
+
+/**
  * AN ORGANISER BROUGHT A GUEST (2026-11-17): he shared the guest's contact
  * card, or wrote his name and number, and said he is playing
  * (`guest-card/add.ts`). Placed exactly as a pool guest is: a guest of this

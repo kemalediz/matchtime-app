@@ -7,9 +7,12 @@
  * late by the club's cut-off (`pullOutResult`, a late cancel counts on his
  * record as for any pool guest); the normal drop flow (`cancelAttendance`
  * through `withdrawFriendGuest`, the bench offer included); the players'
- * group told once, like any OUT; and one DM to him. A place he holds as an
- * ordinary member (his code claimed the organiser's name-only player) is
- * dropped as a member's own OUT instead (`pullOutMemberPlace`). Never throws.
+ * group told once, like any OUT; and one DM to him. A friend whose code
+ * claimed a ONE-OFF name-only player is the link's pool guest (Kemal,
+ * 14 Dec 2026), so he takes this guest path too. A place he holds as an
+ * ordinary member (his code claimed a name-only player the club already
+ * knew, or he was a member when he used the link) is dropped as a member's
+ * own OUT instead (`pullOutMemberPlace`). Never throws.
  */
 import { db } from "../db";
 import { tellClubAboutGuest } from "../guest-notice";
@@ -77,10 +80,13 @@ export async function pullOutOfFriendPlace(a: {
 }
 
 /**
- * HIS PLACE IS A MEMBER'S (review of 1ef9104e, 2). His code claimed the
- * organiser's name-only player already on the list (Sutton FC, 14 Dec 2026,
- * `pool/confirm.ts`), so he holds an ordinary member's place, which the
- * guest withdrawal above never touches. It is dropped exactly as a member's
+ * HIS PLACE IS A MEMBER'S (review of 1ef9104e, 2). His code claimed a
+ * name-only player the club already knew (other games, the group, a
+ * monthly list: not a one-off, `isOneOffPlaceholder`, so he stays an
+ * ordinary member), or he was already a member when he used the link (the
+ * one guest writer books a member as one). Either way an ordinary member's
+ * place, which the guest withdrawal above never touches. (A one-off's claim
+ * makes him the link's pool guest and takes the guest path, 14 Dec 2026.) It is dropped exactly as a member's
  * own OUT by DM is (`applyOutOfBandSelfAttendance`: the drop with its bench
  * fill, his ack in the club's words, the group line), never as a guest's.
  * Only his own ordinary membership's CONFIRMED or BENCH place.

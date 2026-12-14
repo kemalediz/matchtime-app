@@ -119,3 +119,45 @@ export function maybeSamePeople(args: {
     .filter((p) => !p.phoneNumber && isNameOnlyPlaceholder(p) && !!p.name && alike(p.name))
     .map((p) => ({ userId: p.userId, name: p.name as string }));
 }
+
+/** What the claim knows of the claimed player's history with the link's club. */
+export interface OneOffFacts {
+  role: string;
+  leftAt: Date | null;
+  removedByOrganiserAt: Date | null;
+  lastSeenInGroupAt: Date | null;
+  /** Any guest mark on this club's membership already. */
+  guest: boolean;
+  /** Attendance rows on any OTHER match of this club, any status, past or future. */
+  otherGamesHere: number;
+  /** Monthly-list rows (`SquadMonthMember`) in this club's months. */
+  monthlyRows: number;
+  /** `SquadCredit` rows at this club. */
+  squadCredits: number;
+  /** Venue payments he recorded on this club's matches (`PaymentCredit.payerUserId`). */
+  venuePayments: number;
+}
+
+/**
+ * THE CLAIMED PLAYER IS A ONE-OFF (Kemal, 14 Dec 2026; review of af0bd8de,
+ * 1). Only then does the claim make him the link's POOL GUEST for this
+ * match: a live PLAYER membership with no history at the club beyond this
+ * one game (no other game, never seen in the group, no monthly list, no
+ * credit, no payment record). Anyone else is a club player the organiser
+ * already knew: the claim gives him the number only and he stays an
+ * ordinary member, since a guest row is retired (`leftAt`) after its game
+ * (`retirePastGuests`) and would take a regular out of his club.
+ */
+export function isOneOffPlaceholder(f: OneOffFacts): boolean {
+  return (
+    f.role === "PLAYER" &&
+    f.leftAt === null &&
+    f.removedByOrganiserAt === null &&
+    f.lastSeenInGroupAt === null &&
+    !f.guest &&
+    f.otherGamesHere === 0 &&
+    f.monthlyRows === 0 &&
+    f.squadCredits === 0 &&
+    f.venuePayments === 0
+  );
+}

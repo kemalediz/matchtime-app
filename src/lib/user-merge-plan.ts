@@ -56,7 +56,7 @@
 import { mergeStoredMomResult } from "./mom-result-merge";
 import { higherRole, isMemberRole } from "./role-change-rules";
 import { isPlaceholderEmail } from "./cross-club-link-rules";
-import { CLEAR_GUEST_MARKS, isGuestMembership } from "./guest-membership";
+import { CLEAR_GUEST_MARKS, isGuestMembership, partnerHomeClubOf } from "./guest-membership";
 import {
   emptyPoolMergeRows,
   planPoolProfile,
@@ -112,6 +112,10 @@ export interface MembershipRow {
   subTentativeDm?: boolean;
   subRatingDm?: boolean;
   subReminderDm?: boolean;
+  /** Every match of THIS club this user has an Attendance row on, any
+   *  status (read only where both users are members of the club). Absent:
+   *  unknown, so never treated as a one-off placeholder. */
+  matchIdsHere?: string[];
 }
 
 export const SUB_FLAGS = ["subMatchInviteDm", "subBenchOfferDm", "subTentativeDm", "subRatingDm", "subReminderDm"] as const;
@@ -495,6 +499,35 @@ export interface MergePlan {
   alias: string | null;
 }
 
+/**
+ * Which side of a same-club membership pair is a LIVE POOL GUEST whose other
+ * side is the organiser's ONE-OFF name-only placeholder of him (Sutton FC,
+ * 14 Dec 2026; review of af0bd8de, 2). The guest: `guestVia` "pool" with a
+ * guest match, no home club and no `leftAt` (a guest becomes a past guest,
+ * `leftAt` set, once his game is over: `retirePastGuests`, so a live one is
+ * booked for an upcoming game). The placeholder: an ordinary row still
+ * flagged for review (`provisionallyAddedAt`), whose user has no phone,
+ * live (no `leftAt`, never removed by an organiser), never seen in the
+ * group, and whose only game at the club is the guest's match. Null for
+ * every other pairing (and when the snapshot does not say his games here),
+ * where the ordinary row wins as before.
+ */
+function poolGuestOverPlaceholder(a: { tm: MembershipRow; sm: MembershipRow; tPhone: string | null; sPhone: string | null }): "target" | "source" | null {
+  const livePoolGuest = (m: MembershipRow) => m.leftAt === null && m.guestVia === "pool" && !!m.guestMatchId && partnerHomeClubOf(m) === null;
+  const oneOffPlaceholder = (m: MembershipRow, phone: string | null, guestMatchId: string | null) =>
+    !phone &&
+    !!m.provisionallyAddedAt &&
+    !isGuestMembership(m) &&
+    m.leftAt === null &&
+    m.removedByOrganiserAt === null &&
+    m.lastSeenInGroupAt === null &&
+    m.matchIdsHere !== undefined &&
+    m.matchIdsHere.every((id) => id === guestMatchId);
+  if (livePoolGuest(a.tm) && oneOffPlaceholder(a.sm, a.sPhone, a.tm.guestMatchId)) return "target";
+  if (livePoolGuest(a.sm) && oneOffPlaceholder(a.tm, a.tPhone, a.sm.guestMatchId)) return "source";
+  return null;
+}
+
 export function planUserMerge(snap: MergeSnapshot, opts: { now: Date }): MergePlan {
   const { source: src, target: tgt } = snap;
   const S = src.id;
@@ -598,9 +631,15 @@ export function planUserMerge(snap: MergeSnapshot, opts: { now: Date }): MergePl
       continue;
     }
     clash("membership", sm.id, "both are members of this club: rows combined onto the target's, source's deleted");
-    const staysGuest = isGuestMembership(tm) && isGuestMembership(sm);
+    // Sutton FC, 14 Dec 2026: a live pool guest (a friend link's, booked
+    // for an upcoming match) and the organiser's phoneless, still
+    // provisional, one-off placeholder of him. Kemal: he is that match's POOL GUEST,
+    // so here the placeholder side loses: the guest marks stay, the review
+    // flag goes. Every other pairing keeps "the ordinary row wins".
+    const poolGuestSide = poolGuestOverPlaceholder({ tm, sm, tPhone: tgt.phoneNumber, sPhone: src.phoneNumber });
+    const staysGuest = (isGuestMembership(tm) && isGuestMembership(sm)) || poolGuestSide !== null;
     const tRole = tm.role;
-    const role = !staysGuest && isMemberRole(tm.role) && isMemberRole(sm.role) ? higherRole(tm.role, sm.role) : tm.role;
+    const role = poolGuestSide === "source" ? sm.role : !staysGuest && isMemberRole(tm.role) && isMemberRole(sm.role) ? higherRole(tm.role, sm.role) : tm.role;
     const leftAt = tm.leftAt === null || sm.leftAt === null ? null : tm.leftAt > sm.leftAt ? tm.leftAt : sm.leftAt;
     const earlier = (a: Date | null, b: Date | null) => (a === null || b === null ? null : a < b ? a : b);
     const later = (a: Date | null, b: Date | null) => (a && b ? (a > b ? a : b) : (a ?? b));
@@ -619,6 +658,10 @@ export function planUserMerge(snap: MergeSnapshot, opts: { now: Date }): MergePl
       if (kept !== (tm[f] ?? true)) set[f] = kept;
     }
     if (!staysGuest && isGuestMembership(tm)) Object.assign(set, CLEAR_GUEST_MARKS);
+    if (poolGuestSide !== null) {
+      set.provisionallyAddedAt = null;
+      if (poolGuestSide === "source") Object.assign(set, { guestVia: sm.guestVia, guestMatchId: sm.guestMatchId, guestFromOrgId: sm.guestFromOrgId });
+    }
     upd("membership", tm.id, set, "combined with the source's membership at the same club");
     del("membership", sm.id, "combined into the target's membership at the same club");
     if (role !== tRole) {

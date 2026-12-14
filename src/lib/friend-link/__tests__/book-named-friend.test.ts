@@ -169,6 +169,38 @@ describe("bookFriend: the code claimed the organiser's name-only player (the inc
   });
 });
 
+describe("bookFriend: a one-off claim spent the link for him in the confirm's transaction (review of af0bd8de, 3)", () => {
+  beforeEach(() => {
+    state.users.set(PLACEHOLDER, { name: "Erhan Duran" });
+    state.memberships.set(PLACEHOLDER, { ...ordinary, guestVia: "pool", guestMatchId: MATCH });
+    state.attendance.set(PLACEHOLDER, "CONFIRMED");
+    dbMock.friendLink.findUnique.mockResolvedValue({ id: LINK, orgId: ORG, matchId: MATCH, issuedByUserId: RECAI, friendName: "Erhan Duran", usedAt: now, usedByUserId: PLACEHOLDER, outcome: "in" });
+  });
+
+  it("the link spent by him for this match is his booking: told once, nothing written, no group notice", async () => {
+    const r = await bookFriend({ linkId: LINK, userId: PLACEHOLDER, phone: "447745214974", waMessageId: "wamid.E", newToPool: true, now });
+    expect(r).toEqual({ booked: "in" });
+    expect(placing.placeFriendGuest).not.toHaveBeenCalled();
+    expect(dbMock.friendLink.updateMany).not.toHaveBeenCalled();
+    expect(queue.queueOnce).toHaveBeenCalledWith("447745214974", "booked:in", "friend-booked", `friend-booked:${LINK}`);
+    expect(copy.friendNotBookedDm).not.toHaveBeenCalled();
+    expect(notice.tellClubAboutGuest).not.toHaveBeenCalled();
+  });
+
+  it("on the bench: told the bench", async () => {
+    dbMock.friendLink.findUnique.mockResolvedValue({ id: LINK, orgId: ORG, matchId: MATCH, issuedByUserId: RECAI, friendName: "Erhan Duran", usedAt: now, usedByUserId: PLACEHOLDER, outcome: "bench" });
+    expect(await bookFriend({ linkId: LINK, userId: PLACEHOLDER, phone: "447745214974", waMessageId: "wamid.E", newToPool: true, now })).toEqual({ booked: "bench" });
+    expect(copy.friendBookedDm).toHaveBeenCalledWith("en", expect.objectContaining({ status: "bench" }));
+  });
+
+  it("anyone else with the same link afterwards: refused as used, never placed", async () => {
+    state.users.set("u-other", { name: "Someone" });
+    const r = await bookFriend({ linkId: LINK, userId: "u-other", phone: "447000000009", waMessageId: "wamid.O", newToPool: true, now });
+    expect(r).toEqual({ booked: false, reason: "used" });
+    expect(placing.placeFriendGuest).not.toHaveBeenCalled();
+  });
+});
+
 describe("bookFriend: no claim, a new player booked", () => {
   it("a player whose name is like his is on the list: the organisers are asked once, nothing merged", async () => {
     state.users.set(NEW_ERHAN, { name: "Erhan" });

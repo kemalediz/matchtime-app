@@ -50,9 +50,10 @@ import { normaliseLang } from "../i18n/lang";
 import { platformPhoneDigits } from "../platform-jobs";
 import { queue, queueOnce } from "./queue-once";
 import { bookFriend } from "../friend-link/book";
-import { loadBookedPlayers } from "../friend-link/booked-players";
-import { friendPlaceholderToClaim } from "../friend-link/placeholder-claim";
+import { loadBookedPlayers, loadOneOffFacts } from "../friend-link/booked-players";
+import { friendPlaceholderToClaim, isOneOffPlaceholder } from "../friend-link/placeholder-claim";
 import { friendLinkState } from "../friend-link/rules";
+import { markClaimedFriendAsPoolGuest } from "../partner-guest";
 import { claimFriendCode, confirmFriendWithProfile, friendCodeExpiresAt, friendCodeHandled, friendCodeSeen, releaseFriendCode, retryFriendBooking } from "./friend-confirm";
 import {
   codeReplyAllowed,
@@ -293,7 +294,7 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
     // an organiser already booked on that match under exactly the link's
     // name (Sutton FC, 14 Dec 2026): that player takes this number, so he
     // is never on the list twice (`friend-link/placeholder-claim.ts`).
-    const claimedId = target.kind === "new-account" && row.friendLinkId ? await claimFriendPlaceholder(tx, row.friendLinkId, phone, now) : null;
+    const claimedId = target.kind === "new-account" && row.friendLinkId ? await claimFriendPlaceholder(tx, row.friendLinkId, phone, waMessageId, now) : null;
     const userId =
       target.kind === "number-account"
         ? target.userId
@@ -323,9 +324,22 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
 /**
  * The placeholder a friend link's code from a new number claims, with the
  * number written on it (as an organiser sets one on the players page), or
- * null for today's new account. Only while it is still phoneless.
+ * null for today's new account. Only while it is still phoneless and still
+ * holds his place on the link's match.
+ *
+ * Two outcomes (Kemal, 14 Dec 2026; review of af0bd8de):
+ *   - a ONE-OFF (`isOneOffPlaceholder`: no other game or record with the
+ *     club) becomes the link's POOL GUEST for this match, as any friend
+ *     booking makes him: the link is spent for him here (compare-and-set on
+ *     `usedAt`, the fields `book.ts` sets), his guest marks and GuestPlace
+ *     written, all in this transaction; the booking that follows reads the
+ *     spent link as his booking and tells him once;
+ *   - anyone else is a club player the organiser already knew: the number
+ *     only, he stays an ordinary member, and the booking confirms his place
+ *     (`isLinksNamedFriendOnList`).
+ * A step that loses a race undoes the steps before it: no claim, a new account.
  */
-async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, now: Date): Promise<string | null> {
+async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, waMessageId: string, now: Date): Promise<string | null> {
   const link = await tx.friendLink.findUnique({
     where: { id: linkId },
     select: { orgId: true, matchId: true, friendName: true, issuedByUserId: true, usedAt: true, match: { select: { status: true, isHistorical: true, date: true } } },
@@ -341,9 +355,34 @@ async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, now
   if (!claimId) return null;
   // His sign-up becomes that player's profile: never a second one on him.
   if ((await tx.poolProfile.count({ where: { userId: claimId } })) > 0) return null;
+  // His place on the match, locked until this transaction ends (review of
+  // af0bd8de, 4): an organiser who dropped him meanwhile means no claim,
+  // and a drop now waits for the claim.
+  const place = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status"::text AS status FROM "Attendance" WHERE "matchId" = ${link.matchId} AND "userId" = ${claimId} FOR UPDATE`;
+  const status = place[0]?.status;
+  if (status !== "CONFIRMED" && status !== "BENCH") return null;
+  const facts = await loadOneOffFacts(tx, { userId: claimId, orgId: link.orgId, matchId: link.matchId });
+  const oneOff = !!facts && isOneOffPlaceholder(facts);
+  const giveLinkBack = () =>
+    tx.friendLink.updateMany({ where: { id: linkId, usedMessageId: waMessageId }, data: { usedAt: null, usedByUserId: null, usedMessageId: null, outcome: null } });
+  if (oneOff) {
+    const spent = await tx.friendLink.updateMany({
+      where: { id: linkId, usedAt: null },
+      data: { usedAt: now, usedByUserId: claimId, usedMessageId: waMessageId, outcome: status === "BENCH" ? "bench" : "in" },
+    });
+    if (spent.count !== 1) return null;
+  }
   const { count } = await tx.user.updateMany({ where: { id: claimId, phoneNumber: null }, data: { phoneNumber: `+${phone}` } });
-  if (count !== 1) return null;
-  console.log(`[pool-confirm] friend link ${linkId}: the code's number goes to the organiser's name-only player ${claimId}`);
+  if (count !== 1) {
+    if (oneOff) await giveLinkBack();
+    return null;
+  }
+  if (oneOff && !(await markClaimedFriendAsPoolGuest(tx, { userId: claimId, orgId: link.orgId, matchId: link.matchId, linkId }))) {
+    await tx.user.updateMany({ where: { id: claimId, phoneNumber: `+${phone}` }, data: { phoneNumber: null } });
+    await giveLinkBack();
+    return null;
+  }
+  console.log(`[pool-confirm] friend link ${linkId}: the code's number goes to the organiser's name-only player ${claimId}${oneOff ? ", now the link's pool guest" : " (a club player: stays a member)"}`);
   return claimId;
 }
 

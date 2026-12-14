@@ -725,3 +725,86 @@ describe("a stored Man of the Match result naming BOTH users (review of #608, ro
     });
   });
 });
+
+describe("Membership: a live pool guest folded with the organiser's name-only placeholder (Sutton FC, 14 Dec 2026)", () => {
+  // Kemal: a friend booked by a member's friend link is the link's POOL
+  // GUEST for that match. A merge with the organiser's phoneless, still
+  // provisional placeholder of him must keep the guest marks (and drop the
+  // review flag), whichever side is which.
+  const ADDED = new Date("2026-12-14T17:36:36Z");
+  const SEEN = { guestVia: "pool", guestMatchId: "match1", guestFromOrgId: null };
+
+  it("the target is the pool guest, the source the placeholder: the target keeps its guest marks", () => {
+    const p = plan(
+      snap({
+        source: { phoneNumber: null } as never,
+        target: { phoneNumber: "+447745214974" } as never,
+        memberships: [
+          mem({ id: "mS", userId: S, orgId: SUTTON, provisionallyAddedAt: ADDED, matchIdsHere: ["match1"] }),
+          mem({ id: "mT", userId: T, orgId: SUTTON, ...SEEN }),
+        ],
+      }),
+    );
+    const set = (find(p, "membership", "mT") as { set: Record<string, unknown> }).set;
+    expect(set).toMatchObject({ leftAt: null, provisionallyAddedAt: null, role: "PLAYER" });
+    expect(set.guestVia).toBeUndefined(); // untouched: still the pool guest
+    expect(set.guestMatchId).toBeUndefined();
+    expect(set.guestFromOrgId).toBeUndefined();
+  });
+
+  it("the source is the pool guest, the target the placeholder: the target takes the source's guest marks", () => {
+    const p = plan(
+      snap({
+        source: { phoneNumber: "+447745214974" } as never,
+        target: { phoneNumber: null } as never,
+        memberships: [
+          mem({ id: "mS", userId: S, orgId: SUTTON, ...SEEN }),
+          mem({ id: "mT", userId: T, orgId: SUTTON, provisionallyAddedAt: ADDED, matchIdsHere: ["match1"] }),
+        ],
+      }),
+    );
+    expect((find(p, "membership", "mT") as { set: Record<string, unknown> }).set).toMatchObject({
+      ...SEEN,
+      leftAt: null,
+      provisionallyAddedAt: null,
+      role: "PLAYER",
+    });
+  });
+
+  it("unchanged elsewhere: the ordinary row still wins when the other side has a phone, is no longer provisional, is a past guest, or is a partner guest", () => {
+    const cases: Array<{ s: Partial<MembershipRow>; t: Partial<MembershipRow>; sPhone: string | null; tPhone: string | null }> = [
+      // The placeholder side has a number: a real member.
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"] }, t: { ...SEEN }, sPhone: "+447000000001", tPhone: "+447000000001" },
+      // Review of af0bd8de, 2: the placeholder has other games at this club.
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1", "past-game"] }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      { s: { ...SEEN }, t: { provisionallyAddedAt: ADDED, matchIdsHere: ["old-1", "old-2", "match1"] }, sPhone: "+447745214974", tPhone: null },
+      // ... is booked on another upcoming match.
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["next-week"] }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      // ... has left, or was removed by an organiser (combined row still live via the guest).
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"], leftAt: new Date("2026-12-10") }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"], leftAt: new Date("2026-12-10"), removedByOrganiserAt: new Date("2026-12-10") }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      // ... was seen in the group.
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"], lastSeenInGroupAt: new Date("2026-12-10") }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      // ... and when the snapshot does not say which games he has here: the old rules.
+      { s: { provisionallyAddedAt: ADDED }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      // Reviewed already: no provisional flag.
+      { s: { matchIdsHere: ["match1"] }, t: { ...SEEN }, sPhone: null, tPhone: "+447745214974" },
+      // A past pool guest (left after the game).
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"] }, t: { ...SEEN, leftAt: new Date("2026-12-01") }, sPhone: null, tPhone: "+447745214974" },
+      // A partner guest.
+      { s: { provisionallyAddedAt: ADDED, matchIdsHere: ["match1"] }, t: { guestVia: "partner", guestMatchId: "match1", guestFromOrgId: FNF }, sPhone: null, tPhone: "+447745214974" },
+    ];
+    for (const c of cases) {
+      const p = plan(
+        snap({
+          source: { phoneNumber: c.sPhone } as never,
+          target: { phoneNumber: c.tPhone } as never,
+          memberships: [mem({ id: "mS", userId: S, orgId: SUTTON, ...c.s }), mem({ id: "mT", userId: T, orgId: SUTTON, ...c.t })],
+        }),
+      );
+      // The combined row is ordinary: the marks cleared on a guest target, never copied onto an ordinary one.
+      const set = (find(p, "membership", "mT") as { set: Record<string, unknown> }).set;
+      expect({ guestVia: set.guestVia ?? null, guestMatchId: set.guestMatchId ?? null, guestFromOrgId: set.guestFromOrgId ?? null }, JSON.stringify(c)).toEqual({ guestVia: null, guestMatchId: null, guestFromOrgId: null });
+    }
+  });
+});

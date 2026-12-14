@@ -1,8 +1,10 @@
 /**
- * Review of 1ef9104e, item 2: a friend whose code claimed the organiser's
- * name-only player (Sutton FC, 14 Dec 2026) holds an ORDINARY member's
- * place, not a pool guest's. His booked DM carries the give-back link, and
- * the pool reply reader routes his "can't make it" DM here too. Both used
+ * Review of 1ef9104e, item 2: a friend link's user who holds an ORDINARY
+ * member's place, not a pool guest's: his code claimed a name-only player
+ * the club already knew (not a one-off), or he was a member when he used
+ * the link. (A one-off's claim makes him the link's pool guest instead,
+ * `claimed-friend-pool-guest.test.ts`.)
+ * His booked DM carries the give-back link, and the pool reply reader routes his "can't make it" DM here too. Both used
  * to answer "not-held" (`withdrawGuestPlace` handles pool guests only).
  * Now his place is dropped through the member OUT path
  * (`applyOutOfBandSelfAttendance`: the drop, the bench fill, his ack, the
