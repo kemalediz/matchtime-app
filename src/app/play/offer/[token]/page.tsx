@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { bookingConfirmText } from "@/lib/booking-confirm";
 import { longDayTimeLabel } from "@/lib/i18n/dates";
 import { poolCopy } from "@/lib/i18n/pool-offer";
 import { cookies } from "next/headers";
@@ -57,7 +58,10 @@ export default async function PoolOfferPage({ params }: { params: Promise<{ toke
   const f = page.facts;
   const game = { club: f.club, day: longDayTimeLabel(lang, f.kickoff), venue: f.venueName };
   const message: Partial<Record<OfferPageState, string>> = {
-    in: c.placed_in(game),
+    // The clear booking confirmation (T613), as the DM says it. The map is
+    // the button above and the give-back is the page's own button, so
+    // neither link is repeated here.
+    in: bookingConfirmText(lang, { club: f.club, kickoff: f.kickoff, venue: f.venueName, address: f.address, mapUrl: null, giveBack: null }),
     bench: c.placed_bench(game),
     declined: c.page_declined,
     gone: c.page_gone,
@@ -94,7 +98,7 @@ export default async function PoolOfferPage({ params }: { params: Promise<{ toke
           </a>
         )}
         {page.verified && message[page.state] && (
-          <p className="mt-5 text-base text-slate-900" data-testid="pool-offer-state">
+          <p className="mt-5 whitespace-pre-line text-base text-slate-900" data-testid="pool-offer-state">
             {message[page.state]!.replace(/\*/g, "")}
           </p>
         )}

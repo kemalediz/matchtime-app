@@ -27,7 +27,7 @@ export const friendLinkTr: FriendLinkStrings = {
   page_pool_hint: "Yine de yakınındaki maçlardan haberdar olmak için MatchTime oyuncu havuzuna katılabilirsin.",
   page_pool_cta: "Oyuncu havuzuna katıl",
 
-  booked_in: (p) => `*${p.club}* ile ${p.day}${p.venue ? `, ${p.venue}` : ""} maçındasın. Seni ${p.member} getirdi.`,
+  booked_by: (p) => `Seni ${p.member} getirdi.`,
   booked_bench: (p) =>
     `*${p.club}* ile ${p.day}${p.venue ? `, ${p.venue}` : ""} maçında yedektesin. Seni ${p.member} getirdi. Kadro dolu; bir yer açılırsa sana haber veririm.`,
   booked_bench_pick: (p) =>

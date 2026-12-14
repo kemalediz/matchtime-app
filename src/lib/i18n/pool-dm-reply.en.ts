@@ -4,7 +4,7 @@
  * offer writes to MatchTime ("can you sign me up for this?", "when's the
  * next game?"): the four replies on the mock-up board, built from his
  * profile and open games only (`pool/dm-games-copy.ts`). The offer's own
- * lines (`offer_further`, `placed_in`, the footer, "first game free") are
+ * lines (`offer_further`, the booking confirmation, the footer, "first game free") are
  * reused from their tables; only what is new lives here.
  *
  * House rules (`pool/__tests__/dm-games-copy.test.ts`): no em or en dash,

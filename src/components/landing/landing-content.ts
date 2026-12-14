@@ -53,6 +53,7 @@ import { PLAYERS_PAGE_PATH, POOL_PLAY_PATH } from "@/lib/pool/paths";
 import { POOL_CAPS, POOL_MIN_AGE } from "@/lib/pool/rules";
 import { SPORT_LEVELS, levelLabel, liveSports } from "@/lib/pool/sports";
 import { poolOfferEn } from "@/lib/i18n/pool-offer.en";
+import { bookingConfirmEn } from "@/lib/i18n/booking-confirm.en";
 
 // ── The sport the site is about (Kemal, 2026-10-25: football only, for now) ──
 //
@@ -506,8 +507,16 @@ const SHORT_OF_PLAYERS: Spotlight = {
         text: "⚽ Riverside FC are 1 short for tomorrow! 🗓 Tue 20 Oct, 20:00 📍 Riverside Sports Centre, 7-a-side 🙋 Fancy it? Reply IN to this message, or tap the link. 🔒 MatchTime confirms with you by DM. Your number stays private.",
       },
       { from: "player", text: "IN" },
-      // strings.en.ts xask_vol_in.
-      { from: "bot", text: "✅ Thanks Sam, you're in for Riverside FC: Tue 20 Oct, 20:00 at Riverside Sports Centre. Can't make it after all? Reply OUT here." },
+      // The clear booking confirmation (T613, booking-confirm.en.ts), no map link in a drawing.
+      {
+        from: "bot",
+        text: [
+          bookingConfirmEn.head,
+          bookingConfirmEn.playing({ club: "Riverside FC", day: "Tue 20 Oct, 20:00", where: "Riverside Sports Centre", map: null }),
+          bookingConfirmEn.arrive,
+          bookingConfirmEn.give_back_out.replace(/\*/g, ""),
+        ].join("\n"),
+      },
     ],
   },
   // pool/rules.ts POOL_MIN_AGE; the pool opens town by town.
@@ -675,7 +684,7 @@ const OFFER_EXAMPLE = { club: "Riverside FC", day: "Tue 20 Oct, 20:00", venue: "
 /**
  * A pool offer and its yes, built from the REAL offer copy
  * (`pool-offer.en.ts`: offer_head, game_with_format, offer_when, distance,
- * style_casual, club_weekly, offer_cta, placed_in) in the order
+ * style_casual, club_weekly, offer_cta; the yes from `booking-confirm.en.ts`) in the order
  * `pool/offer-copy.ts` poolOfferLines puts them, emoji stripped. The fee line
  * and the footer are left out: no pricing next to the players' invitation.
  * Shown in the pool section and in the deck's "Still short?" card.
@@ -698,7 +707,17 @@ export const POOL_OFFER_CHAT: DeckChat = {
       time: "17:05",
     },
     { from: "self", text: "yes", time: "17:06" },
-    { from: "bot", text: noEmoji(poolOfferEn.placed_in({ club: OFFER_EXAMPLE.club, day: OFFER_EXAMPLE.day, venue: OFFER_EXAMPLE.venue })), time: "17:06" },
+    {
+      from: "bot",
+      // The clear booking confirmation (T613), its first three lines: no map
+      // link and no give-back link in a drawing.
+      text: [
+        noEmoji(bookingConfirmEn.head),
+        bookingConfirmEn.playing({ club: OFFER_EXAMPLE.club, day: OFFER_EXAMPLE.day, where: OFFER_EXAMPLE.venue, map: null }),
+        bookingConfirmEn.arrive,
+      ].join("\n"),
+      time: "17:06",
+    },
   ],
 };
 

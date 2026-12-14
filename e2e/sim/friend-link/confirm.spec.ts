@@ -25,7 +25,7 @@ scenarios("the friend sends his code", () => {
 
     pool.expectSent(j.sent, [
       { to: "fnf.group", channel: "group", text: /^🙋 Ali Y\. \(Shane's friend\) is in for \w{3} \d+ \w{3}, 20:00\.$/ },
-      { to: "ali", channel: "dm", purpose: "friend-booked", text: /^You're in for \*FNF\* on \w{3} \d+ \w{3}, 20:00 at Sim Arena\. Shane brought you in\.[\s\S]*You're now in the MatchTime player pool too/ },
+      { to: "ali", channel: "dm", purpose: "friend-booked", text: /^✅ Your place is confirmed!\nYou're playing with FNF on \w{3} \d+ \w{3}, 20:00, at Sim Arena[\s\S]*\nShane brought you in\.[\s\S]*You're now in the MatchTime player pool too/ },
     ]);
     const uid = (await userIdOf(pool, j.person.phone))!;
     expect(await rowOf(pool, fnf.group.matchId!, uid)).toMatchObject({ status: "CONFIRMED" });
@@ -102,7 +102,7 @@ scenarios("the friend sends his code", () => {
     const j = await friendJoins(pool, "ali", token, { person: ali });
     pool.expectSent(j.sent, [
       { to: "fnf.group", text: /Ali Y\. \(Shane's friend\) is in for/ },
-      { to: "ali", purpose: "friend-booked", text: /^You're in for \*FNF\*/ },
+      { to: "ali", purpose: "friend-booked", text: /^✅ Your place is confirmed!\nYou're playing with FNF on / },
     ]);
     expect(j.sent[1].text).not.toMatch(/now in the MatchTime player pool/);
     expect(await pool.db.count(`SELECT count(*) FROM "PoolProfile" WHERE "userId" = $1`, [ali.userId])).toBe(1);

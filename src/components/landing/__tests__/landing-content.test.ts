@@ -45,6 +45,7 @@ import { poolPageCopy } from "@/lib/pool/page-copy";
 import { POOL_CAPS, POOL_MIN_AGE } from "@/lib/pool/rules";
 import { SPORT_LEVELS, levelLabel } from "@/lib/pool/sports";
 import { poolOfferEn } from "@/lib/i18n/pool-offer.en";
+import { bookingConfirmEn } from "@/lib/i18n/booking-confirm.en";
 import { BADGES } from "@/lib/badge-rules";
 import { en as stringsEn } from "@/lib/i18n/strings.en";
 import { readFileSync } from "node:fs";
@@ -412,7 +413,15 @@ describe("landing content: the player pool (G0 part 2)", () => {
       "Would you like the place? Reply here, or tap to answer:",
     ]);
     expect(reply.from).toBe("self");
-    expect(placed.text).toBe(strip(poolOfferEn.placed_in({ club: "Riverside FC", day: "Tue 20 Oct, 20:00", venue: "Riverside Sports Centre" })));
+    // The yes is the clear booking confirmation (T613), its first three lines, no map link.
+    expect(placed.text).toBe(
+      [
+        strip(bookingConfirmEn.head),
+        bookingConfirmEn.playing({ club: "Riverside FC", day: "Tue 20 Oct, 20:00", where: "Riverside Sports Centre", map: null }),
+        bookingConfirmEn.arrive,
+      ].join("\n"),
+    );
+    expect(placed.text).toBe("Your place is confirmed!\nYou're playing with Riverside FC on Tue 20 Oct, 20:00, at Riverside Sports Centre.\nThe team is expecting you, so please arrive 10 minutes early.");
     const all = copyStrings(POOL_OFFER_CHAT).map((x) => x.text).join(" ");
     expect(all).not.toMatch(/£|match fee|\p{Extended_Pictographic}/u);
     expect(all).not.toMatch(/[—–]/);
@@ -649,8 +658,12 @@ describe("landing content: the hero and its feature deck (variant E, 2026-10-26)
     ]) {
       expect(en, phrase).toContain(phrase);
     }
-    for (const phrase of ["Would you like the place? Reply here, or tap to answer:", "You're in: "]) {
+    for (const phrase of ["Would you like the place? Reply here, or tap to answer:"]) {
       expect(pool, phrase).toContain(phrase);
+    }
+    const booking = readFileSync(path.join(process.cwd(), "src/lib/i18n/booking-confirm.en.ts"), "utf8");
+    for (const phrase of ["Your place is confirmed!", "The team is expecting you, so please arrive 10 minutes early."]) {
+      expect(booking, phrase).toContain(phrase);
     }
     // No emoji in the deck's quotes.
     expect(deckCopy.filter((s) => /\p{Extended_Pictographic}/u.test(s.text))).toEqual([]);

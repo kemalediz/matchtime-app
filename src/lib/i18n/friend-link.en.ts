@@ -33,8 +33,8 @@ export const friendLinkEn = {
   page_pool_cta: "Join the player pool",
 
   // ── DM to the friend after his code (platform channel) ───────────────
-  booked_in: (p: { club: string; day: string; venue: string | null; member: string }) =>
-    `You're in for *${p.club}* on ${p.day}${p.venue ? ` at ${p.venue}` : ""}. ${p.member} brought you in.`,
+  /** Under the clear booking confirmation (T613, `booking-confirm.ts`). */
+  booked_by: (p: { member: string }) => `${p.member} brought you in.`,
   booked_bench: (p: { club: string; day: string; venue: string | null; member: string }) =>
     `You're on the bench for *${p.club}* on ${p.day}${p.venue ? ` at ${p.venue}` : ""}. ${p.member} brought you in. The squad is full; if a place opens I'll tell you.`,
   booked_bench_pick: (p: { club: string; day: string; venue: string | null; member: string }) =>

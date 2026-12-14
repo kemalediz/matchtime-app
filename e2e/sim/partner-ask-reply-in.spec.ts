@@ -143,7 +143,7 @@ test("a partner-group player REPLIES IN to the ask: on the asking club's game, t
   // Nothing on his own club's game.
   expect(await rowOf(db, w.partner.matchId, ali.userId)).toBeNull();
   // The link path's answer: ONE private DM to the number he wrote from.
-  expect(r.dms).toEqual([{ phone: digits(ali.phone), text: expect.stringMatching(/^✅ Thanks Ali, you're in for \*Friday Night Football\*: /) }]);
+  expect(r.dms).toEqual([{ phone: digits(ali.phone), text: expect.stringMatching(/^✅ Your place is confirmed!\nYou're playing with Friday Night Football on /) }]);
   // And no noise in his group: no reply, no post, no reaction (the DM went).
   expect(r.results[0]).toMatchObject({ intent: "partner_volunteer", reply: null, react: null });
   expect(r.groupPosts).toEqual([]);
@@ -204,7 +204,7 @@ test("a newcomer to the group (a number not on the roster) is the club's member 
   expect(await volunteersOf(db, w.askId)).toEqual([nina!.id]);
   expect(await rowOf(db, w.asker.matchId, nina!.id)).toBe("CONFIRMED");
   expect(await rowOf(db, w.partner.matchId, nina!.id)).toBeNull();
-  expect(r.dms).toEqual([{ phone: "447700900951", text: expect.stringMatching(/^✅ Thanks Nina, you're in for \*Friday Night Football\*: /) }]);
+  expect(r.dms).toEqual([{ phone: "447700900951", text: expect.stringMatching(/^✅ Your place is confirmed!\nYou're playing with Friday Night Football on /) }]);
   expect(r.groupPosts).toEqual([]);
 });
 

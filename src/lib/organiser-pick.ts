@@ -56,6 +56,9 @@ import { normaliseBenchPickFallback } from "./squad-capacity";
 import { benchClause } from "./squad-count-line";
 import { dayCommaTimeLabel, dayTimeLabel, weekdayTimeLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
+import { normaliseLang } from "./i18n/lang";
+import { guestBookingConfirmText } from "./booking-confirm";
+import { guestPlaceOf } from "./guest-place";
 import { normalisePhone } from "./phone";
 import { organisersAnnounce } from "./list-announcer";
 import { ADMIN_GROUP_SOURCE_PREFIX } from "./admin-added";
@@ -750,10 +753,11 @@ export async function announcePickToGroupAndPlayers(matchId: string, result: App
     if (!source || !m) return member();
     const home = partnerHomeClubOf(mem);
     const from = home === null ? null : await db.organisation.findUnique({ where: { id: home }, select: { language: true } });
-    return t(from?.language ?? org.language).xask_picked_dm({
-      asker: m.activity.org.name,
-      day: dayCommaTimeLabel(from?.language ?? org.language, m.date),
-      venue: m.activity.venue,
+    // The clear booking confirmation (T613), as his first-come DM says it.
+    return guestBookingConfirmText(normaliseLang(from?.language ?? org.language), {
+      club: m.activity.org.name,
+      kickoff: m.date,
+      ...(await guestPlaceOf(matchId, m.activity.venue)),
       // What he pays, as the ask told it (plan 3.7); unreadable, no price.
       fee: await guestFeeLabel(m).catch(() => null),
       // A pay link only when the club collects through MatchTime, and the

@@ -4,6 +4,7 @@
  * already holds (club, kick-off, venue, fee, names on file), never text a
  * model produced. Exact outputs are pinned in `__tests__/copy.test.ts`.
  */
+import { bookingConfirmText, bookingMapUrl } from "../booking-confirm";
 import { dayCommaTimeLabel } from "../i18n/dates";
 import { friendLinkCopy } from "../i18n/friend-link";
 import type { Lang } from "../i18n/lang";
@@ -45,6 +46,9 @@ export function friendBookedDm(
     club: string;
     kickoff: Date;
     venue: string | null;
+    address: string | null;
+    /** The club's linked place, if any; else a Maps search is made. */
+    mapUrl: string | null;
     member: string;
     status: FriendPlace;
     organiserPicks: boolean;
@@ -57,12 +61,25 @@ export function friendBookedDm(
   },
 ): string {
   const c = friendLinkCopy(lang);
-  const game = { club: p.club, day: dayCommaTimeLabel(lang, p.kickoff), venue: p.venue, member: firstName(p.member) };
-  const head = p.status === "in" ? c.booked_in(game) : p.organiserPicks ? c.booked_bench_pick(game) : c.booked_bench(game);
   const fee = p.fee?.kind === "amount" ? (p.monthly ? c.booked_fee_payg({ amount: p.fee.amount }) : c.booked_fee({ amount: p.fee.amount })) : null;
-  return [[head, fee, c.booked_pull_out({ link: p.pullOutLink })].filter(Boolean).join("\n"), p.newToPool ? c.booked_pool : null, c.footer({ link: p.manageLink })]
-    .filter(Boolean)
-    .join("\n\n");
+  const tail = [p.newToPool ? c.booked_pool : null, c.footer({ link: p.manageLink })];
+  if (p.status === "in") {
+    // The clear booking confirmation (T613): who brought him and the fee in
+    // their own words, before the give-back.
+    const body = bookingConfirmText(lang, {
+      club: p.club,
+      kickoff: p.kickoff,
+      venue: p.venue,
+      address: p.address,
+      mapUrl: bookingMapUrl({ mapUrl: p.mapUrl, address: p.address, venue: p.venue }),
+      extra: [c.booked_by({ member: firstName(p.member) }), fee],
+      giveBack: { kind: "link", link: p.pullOutLink },
+    });
+    return [body, ...tail].filter(Boolean).join("\n\n");
+  }
+  const game = { club: p.club, day: dayCommaTimeLabel(lang, p.kickoff), venue: p.venue, member: firstName(p.member) };
+  const head = p.organiserPicks ? c.booked_bench_pick(game) : c.booked_bench(game);
+  return [[head, fee, c.booked_pull_out({ link: p.pullOutLink })].filter(Boolean).join("\n"), ...tail].filter(Boolean).join("\n\n");
 }
 
 /** The friend's DM when his code confirmed him but he is not booked. */

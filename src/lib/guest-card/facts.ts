@@ -11,6 +11,7 @@ import { loadFriendMatchFacts } from "../friend-link/facts";
 import { matchFormatTitle } from "../match-format-title";
 import { getOrgFeatures } from "../org-features";
 import { venueMapUrl } from "../venue-location-rules";
+import { mapSearchUrl } from "../booking-confirm";
 import type { GuestGameFacts } from "./copy";
 
 const LIVE = ["UPCOMING", "TEAMS_GENERATED", "TEAMS_PUBLISHED"] as const;
@@ -50,12 +51,9 @@ export async function loadGuestMatchFacts(matchId: string): Promise<GuestMatchFa
 }
 
 /** A place the club has not linked: a Maps search on its address, else its
- *  name. The same URL shape as `venueMapUrl`, by text instead of a point. */
-export function mapSearchUrl(text: string | null | undefined): string | null {
-  const q = text?.trim();
-  if (!q) return null;
-  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: q }).toString()}`;
-}
+ *  name. The same URL shape as `venueMapUrl`, by text instead of a point.
+ *  One copy, in `booking-confirm.ts` (T613). */
+export { mapSearchUrl };
 
 export interface ComingGame {
   matchId: string;

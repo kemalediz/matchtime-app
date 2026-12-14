@@ -37,7 +37,7 @@ scenarios("a pool player joining is shown in the club's group", () => {
     const sent = await pool.collect();
     pool.expectSent(sent, [
       { to: "fnf.group", channel: "group", text: /^🙋 Ali K from the MatchTime player pool has joined the squad for \w{3} \d+ \w{3}, 20:00\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /✅ You're in: \*FNF\*/ },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on / },
     ]);
     expect(sent.filter((m) => m.channel === "dm" && m.to !== "ali")).toEqual([]);
     for (const m of sent.filter((x) => x.channel === "group")) expect(m.text).not.toMatch(TURN_UP);
@@ -98,7 +98,7 @@ scenarios("a pool player joining is shown in the club's group", () => {
     const sent = await pool.collect();
     pool.expectSent(sent, [
       { to: "fnf.hq", channel: "hq", text: /^🙋 Ali K from the MatchTime player pool took a place for \w{3} \d+ \w{3}, 20:00\. New to MatchTime\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /✅ You're in: \*FNF\*/ },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on / },
     ]);
     expect(sent.filter((m) => m.channel === "group")).toEqual([]);
   });

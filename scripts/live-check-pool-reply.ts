@@ -79,7 +79,7 @@ const FACTS: PoolOfferFacts = {
 const LINKS = { tapLink: "https://matchtime.ai/play/offer/abc.SIGNED", manageLink: "https://matchtime.ai/r/x1" };
 const offerText = (lang: "en" | "tr") => poolOfferText(lang, FACTS, LINKS);
 const placedText = (lang: "en" | "tr") =>
-  poolPlacedText(lang, { club: "FNF", kickoff: FACTS.kickoff, venueName: FACTS.venueName, bench: false, fee: FACTS.fee, offerLink: LINKS.tapLink, manageLink: LINKS.manageLink });
+  poolPlacedText(lang, { club: "FNF", kickoff: FACTS.kickoff, venueName: FACTS.venueName, address: FACTS.address, mapUrl: FACTS.mapUrl, bench: false, fee: FACTS.fee, offerLink: LINKS.tapLink, manageLink: LINKS.manageLink });
 
 interface Case {
   text: string;

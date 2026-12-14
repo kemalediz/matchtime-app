@@ -124,7 +124,10 @@ describe("handlePartnerVolunteer", () => {
     dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, feePerPlayer: 8 } });
     const r = await handlePartnerVolunteer(write(), NOW);
     expect(r.outcome).toBe("registered-in");
-    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\. £8 a game, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+    // The clear booking confirmation (T613).
+    expect(r.dmText).toMatch(
+      /^✅ Your place is confirmed!\nYou're playing with FNF on .+, at Goals Sutton\. Map: \S+\nThe team is expecting you, so please arrive 10 minutes early\.\n£8 a game, pay link after the game\.\nCan't make it after all\? Please reply \*OUT\* here so someone else can play\.$/,
+    );
     expect(outRoute.dmOutReachesGuestMatch).toHaveBeenCalledWith("ali", "m-fnf", NOW);
   });
 
@@ -139,7 +142,7 @@ describe("handlePartnerVolunteer", () => {
     );
     dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, feePerPlayer: 8 } });
     const r = await handlePartnerVolunteer(write(), NOW);
-    expect(r.dmText).toContain("at Goals Sutton. £8 a game. Can't make it after all?");
+    expect(r.dmText).toContain("\n£8 a game.\nCan't make it after all?");
     expect(r.dmText).not.toContain("pay link");
   });
 
@@ -152,7 +155,7 @@ describe("handlePartnerVolunteer", () => {
     const r = await handlePartnerVolunteer(write(), NOW);
     expect(r.outcome).toBe("registered-in");
     expect(dbMock.membership.upsert).not.toHaveBeenCalled();
-    expect(r.dmText).toMatch(/^✅ Thanks Ali, you're in for \*FNF\*: .+ at Goals Sutton\.$/);
+    expect(r.dmText).toMatch(/^✅ Your place is confirmed!\nYou're playing with FNF on .+, at Goals Sutton\. Map: \S+\nThe team is expecting you, so please arrive 10 minutes early\.$/);
     expect(outRoute.dmOutReachesGuestMatch).not.toHaveBeenCalled();
   });
 
@@ -172,8 +175,8 @@ describe("handlePartnerVolunteer", () => {
     dbMock.partnerAsk.findUnique.mockResolvedValue({ ...ASK, match: { ...ASK.match, activity: { ...ASK.match.activity, venue: "" } } });
     const r = await handlePartnerVolunteer(write(), NOW);
     expect(r.outcome).toBe("registered-in");
-    expect(r.dmText).not.toMatch(/£|pay link| at /);
-    expect(r.dmText).toContain("Reply *OUT* here.");
+    expect(r.dmText).not.toMatch(/£|pay link| at |Map:|undefined|\(\)/);
+    expect(r.dmText).toContain("Please reply *OUT* here so someone else can play.");
   });
 
   it("2026-10-22: his club shares its ratings: the notice carries his number there too", async () => {
