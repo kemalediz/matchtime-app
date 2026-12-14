@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import { proto } from "baileys";
 import type { WAMessage } from "baileys";
-import { isMergedEdit, readMessageChange } from "./message-change.js";
+import { isMergedEdit, readMessageChange, readSecretEncrypted } from "./message-change.js";
 import { mapInboundMessage, skipReason } from "./inbound.js";
 
 const GROUP = "120363000000000000@g.us";
@@ -96,5 +96,54 @@ describe("readMessageChange: everything else is not a change", () => {
     expect(mapInboundMessage(wa(revoke()))).toBeNull();
     expect(mapInboundMessage(wa(edit({ conversation: "edited" })))).toBeNull();
     expect(skipReason(wa(revoke()))).toMatch(/protocol message/);
+  });
+});
+
+/**
+ * A `secretEncryptedMessage` (14 Dec 2026, T600): WhatsApp sends some edits
+ * encrypted with the ORIGINAL message's `messageSecret`. Baileys 7.0.0-rc14
+ * has the proto but no decrypt for it, and the bot keeps no player
+ * message's secret, so it cannot be read as an edit. It is logged with its
+ * type and target so a real one confirms which type arrives in prod.
+ */
+const S = proto.Message.SecretEncryptedMessage.SecretEncType;
+const secret = (secretEncType: number | undefined, target: Record<string, unknown> | null = { id: TARGET, remoteJid: GROUP, fromMe: false, participant: "447700900123@s.whatsapp.net" }) => ({
+  secretEncryptedMessage: {
+    ...(target ? { targetMessageKey: target } : {}),
+    encPayload: Buffer.from("ciphertext-not-words"),
+    encIv: Buffer.from("iv-iv-iv-iv-"),
+    ...(secretEncType === undefined ? {} : { secretEncType }),
+  },
+});
+
+describe("readSecretEncrypted: an encrypted edit the bot cannot decrypt", () => {
+  it("names its type and the edited message's id", () => {
+    expect(readSecretEncrypted(wa(secret(S.MESSAGE_EDIT)))).toEqual({ encType: "MESSAGE_EDIT", targetId: TARGET, targetFromMe: false });
+    expect(readSecretEncrypted(wa(secret(S.EVENT_EDIT)))).toEqual({ encType: "EVENT_EDIT", targetId: TARGET, targetFromMe: false });
+    expect(readSecretEncrypted(wa(secret(S.MESSAGE_EDIT, { id: TARGET, fromMe: true })))).toMatchObject({ targetFromMe: true });
+  });
+
+  it("an unset type, an unknown number and a missing or implausible target never throw", () => {
+    expect(readSecretEncrypted(wa(secret(undefined)))).toEqual({ encType: "UNKNOWN", targetId: TARGET, targetFromMe: false });
+    expect(readSecretEncrypted(wa(secret(77)))).toMatchObject({ encType: "type 77" });
+    expect(readSecretEncrypted(wa(secret(S.MESSAGE_EDIT, null)))).toEqual({ encType: "MESSAGE_EDIT", targetId: null, targetFromMe: null });
+    expect(readSecretEncrypted(wa(secret(S.MESSAGE_EDIT, { id: "bad id with spaces" })))).toMatchObject({ targetId: null });
+  });
+
+  it("inside a wrapper too, and anything else is not one", () => {
+    expect(readSecretEncrypted(wa({ ephemeralMessage: { message: secret(S.MESSAGE_EDIT) } }))).toMatchObject({ encType: "MESSAGE_EDIT", targetId: TARGET });
+    expect(readSecretEncrypted(wa({ conversation: "in" }))).toBeNull();
+    expect(readSecretEncrypted(wa(edit({ conversation: "x" })))).toBeNull();
+    expect(readSecretEncrypted(wa(null))).toBeNull();
+    expect(readSecretEncrypted({} as WAMessage)).toBeNull();
+  });
+
+  it("is not a change and not a message; the skip reason names its type (a bounded set, so the tally stays small) and never the payload", () => {
+    const m = wa(secret(S.MESSAGE_EDIT));
+    expect(readMessageChange(m)).toBeNull();
+    expect(mapInboundMessage(m)).toBeNull();
+    expect(skipReason(m)).toBe("secretEncryptedMessage (secretEncType=MESSAGE_EDIT) is not a type this bot reads");
+    expect(skipReason(wa(secret(S.EVENT_EDIT)))).toBe("secretEncryptedMessage (secretEncType=EVENT_EDIT) is not a type this bot reads");
+    expect(skipReason(m)).not.toContain(TARGET);
   });
 });

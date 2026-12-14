@@ -98,3 +98,46 @@ export function readMessageChange(msg: WAMessage): ReadMessageChange | null {
     return null;
   }
 }
+
+/**
+ * An encrypted edit, as far as the bot can read it (14 Dec 2026, T600).
+ *
+ * WhatsApp can send an edit as `secretEncryptedMessage` instead of a
+ * `protocolMessage`: `{ targetMessageKey, encPayload, encIv, secretEncType }`,
+ * with `secretEncType` one of UNKNOWN (0), EVENT_EDIT (1) or MESSAGE_EDIT (2)
+ * (`WAProto.proto`, Baileys 7.0.0-rc14). The new content is AES-GCM
+ * encrypted with a key derived from the ORIGINAL message's
+ * `messageContextInfo.messageSecret`, as poll votes and event responses are.
+ * Baileys rc14 ships the proto but no decrypt for it and emits no decrypted
+ * edit, and the bot keeps no player message's secret (`sent-store.ts` and
+ * `poll-store.ts` hold only what WE sent), so it cannot be read as an edit.
+ *
+ * This reads only what is in the clear, for the log line: its type and
+ * which message it edits. Never the payload. Pure and total.
+ */
+export interface ReadSecretEncrypted {
+  /** MESSAGE_EDIT, EVENT_EDIT or UNKNOWN; `type <n>` for a number this proto does not name. */
+  encType: string;
+  /** The edited message's id, or null when it names none plausibly. */
+  targetId: string | null;
+  /** Whether the edited message was the bot's own; null when unknown. */
+  targetFromMe: boolean | null;
+}
+
+export function readSecretEncrypted(msg: WAMessage): ReadSecretEncrypted | null {
+  try {
+    const secret = normalizeMessageContent(msg?.message ?? undefined)?.secretEncryptedMessage;
+    if (!secret) return null;
+    const raw = secret.secretEncType ?? proto.Message.SecretEncryptedMessage.SecretEncType.UNKNOWN;
+    const n = asNumber(raw);
+    const named = proto.Message.SecretEncryptedMessage.SecretEncType[n];
+    const encType = typeof named === "string" ? named : `type ${n}`;
+    const target = secret.targetMessageKey;
+    const id = target?.id;
+    const targetId = typeof id === "string" && PLAUSIBLE_ID.test(id) ? id : null;
+    const targetFromMe = targetId && typeof target?.fromMe === "boolean" ? target.fromMe : null;
+    return { encType, targetId, targetFromMe };
+  } catch {
+    return null;
+  }
+}
