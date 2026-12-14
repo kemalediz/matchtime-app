@@ -7,29 +7,38 @@
  * notice in HQ now invites a YES there and is logged as MatchTime's
  * question (`join-request:<invitation>`), so the safe-YES rule decides a
  * YES; the YES is the card's own "Send the invite link" (`answerAsClub`).
+ *
+ * The question is logged when the Pi CLAIMS the admin-group post (since
+ * 62b8607b, 8 Dec 2026: `due-posts` -> `recordHqQuestion`), never when it
+ * is queued, so each scenario plays the scheduler's poll from an
+ * admin-group Pi and acks the post (`noticePoll`, invites-world.ts) before
+ * anyone says YES.
+ *
  * The model is STUBBED ($0): the router's "approve" is the stub's; the
  * paid check is `scripts/live-check-hq-pool.ts`.
  */
 import type { Browser } from "@playwright/test";
 import { scenario, scenarios, stubbedOnly, expect } from "./fixtures";
 import { openClub } from "./offers-world";
-import { PASTED, browserOf, invitationsOf, linkIn, openAndAnswer, pasteLink, piPolls, playedGuest } from "./invites-world";
+import { PASTED, browserOf, invitationsOf, linkIn, noticePoll, openAndAnswer, pasteLink, piPolls, playedGuest } from "./invites-world";
 import type { PoolWorld, PoolClub, PoolPerson } from "./world";
 import type { SentMessage } from "./transcript";
 import { clearPipelineStubs, engineOn } from "../../helpers/stub";
 
 const BIBS = "who is bringing the bibs?";
 const linkDms = (ms: readonly SentMessage[]) => ms.filter((m) => m.purpose === "club-invite-link");
+const JOIN_NOTICE = /wants to join your group\. Say \*@Match Time YES\* here to send them the group's invite link, or tap Send the invite link on their card: \S+$/;
 
-/** He played, was asked after the game, and tapped Join: HQ is told. */
-async function wantsToJoin(pool: PoolWorld, browser: Browser, club: PoolClub, guest: PoolPerson & { userId: string }): Promise<SentMessage> {
+/** He played, was asked after the game, and tapped Join: HQ is told, the
+ *  Pi claims and posts the notice, and so it is MatchTime's question. */
+async function wantsToJoin(pool: PoolWorld, browser: Browser, club: PoolClub, guest: PoolPerson & { userId: string }): Promise<{ key: string; text: string }> {
   const { queued } = await piPolls(pool);
   const ask = queued.find((m) => m.to === guest.key && m.purpose === "club-invite-ask");
   expect(ask, "the after-game question").toBeTruthy();
   expect(await openAndAnswer(pool, await browserOf(browser), linkIn(ask!), "join", guest.key)).toBe("waiting-club");
-  const told = (await pool.collect()).find((m) => m.to === `${club.key}.hq`);
-  expect(told?.text).toMatch(/wants to join your group\. Say \*@Match Time YES\* here to send them the group's invite link, or tap Send the invite link on their card: \S+$/);
-  return told!;
+  const told = (await noticePoll(pool, club)).filter((p) => JOIN_NOTICE.test(p.text));
+  expect(told, "the HQ notice, posted once").toHaveLength(1);
+  return told[0];
 }
 
 scenarios("a guest wants to join: the organisers' YES in HQ", () => {
@@ -95,7 +104,9 @@ scenarios("a guest wants to join: the organisers' YES in HQ", () => {
       const ask = queued.find((m) => m.to === p.key && m.purpose === "club-invite-ask")!;
       expect(await openAndAnswer(pool, await browserOf(browser), linkIn(ask), "join", p.key)).toBe("waiting-club");
     }
-    await pool.collect();
+    // The Pi claims and posts both HQ notices: two questions open.
+    const told = (await noticePoll(pool, fnf)).filter((p) => JOIN_NOTICE.test(p.text));
+    expect(told, "both HQ notices").toHaveLength(2);
     await fnf.hq.say("alice", BIBS);
 
     const ex = await fnf.hq.say("owner", "yes", { tagged: true });

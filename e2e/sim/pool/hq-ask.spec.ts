@@ -13,18 +13,18 @@
  *
  * The notice is the scheduler's own short-squad notice (`/api/whatsapp/
  * due-posts`, an admin-group Pi, 3 to 4 hours before kickoff), claimed and
- * acked as the Pi does, so its pool line is logged as MatchTime's question.
+ * acked as the Pi does (`noticePoll`, invites-world.ts), so its pool line is
+ * logged as MatchTime's question.
  */
 import { scenario, scenarios, stubbedOnly, expect } from "./fixtures";
 import { askOf, extraMatch, near, offersOf, openClub, poolPlayer, type OpenClubOpts } from "./offers-world";
+import { noticePoll } from "./invites-world";
 import type { PoolWorld } from "./world";
 import type { SentMessage } from "./transcript";
-import { E2E } from "../../helpers/env";
 import { clearPipelineStubs, engineOn } from "../../helpers/stub";
 import { londonDateTimeToUtc } from "../../../src/lib/london-time";
 import { formatLondon } from "../../../src/lib/london-time";
 
-const PI = { "x-api-key": E2E.WHATSAPP_API_KEY };
 const ADMIN_FACTS = { payerRef: "", count: 0, coveredRefs: [], undo: false, matchDay: "", phrase: "", note: "", lookbackMatches: 0, clubRef: "" };
 const fromPool = (toMatchTime = true) => ({ action: "recruit", ...ADMIN_FACTS, playersFrom: "pool", toMatchTime });
 
@@ -60,27 +60,6 @@ const poolAsks = (pool: PoolWorld, club: Club) =>
   );
 const groupPosts = (ms: readonly SentMessage[], club: Club) => ms.filter((m) => m.to === `${club.key}.group`);
 const offers = (ms: readonly SentMessage[]) => ms.filter((m) => m.purpose === "pool-offer");
-
-/** The scheduler's poll for the club at `now`, from a Pi that can post in
- *  the admin group; every admin-group post it hands out is acked as sent. */
-async function noticePoll(pool: PoolWorld, club: Club, now: Date): Promise<Array<{ key: string; text: string }>> {
-  pool.note(`(the scheduler polls ${club.key} at ${now.toISOString()})`);
-  const res = await pool.request.get(`/api/whatsapp/due-posts?groupId=${encodeURIComponent(club.group.groupId)}`, {
-    headers: { ...PI, "x-mt-platform-jobs": "1", "x-mt-pi-caps": "admin-group", "x-test-now": now.toISOString(), "x-mt-test-pool-open": "1" },
-  });
-  expect(res.status(), await res.text()).toBe(200);
-  const { instructions } = (await res.json()) as { instructions: Array<{ kind: string; key: string; text?: string; matchId?: string; hqAskRef?: unknown }> };
-  const posts = instructions.filter((i) => i.kind === "admin-group-message");
-  for (const p of posts) {
-    // Server-side bookkeeping never reaches the Pi.
-    expect(p.hqAskRef).toBeUndefined();
-    pool.note(`(MatchTime posts in ${club.key}'s HQ) ${p.text ?? ""}`);
-    const ack = await pool.request.post("/api/whatsapp/ack", { headers: PI, data: { key: p.key, kind: p.kind, matchId: p.matchId, waMessageId: `true_${p.key}@g.us_3EB0${Math.random().toString(16).slice(2, 10).toUpperCase()}` } });
-    expect(ack.status()).toBe(200);
-  }
-  await pool.collect();
-  return posts.map((p) => ({ key: p.key, text: p.text ?? "" }));
-}
 
 scenarios("the organisers ask the MatchTime player pool from HQ", () => {
   scenario.afterEach(() => clearPipelineStubs());
@@ -176,7 +155,7 @@ scenarios("the organisers ask the MatchTime player pool from HQ", () => {
     const eli = await poolPlayer(pool, "eli", { at: near(fnf) });
     pool.arm(() => engineOn({ yes: { route: "approve" }, [BIBS]: { route: "none" } }));
 
-    const posts = await noticePoll(pool, fnf, hoursBefore(fnf, 3.5));
+    const posts = await noticePoll(pool, fnf, hoursBefore(fnf, 3.5), { poolOpen: true });
     const notice = posts.find((p) => /MatchTime pool/.test(p.text));
     expect(notice?.text).toMatch(/🔎 Or I can ask nearby players from the MatchTime pool \(a few near you\): say \*@Match Time YES\* here, or open the match page: \S+\/matches\//);
     // Nobody is contacted before the organisers say so.
@@ -210,7 +189,7 @@ scenarios("the organisers ask the MatchTime player pool from HQ", () => {
     const fnf = await hqClub(pool, "quote");
     await poolPlayer(pool, "fay", { at: near(fnf) });
     pool.arm(() => engineOn({ yes: { route: "approve" }, "go on then": { route: "approve" } }));
-    const [notice] = (await noticePoll(pool, fnf, hoursBefore(fnf, 3.5))).filter((p) => /MatchTime pool/.test(p.text));
+    const [notice] = (await noticePoll(pool, fnf, hoursBefore(fnf, 3.5), { poolOpen: true })).filter((p) => /MatchTime pool/.test(p.text));
 
     const player = await fnf.hq.say("pete", "yes", { tagged: true, now: hoursBefore(fnf, 3.4), poolOpen: true, quote: { text: notice.text } });
     pool.expectSent(player.sent, [{ to: "quote.hq", channel: "hq", text: /^Only .* can do that\.$/ }]);
@@ -230,8 +209,8 @@ scenarios("the organisers ask the MatchTime player pool from HQ", () => {
     pool.arm(() => engineOn({ yes: { route: "approve" }, [BIBS]: { route: "none" } }));
 
     // Each game's 3-hour notice, a few minutes apart.
-    expect((await noticePoll(pool, fnf, hoursBefore(fnf, 3.1))).some((p) => /MatchTime pool/.test(p.text))).toBe(true);
-    expect((await noticePoll(pool, fnf, new Date(second.kickoff.getTime() - 3.9 * 3600_000))).some((p) => /MatchTime pool/.test(p.text))).toBe(true);
+    expect((await noticePoll(pool, fnf, hoursBefore(fnf, 3.1), { poolOpen: true })).some((p) => /MatchTime pool/.test(p.text))).toBe(true);
+    expect((await noticePoll(pool, fnf, new Date(second.kickoff.getTime() - 3.9 * 3600_000), { poolOpen: true })).some((p) => /MatchTime pool/.test(p.text))).toBe(true);
     await fnf.hq.say("alice", BIBS, { now: hoursBefore(fnf, 2.85), poolOpen: true });
 
     const ex = await fnf.hq.say("owner", "yes", { tagged: true, now: hoursBefore(fnf, 2.8), poolOpen: true });
