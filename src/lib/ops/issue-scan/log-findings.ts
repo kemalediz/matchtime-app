@@ -34,9 +34,12 @@ export interface LogFindingOptions {
   restartIssueAt?: number;
 }
 
+/** Default reconnect count above which reconnects are an issue, not a note. */
+const RECONNECT_ISSUE_AT_DEFAULT = 6;
+
 export function logFindings(events: LogEvent[], opts: LogFindingOptions = {}): Finding[] {
   const out: Finding[] = [];
-  const reconnectIssueAt = opts.reconnectIssueAt ?? 6;
+  const reconnectIssueAt = opts.reconnectIssueAt ?? RECONNECT_ISSUE_AT_DEFAULT;
   const restartIssueAt = opts.restartIssueAt ?? 2;
 
   const disconnects: Record<string, number> = {};
