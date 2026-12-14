@@ -74,9 +74,12 @@ scenarios("managing the profile, then messaging again", () => {
       { action: "withdraw", channel: "web" },
     ]);
 
+    // A stranger again, so his DM gets the stranger's one welcome (T606
+    // part B, 14 Dec 2026), and still no User is made.
     const hi = await bob.dm("hi, is there a game this week?");
-    expect(hi.json).toMatchObject({ ignored: "unknown-sender" });
-    pool.expectSent(hi.sent, []);
+    expect(hi.json).toMatchObject({ handled: "stranger-welcome" });
+    pool.expectSent(hi.sent, [{ to: "bob", channel: "dm", purpose: "stranger-welcome", text: /\/play\?src=dm$/ }]);
+    expect(await pool.userOf(bob)).toBeNull();
 
     const replay = await bob.dm(old.prefill!);
     pool.expectSent(replay.sent, [{ to: "bob", purpose: "pool-code-reply" }]);

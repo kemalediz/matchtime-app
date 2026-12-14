@@ -42,13 +42,15 @@ scenarios("a bare self-join connect code reaches the connect handler", () => {
     });
   }
 
-  scenario("a bare 4-character code from a stranger, or a LID alone, is not the pool's either: nothing sent, nothing counted", async ({ pool }) => {
+  scenario("a bare 4-character code from a stranger, or a LID alone, is not the pool's either: only the stranger's welcome, nothing counted", async ({ pool }) => {
     const p = await pool.stranger("someone");
     const a = await p.dm("Code 7KQ9");
     const b = await p.dm("Kod 7KQ9", { envelope: { phone: "", senderLid: "158055467598000@lid" } });
     expect(a.json.handled).not.toBe("pool-confirm");
     expect(b.json.handled).not.toBe("pool-confirm");
-    pool.expectSent([...a.sent, ...b.sent], []);
+    // A stranger's DM gets the one welcome since T606 part B (14 Dec 2026),
+    // at most once a week; never a pool code reply.
+    pool.expectSent([...a.sent, ...b.sent], [{ to: "someone", channel: "dm", purpose: "stranger-welcome", text: /\/play\?src=dm$/ }]);
     expect(await pool.failedAttempts(p)).toBe(0);
   });
 });
