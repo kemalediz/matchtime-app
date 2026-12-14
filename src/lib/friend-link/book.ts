@@ -43,7 +43,6 @@ import { friendBookedDm, friendGroupLine, friendNotBookedDm } from "./copy";
 import { loadFriendMatchFacts } from "./facts";
 import { loadBookedPlayers } from "./booked-players";
 import { isLinksNamedFriendOnList, maybeSamePeople } from "./placeholder-claim";
-import { isGuestMembership } from "../guest-membership";
 import { notifyFriendMaybeSame } from "../possible-duplicate-notice";
 import { friendBookingRefusal, friendLinkState, type FriendNotBooked } from "./rules";
 
@@ -129,24 +128,29 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
       ),
     );
   };
-  const [row, mem, me] = await Promise.all([
+  const [row, mem, me, placeByLink] = await Promise.all([
     db.attendance.findUnique({ where: { matchId_userId: { matchId: link.matchId, userId: a.userId } }, select: { status: true } }),
     db.membership.findUnique({ where: { userId_orgId: { userId: a.userId, orgId: link.orgId } }, select: GUEST_DOOR_SELECT }),
     db.user.findUnique({ where: { id: a.userId }, select: { name: true } }),
+    db.guestPlace.findUnique({ where: { friendLinkId: link.id }, select: { userId: true, matchId: true } }),
   ]);
   const onList = row?.status === "CONFIRMED" || row?.status === "BENCH";
   const isIssuer = a.userId === link.issuedByUserId;
   // The link's named friend, already on the list: an organiser booked him by
-  // name and his code gave that player his number (`pool/confirm.ts`,
-  // Sutton FC 14 Dec 2026). His place is confirmed to him, not refused as
-  // "already on the list"; nothing is booked twice, and the group, told by
+  // name and his code gave that player his number, making him this link's
+  // pool guest for the match (`pool/confirm.ts`, Sutton FC 14 Dec 2026).
+  // His place is confirmed to him, not refused as "already on the list";
+  // nothing is booked twice, and the group, told by
   // the organiser already, hears nothing.
   const namedFriendOnList = isLinksNamedFriendOnList({
     friendName: link.friendName,
     userName: me?.name ?? null,
     isIssuer,
     onList,
-    ordinaryMember: !!mem && !mem.leftAt && !isGuestMembership(mem),
+    // The claim made him this link's pool guest for this match (Kemal,
+    // 14 Dec 2026): his live guest marks, and his GuestPlace by this link.
+    guestByThisLink:
+      !!mem && !mem.leftAt && mem.guestVia === "pool" && mem.guestMatchId === link.matchId && placeByLink?.userId === a.userId && placeByLink.matchId === link.matchId,
   });
   const refusal = friendBookingRefusal({
     linkState: friendLinkState({ used: !!link.usedAt, matchStatus: facts.status, isHistorical: facts.isHistorical, kickoff: facts.kickoff, now }),

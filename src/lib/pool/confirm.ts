@@ -53,6 +53,7 @@ import { bookFriend } from "../friend-link/book";
 import { loadBookedPlayers } from "../friend-link/booked-players";
 import { friendPlaceholderToClaim } from "../friend-link/placeholder-claim";
 import { friendLinkState } from "../friend-link/rules";
+import { markClaimedFriendAsPoolGuest } from "../partner-guest";
 import { claimFriendCode, confirmFriendWithProfile, friendCodeExpiresAt, friendCodeHandled, friendCodeSeen, releaseFriendCode, retryFriendBooking } from "./friend-confirm";
 import {
   codeReplyAllowed,
@@ -343,7 +344,15 @@ async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, now
   if ((await tx.poolProfile.count({ where: { userId: claimId } })) > 0) return null;
   const { count } = await tx.user.updateMany({ where: { id: claimId, phoneNumber: null }, data: { phoneNumber: `+${phone}` } });
   if (count !== 1) return null;
-  console.log(`[pool-confirm] friend link ${linkId}: the code's number goes to the organiser's name-only player ${claimId}`);
+  // He came by a member's friend link: the link's POOL GUEST for this match,
+  // as any friend booking makes him (Kemal, 14 Dec 2026), never a club
+  // regular. His booked place stays. A row that changed meanwhile: no
+  // claim, the number taken back off it, a new account as before.
+  if (!(await markClaimedFriendAsPoolGuest(tx, { userId: claimId, orgId: link.orgId, matchId: link.matchId, linkId }))) {
+    await tx.user.updateMany({ where: { id: claimId, phoneNumber: `+${phone}` }, data: { phoneNumber: null } });
+    return null;
+  }
+  console.log(`[pool-confirm] friend link ${linkId}: the code's number goes to the organiser's name-only player ${claimId}, now the link's pool guest`);
   return claimId;
 }
 

@@ -74,14 +74,14 @@ describe("friendPlaceholderToClaim", () => {
 });
 
 describe("isLinksNamedFriendOnList", () => {
-  const base = { friendName: "Erhan Duran", userName: "Erhan Duran", isIssuer: false, onList: true, ordinaryMember: true };
-  it("the link's named friend, an ordinary member already on the list", () => {
+  const base = { friendName: "Erhan Duran", userName: "Erhan Duran", isIssuer: false, onList: true, guestByThisLink: true };
+  it("the link's named friend, already on the list as this link's pool guest (his code claimed the placeholder)", () => {
     expect(isLinksNamedFriendOnList(base)).toBe(true);
   });
-  it("not on the list, the issuer, a guest, another name: no", () => {
+  it("not on the list, the issuer, not this link's guest, another name: no", () => {
     expect(isLinksNamedFriendOnList({ ...base, onList: false })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, isIssuer: true })).toBe(false);
-    expect(isLinksNamedFriendOnList({ ...base, ordinaryMember: false })).toBe(false);
+    expect(isLinksNamedFriendOnList({ ...base, guestByThisLink: false })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, userName: "Erhan" })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, friendName: null })).toBe(false);
   });
