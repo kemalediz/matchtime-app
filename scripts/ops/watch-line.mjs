@@ -3,6 +3,8 @@
 //
 //   node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
 //        scripts/ops/watch-line.mjs [--every 60] [--cursor .tmpq/watch-cursor.json] [--no-pi] [--no-db] [--once]
+//        [--dm-out]           (also print each outbound DM seen in the Pi log)
+//        [--pi-since <ISO>]   (replay Pi log lines from this stamp, within the last 2000 lines)
 //
 // Run it under a process monitor for the whole session: every stdout line is
 // one event. Two sources in one process:
@@ -228,28 +230,28 @@ async function queuedFor(phone, sinceIso) {
 }
 
 // ── Pi log stream ───────────────────────────────────────────────────────
-const tracker = new PiTracker();
+const tracker = new PiTracker({ printOut: flag("--dm-out") });
 const STAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) (.*)$/;
-let lastStamp = "";
+// Lines stamped before this are not printed: at start, the watcher start;
+// after that, the last stamp printed.
+let lastStamp = arg("--pi-since", new Date().toISOString());
 let backoffMs = 5_000;
 let lostOnce = false;
 
 function startStream() {
-  // First start: new lines only. After a drop: the last 2000 lines, minus
-  // what was already seen, so a drop loses nothing.
-  const n = lastStamp ? 2000 : 0;
-  const ssh = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", PI_HOST, `tail -n ${n} -F ${PI_FILES} 2>/dev/null`], {
+  // Always the last 2000 lines, minus what is older than lastStamp: the
+  // first start prints only what is new, and a drop loses nothing.
+  const ssh = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", PI_HOST, `tail -n 2000 -F ${PI_FILES} 2>/dev/null`], {
     stdio: ["ignore", "pipe", "ignore"],
   });
   let buf = "";
-  let gotData = false;
+  // Up for 10 s counts as connected (a quiet log sends nothing to prove it).
+  const upTimer = setTimeout(() => {
+    backoffMs = 5_000;
+    if (lostOnce) say("NOTE pi stream reconnected");
+  }, 10_000);
   ssh.stdout.setEncoding("utf8");
   ssh.stdout.on("data", (chunk) => {
-    if (!gotData) {
-      gotData = true;
-      backoffMs = 5_000;
-      if (lostOnce) say("NOTE pi stream reconnected");
-    }
     buf += chunk.replace(/\u0000/g, "");
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
@@ -265,6 +267,7 @@ function startStream() {
     }
   });
   ssh.on("close", (code) => {
+    clearTimeout(upTimer);
     lostOnce = true;
     say(`NOTE pi stream lost (ssh exit ${code}); reconnecting in ${Math.round(backoffMs / 1000)}s`);
     setTimeout(startStream, backoffMs);

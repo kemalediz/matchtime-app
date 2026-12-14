@@ -25,6 +25,9 @@ export class PiTracker {
   constructor(opts = {}) {
     this.noReplyMs = opts.noReplyMs ?? NO_REPLY_MS;
     this.errDedupeMs = opts.errDedupeMs ?? ERR_DEDUPE_MS;
+    // DM_OUT lines repeat what the DB half prints (SentNotification "dm"),
+    // so they are off unless asked for; outbound DMs still clear pending DMs.
+    this.printOut = opts.printOut ?? false;
     /** chat -> pending DM */
     this.pending = new Map();
     /** error shape -> last printed ms */
@@ -66,6 +69,7 @@ export class PiTracker {
             if ((phone && dm.phone === phone) || (lid && dm.lid === lid) || chat === e.chat) this.pending.delete(chat);
           }
           this.counts.dmOut++;
+          if (!this.printOut) return [];
           return [`DM_OUT ${t} to ${phone ?? (lid ? `lid=${lid}` : e.chat)} len=${e.bodyLen ?? "?"} id=${e.id ?? "?"}`];
         }
         return [];

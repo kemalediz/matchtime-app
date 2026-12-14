@@ -69,13 +69,20 @@ describe("PiTracker", () => {
     expect(t.due(now + 200_000)).toEqual([]);
   });
 
-  it("a reply to the alt phone clears the DM and prints DM_OUT", () => {
-    const t = new PiTracker();
+  it("a reply to the alt phone clears the DM and, with printOut, prints DM_OUT", () => {
+    const t = new PiTracker({ printOut: true });
     const now = 0;
     feed(t, "[baileys][msg] upsert=notify chat=111@lid id=X1 age=0s group=false fromMe=false sender=111@lid phone=447700900111(alt) name=A type=chat bodyLen=40 media=false mentions=0", AT, now);
     const out = feed(t, "[baileys][msg] upsert=append chat=447700900111@s.whatsapp.net id=O1 age=1s group=false fromMe=true sender=447700900111@c.us phone=? name=? type=chat bodyLen=80 media=false mentions=0", AT, now + 25_000);
     expect(out).toEqual(["DM_OUT 14/12 09:47:27 to 447700900111 len=80 id=O1"]);
     expect(t.due(now + 300_000)).toEqual([]);
+  });
+
+  it("prints no DM_OUT by default but still clears the DM", () => {
+    const t = new PiTracker();
+    feed(t, "[baileys][msg] upsert=notify chat=4477@s.whatsapp.net id=Q1 age=0s group=false fromMe=false sender=4477@c.us phone=4477 name=D type=chat bodyLen=20 media=false mentions=0", AT, 0);
+    expect(feed(t, "[baileys][msg] upsert=append chat=4477@s.whatsapp.net id=O2 age=0s group=false fromMe=true sender=4477@c.us phone=? name=? type=chat bodyLen=20 media=false mentions=0", AT, 1)).toEqual([]);
+    expect(t.due(999_999)).toEqual([]);
   });
 
   it("a nudge clears the DM; group messages print nothing", () => {
