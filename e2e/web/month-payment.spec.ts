@@ -29,7 +29,7 @@
 import { formatInTimeZone } from "date-fns-tz";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, signInAs, resetDb } from "../fixtures";
-import { engineOn } from "../helpers/stub";
+import { engineOn, setMonthlyReaderStub, stubCalls } from "../helpers/stub";
 import { E2E } from "../helpers/env";
 import { ORG_ID, PHONE, U } from "../helpers/constants";
 import { testDb, type TestDb } from "../helpers/test-db";
@@ -38,6 +38,7 @@ import { buildClaimsDigest, buildCollectorReplyAnswer, claimsDigestMessage, buil
 import { listOpensAt, monthKickoffs, nextMonthStart } from "@/lib/month-signup-rules";
 import { londonMonthStart } from "@/lib/squad-month-rules";
 import { setPaymentClaimStub } from "../helpers/stub";
+import { legacyReaderAnswer } from "@/lib/__tests__/fixtures/monthly-legacy";
 
 test.describe.configure({ mode: "serial" });
 
@@ -76,6 +77,31 @@ const P = {
 type Person = (typeof P)[keyof typeof P];
 const digits = (phone: string) => phone.replace(/^\+/, "");
 const DUE = { alex: SHARE * N, bilal: SHARE * (N - 1), carl: 500 * N, dev: SHARE * (N - 1) };
+
+/**
+ * THE MONTHLY READER'S MEMBER REFS for this club (`monthly-reader.ts`):
+ * p1, p2 ... over its members in the order they joined (the seeding order
+ * in `beforeAll`). Since #574 the reader alone says who a line is; code
+ * never matches names, so a stubbed paste must carry the refs, as
+ * `e2e/api/month-signup.spec.ts` does. `expectReaderShown` checks every ref
+ * used against what the reader was actually shown.
+ */
+const READER_ROSTER: Person[] = [P.rob, P.adam, P.alex, P.bilal, P.carl, P.dev, P.omar];
+const refOf = (p: Person) => `p${READER_ROSTER.indexOf(p) + 1}`;
+
+/** A pasted list as the reader reads it: the old reading, each named member's line carrying his ref. */
+function readListWith(body: string, members: Record<string, Person>): Record<string, unknown> {
+  const answer = legacyReaderAnswer(body) as { lines: Array<{ name: string; member: string }> };
+  const missing = Object.keys(members).filter((n) => !answer.lines.some((l) => l.name === n));
+  if (missing.length > 0) throw new Error(`readListWith: no line named ${missing.join(", ")} in ${JSON.stringify(answer.lines.map((l) => l.name))}`);
+  return { ...answer, lines: answer.lines.map((l) => (members[l.name] ? { ...l, member: refOf(members[l.name]) } : l)) };
+}
+
+/** The reader's last call showed each of these members under the ref the stub answered with. */
+function expectReaderShown(members: Person[]): void {
+  const last = stubCalls(E2E.MONTHLY_READER_STUB_FILE).at(-1)?.user ?? "";
+  for (const p of members) expect(last, `the reader shows ${p.name} as ${refOf(p)}`).toContain(`  ${refOf(p)}: ${p.name}\n`);
+}
 
 const KEY = { "x-api-key": E2E.WHATSAPP_API_KEY };
 let seq = 0;
@@ -320,18 +346,18 @@ test("3. 'says paid' from the list, a DM and the page: a claim every time, never
   // The list: Alex pastes MatchTime's own priced list with (paid) on his
   // line. It is the MONTH's list: nobody's week changes by it.
   const squadBefore = await db.all(`SELECT "userId", status::text FROM "Attendance" WHERE "matchId" = $1 ORDER BY "userId"`, [matchId(0)]);
-  const pasted = await say(
-    request,
-    P.alex,
-    [
-      `📋 List for ${MONTH_NAME}: £7.50 a game, pay Rob by ${PAY_BY_LABEL}`,
-      "",
-      `1. Alex Carter (${pounds(DUE.alex)}) (paid)`,
-      `2. Bilal Aydin (${pounds(DUE.bilal)})`,
-      `3. Carl Young (${pounds(DUE.carl)})`,
-      "4.",
-    ].join("\n"),
-  );
+  const pastedText = [
+    `📋 List for ${MONTH_NAME}: £7.50 a game, pay Rob by ${PAY_BY_LABEL}`,
+    "",
+    `1. Alex Carter (${pounds(DUE.alex)}) (paid)`,
+    `2. Bilal Aydin (${pounds(DUE.bilal)})`,
+    `3. Carl Young (${pounds(DUE.carl)})`,
+    "4.",
+  ].join("\n");
+  const named = { "Alex Carter": P.alex, "Bilal Aydin": P.bilal, "Carl Young": P.carl };
+  setMonthlyReaderStub({ bodies: { [pastedText]: readListWith(pastedText, named) } });
+  const pasted = await say(request, P.alex, pastedText);
+  expectReaderShown(Object.values(named));
   expect(pasted).toMatchObject({ handledBy: "fast-path", intent: "month_signup_list", react: "✅" });
   expect(await member(db, P.alex)).toMatchObject({ paidClaimSource: "list", paidAt: null });
   expect((await member(db, P.alex))!.paidClaimedAt).not.toBeNull();

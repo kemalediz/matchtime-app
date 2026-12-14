@@ -766,6 +766,9 @@ scenario.describe("the Vets sandbox", () => {
     // From 08:00 the morning after (this club has quiet hours off): the list.
     const morning = london(londonDay(new Date(lastKick.getTime() + 24 * 3_600_000)), "08:00");
     const t0 = new Date(Math.max(Date.now(), morning.getTime()) + 60_000);
+    // The week's list stops at kickoff, so the last poll below (62 minutes
+    // on) must still be before it: a run on match day evening cannot prove this.
+    scenario.skip(t0.getTime() + 62 * 60_000 >= v.kickoff.getTime(), "needs a run that ends its polls before the next game's kickoff");
     const first = listOf(await schedulerPoll(pool, v, t0));
     console.log(`[vets N] the week's list at ${formatInTimeZone(t0, LONDON, "EEE d MMM HH:mm")}:\n${first[0]?.text}`);
     expect(first).toHaveLength(1);

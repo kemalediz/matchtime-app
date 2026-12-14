@@ -138,7 +138,9 @@ scenarios("confirming a sign-up: the edges", () => {
     const form = await pool.signUp();
     const ex = await ali.dm(`Connect Riverside FC, code ${form.code!.slice(0, 4)}`);
     expect(ex.json.handled).not.toBe("pool-confirm");
-    pool.expectSent(ex.sent, []);
+    // A stranger's DM gets the one welcome since T606 part B (14 Dec 2026),
+    // decided on facts only, whatever he wrote; never a pool code reply.
+    pool.expectSent(ex.sent, [{ to: "ali7", channel: "dm", purpose: "stranger-welcome", text: /\/play\?src=dm$/ }]);
     expect(await pool.pendingByCode(form.code!)).toMatchObject({ status: "pending-verify" });
   });
 

@@ -71,7 +71,10 @@ scenarios("after the game: joining the club's group", () => {
     await joinsGroup(pool, fnf, sam);
     expect(await membershipOf(pool, fnf, sam)).toEqual({ role: "PLAYER", guestVia: null, guestMatchId: null, leftAt: null });
     const joined = await pool.collect();
-    expect(joined.map((m) => m.to)).toEqual(["fnf.hq"]);
+    // The organisers are told, and he gets the new player's one welcome DM
+    // about how the group works (T580, 10 Dec 2026).
+    expect(joined.map((m) => m.to)).toEqual(["fnf.hq", "sam"]);
+    expect(joined[1]).toMatchObject({ channel: "dm", text: expect.stringMatching(/^👋 Welcome to \*FNF\*, Sam!/) });
     pool.expectNoLeaks([PASTED], { in: joined });
 
     pool.note("the next poll asks nothing again");
