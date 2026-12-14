@@ -211,6 +211,22 @@ describe("the policy in English and Turkish", () => {
     expect(howLong).toContain("Bağlantı başına sade günlük sayılar (açılan, başlanan, gönderilen, onaylanan) istatistik olarak saklanır");
   });
 
+  // T606: the WhatsApp device keeps each message's technical key for 7 days
+  // so edited messages can be read; never the message's text.
+  it("English says the technical key for edited messages is kept 7 days on MatchTime's own device, never the text", () => {
+    const howLong = sectionText(privacyPolicy("en"), "how-long");
+    expect(howLong).toContain(
+      "To understand edited messages, MatchTime keeps a technical key for each message for 7 days on its own device, then deletes it. It never keeps the message text there.",
+    );
+  });
+
+  it("Turkish says the same about the technical key for edited messages", () => {
+    const howLong = sectionText(privacyPolicy("tr"), "how-long");
+    expect(howLong).toContain(
+      "Düzenlenen mesajları anlayabilmek için MatchTime, her mesaj için teknik bir anahtarı kendi cihazında 7 gün saklar, sonra siler. Mesajın metnini orada hiçbir zaman saklamaz.",
+    );
+  });
+
   it.each(COPIES)("%s says why the join page visits are kept: our legitimate interest in improving the page", (_lang, copy) => {
     expect(sectionText(copy, "why")).toMatch(/legitimate interest.*improving it|iyileştirmekte meşru menfaatimiz/);
   });

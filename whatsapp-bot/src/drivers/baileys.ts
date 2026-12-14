@@ -201,7 +201,8 @@ import {
 import { createRetryCounterCache } from "../baileys/retry-cache.js";
 import { createReplayBuffer, type ReplayBuffer } from "../baileys/replay.js";
 import { mapInboundMessage, skipReason, toNumber } from "../baileys/inbound.js";
-import { isMergedEdit, readMessageChange, readSecretEncrypted } from "../baileys/message-change.js";
+import { decryptSecretEdit, isMergedEdit, readMessageChange, readMessageSecret, readSecretEncrypted } from "../baileys/message-change.js";
+import { createMessageSecretStore, type MessageSecretStore } from "../baileys/message-secrets.js";
 import {
   JOIN_WATCH_MS,
   createJoinWatch,
@@ -347,6 +348,12 @@ export interface BaileysDriverDeps {
   postability?: PostabilityTracker;
   /** Polls we sent, on disk. Defaults to an in-memory archive. */
   pollArchive?: PollArchive;
+  /**
+   * Each member message's technical key, 7 days, so an encrypted edit can
+   * be read (T606, `baileys/message-secrets.ts`). On disk in production;
+   * defaults to an in-memory store.
+   */
+  messageSecrets?: MessageSecretStore;
   /** Write any pending harvested state to disk. Called on every close. */
   flushState?(): void;
   /**
@@ -792,6 +799,7 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
   /** One forced roster re-read per group per ten minutes (mention LIDs). */
   const rosterRefresh = createRosterRefreshLimiter({ now });
   const pollArchive = deps.pollArchive ?? createPollArchive({ io: { load: () => null, save: () => {} }, now });
+  const messageSecrets = deps.messageSecrets ?? createMessageSecretStore({ io: { load: () => null, save: () => {} }, now });
   const addressingMode = deps.groupAddressingMode ?? ((jid: string) => groupCache.addressingMode(jid));
   /** Bumped on every open: `cachedGroupMetadata` trusts only this connection's reads. */
   let epoch = 0;
@@ -1323,6 +1331,22 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
     // An original Baileys merged its edit into (after a reconnect) is not a
     // change: it is handed up below as the message, as it arrived, plus an
     // edit (ids only), so the server forgets its stored words.
+    // Each member message's technical key (T606): kept 7 days so an edit
+    // sent encrypted can be read. The key only, never the words, never logged.
+    const secretOf = readMessageSecret(m);
+    if (secretOf) messageSecrets.remember(secretOf);
+    // An edit sent encrypted (T606): decrypted with the original's kept key
+    // into the plain edit notice, and read below exactly as one. When it
+    // cannot be read, it falls through to the skip line with the reason.
+    let secretEditFailure: string | null = null;
+    let decryptedEdit = false;
+    const secretEdit = decryptSecretEdit(m, (id) => messageSecrets.get(id));
+    if (secretEdit.ok) {
+      m = secretEdit.message;
+      decryptedEdit = true;
+    } else if (secretEdit.reason !== "not-an-edit") {
+      secretEditFailure = secretEdit.reason;
+    }
     const change = readMessageChange(m);
     if (change) {
       const what = change.kind === "revoke" ? "a delete for everyone" : "an edit";
@@ -1367,7 +1391,10 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       // handler (`isGroupAdmin`), never here: a roster read on this serial
       // queue would hold up every club's messages behind it (round 8).
       if (isGroup && change.kind === "revoke") event.adminUnknown = true;
-      log(`${line} ${what} of ${change.targetId} group=${isGroup} fromMe=${event.fromMe} adminUnknown=${event.adminUnknown === true} handed up as a change`);
+      log(
+        `${line} ${what}${decryptedEdit ? " (decrypted)" : ""} of ${change.targetId} group=${isGroup} fromMe=${event.fromMe} ` +
+          `adminUnknown=${event.adminUnknown === true} handed up as a change`,
+      );
       tally(what);
       hand(changeHandlers, event, "onMessageChange");
       return;
@@ -1379,7 +1406,9 @@ export function makeBaileysDriver(deps: BaileysDriverDeps): BaileysDriver {
       // An encrypted edit (T600): which message it edits, ids only, on the
       // line and never in the tally, so a real one can be traced.
       const secret = readSecretEncrypted(m);
-      const target = secret ? ` target=${secret.targetId ?? "?"} targetFromMe=${secret.targetFromMe ?? "?"}` : "";
+      const target = secret
+        ? ` target=${secret.targetId ?? "?"} targetFromMe=${secret.targetFromMe ?? "?"}${secretEditFailure ? ` reason=${secretEditFailure}` : ""}`
+        : "";
       log(`${line} skipped: ${reason}${target}`);
       // Diagnostic only: WHAT was on a message we could not put a type to,
       // by field name. This is where a shared-history bundle shows up.
@@ -2469,6 +2498,8 @@ const CONTACTS_SAVE_DELAY_MS = 60_000;
 
 /** Polls we sent, so votes after a restart can still be decrypted. */
 const POLLS_FILE = "matchtime-polls.json";
+/** Member messages' technical keys, 7 days (T606). Beside the session, 0600. */
+const MESSAGE_SECRETS_FILE = "matchtime-message-secrets.json";
 
 /**
  * When the inbound watchdog last exited the process and how many times in a
@@ -2552,6 +2583,7 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
     delayMs: CONTACTS_SAVE_DELAY_MS,
   });
   const pollArchive = createPollArchive({ io: jsonFileIO(join(config.authDir, POLLS_FILE)) });
+  const messageSecrets = createMessageSecretStore({ io: jsonFileIO(join(config.authDir, MESSAGE_SECRETS_FILE)) });
 
   // Once per process, not per socket: see baileys/retry-cache.ts.
   const msgRetryCounterCache = createRetryCounterCache();
@@ -2627,7 +2659,11 @@ export function createBaileysDriver(env: NodeJS.ProcessEnv = process.env): Baile
     watchdog,
     contacts,
     pollArchive,
-    flushState: () => contactsWriter?.flush(),
+    messageSecrets,
+    flushState: () => {
+      contactsWriter?.flush();
+      messageSecrets.flush();
+    },
     pictures: createLivePictureReader(),
     // Group invites from verified organisers (2026-10-15). Refused in
     // shadow mode by group-invite-api.ts, so a shadow bot never joins.

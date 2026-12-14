@@ -203,6 +203,7 @@ export function buildPrivacyPolicyEn(f: PolicyFacts): PrivacyPolicyCopy {
               "Player pool: records of offers keep only what is needed to keep things fair and stop misuse, and are made anonymous after 24 months.",
               "When a pool profile is deleted, we keep a short record of any block or report for 24 months, so a person who was blocked cannot simply sign up again, and the record of your consent for 6 years, to show what you agreed to.",
               "When a group message tags people, we note who was tagged (their WhatsApp number and name), so an organiser can ask MatchTime to invite them. That note is deleted after 7 days.",
+              "To understand edited messages, MatchTime keeps a technical key for each message for 7 days on its own device, then deletes it. It never keeps the message text there.",
               "The detailed daily totals of visits to the page for joining the player pool (which app's own browser the page was opened in, if any, and whether it was an automatic link preview) are deleted automatically after 90 days. The plain daily counts per link (opened, started, sent, confirmed) are kept as statistics.",
               "Billing and payment records are kept for 6 years, as tax law requires.",
               "If you ask us to delete your details, we remove your name and phone number. A game you played as a guest stays in that club's history, as it does for any past guest.",
