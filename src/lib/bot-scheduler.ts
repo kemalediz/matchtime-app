@@ -1103,6 +1103,26 @@ export async function computeDuePosts(
     } catch (err) {
       console.error(`[scheduler] org ${org.id}: the held months could not be read on this poll:`, err);
     }
+    // A FIRST month that will be held but is not yet (Vets sandbox A2, 14
+    // Dec 2026): the hold comes at 10:00 when its list is due, but the
+    // group announcement of its first game was due from 09:00, so the
+    // group heard of a month MatchTime then told the organiser it would
+    // post nothing about. Counted as held from the start; the organiser's
+    // notice keeps its own time (`firstMonthsAwaitingHold`, month-signup.ts).
+    // Read only while some game here has no month MatchTime holds.
+    try {
+      const unheld = matches.some(
+        (m) =>
+          (runningMonths.length === 0 || monthForMatch(runningMonths, m) === null) &&
+          !heldMonths.some((h) => h.monthStart === londonMonthStart(m.date) && isSameRecurringFixture(h.fixture, m.activity)),
+      );
+      if (unheld) {
+        const { firstMonthsAwaitingHold } = await import("./month-signup");
+        heldMonths = [...heldMonths, ...(await firstMonthsAwaitingHold(org.id, now))];
+      }
+    } catch (err) {
+      console.error(`[scheduler] org ${org.id}: the club's first months could not be read on this poll:`, err);
+    }
     // The club's live months: the sweep's, else ONE read here for both
     // the sign-up list and the payment posts.
     let liveMonths = preloadedLiveMonths;

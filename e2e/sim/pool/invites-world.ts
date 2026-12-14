@@ -145,6 +145,49 @@ export async function piPolls(world: PoolWorld, opts: { now?: Date; code?: strin
   return { out: jobs.map((j) => byId.get(j.id)).filter((m): m is SentMessage => !!m), queued, jobs };
 }
 
+/**
+ * The scheduler's poll for the club at `now` (`/api/whatsapp/due-posts`),
+ * from a Pi that can post in the admin group and takes platform jobs; every
+ * admin-group post it hands out is CLAIMED and acked as sent, as the Pi
+ * does. A notice that asks the organisers something (the short-squad pool
+ * line, a guest's "wants to join") is logged as MatchTime's HQ question at
+ * that claim (`recordHqQuestion`), never when it is queued, so a scenario
+ * whose YES depends on it must play this poll first. `poolOpen`: the test
+ * seam that opens the pool for the poll.
+ */
+export async function noticePoll(
+  world: PoolWorld,
+  club: PoolClub,
+  now: Date = new Date(),
+  opts: { poolOpen?: boolean } = {},
+): Promise<Array<{ key: string; text: string }>> {
+  world.note(`(the scheduler polls ${club.key} at ${now.toISOString()})`);
+  const res = await world.request.get(`/api/whatsapp/due-posts?groupId=${encodeURIComponent(club.group.groupId)}`, {
+    headers: {
+      ...PI,
+      "x-mt-platform-jobs": "1",
+      "x-mt-pi-caps": "admin-group",
+      "x-test-now": now.toISOString(),
+      ...(opts.poolOpen ? { "x-mt-test-pool-open": "1" } : {}),
+    },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const { instructions } = (await res.json()) as { instructions: Array<{ kind: string; key: string; text?: string; matchId?: string; hqAskRef?: unknown }> };
+  const posts = instructions.filter((i) => i.kind === "admin-group-message");
+  for (const p of posts) {
+    // Server-side bookkeeping never reaches the Pi.
+    expect(p.hqAskRef).toBeUndefined();
+    world.note(`(MatchTime posts in ${club.key}'s HQ) ${p.text ?? ""}`);
+    const ack = await world.request.post("/api/whatsapp/ack", {
+      headers: PI,
+      data: { key: p.key, kind: p.kind, matchId: p.matchId, waMessageId: `true_${p.key}@g.us_3EB0${Math.random().toString(16).slice(2, 10).toUpperCase()}` },
+    });
+    expect(ack.status()).toBe(200);
+  }
+  await world.collect();
+  return posts.map((p) => ({ key: p.key, text: p.text ?? "" }));
+}
+
 /** The signed My invitations link in a DM, as a path (/r/...). */
 export function linkIn(m: SentMessage): string {
   const hit = /https?:\/\/[^\s/]+(\/r\/[A-Za-z0-9_.-]+)/.exec(m.text);
