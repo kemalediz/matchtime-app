@@ -119,11 +119,11 @@ test("the whole path: sign up on a phone, confirm on WhatsApp, answer the times 
   ]);
   expect(await db.all(`SELECT sport, formats, level FROM "PoolSport" WHERE "profileId" = $1`, [p.id])).toEqual([{ sport: "football", formats: [], level: null }]);
 
-  // He sends the message: the welcome asks his times and formats.
+  // He sends the message: the welcome asks his times, formats and travel distance (3b6aa7d0, 8 Dec).
   const phone = "447700911777";
   expect(await (await dm(request, phone, prefill)).json()).toMatchObject({ handled: "pool-confirm", result: "confirmed" });
   const welcome = (await db.one<{ text: string }>(`SELECT text FROM "PlatformJob" WHERE purpose = 'pool-welcome' AND phone = $1`, [phone]))!;
-  expect(welcome.text).toContain("what times can you play on Tuesday and Saturday? And which formats do you play: 5, 7, 8, 9 or 11-a-side?");
+  expect(welcome.text).toContain("what times can you play on Tuesday and Saturday? Which formats do you play: 5, 7, 8, 9 or 11-a-side? And how far will you travel to play");
 
   // A reply that ignores the question: nothing changes, nothing is said.
   const jobs = () => db.count(`SELECT count(*) FROM "PlatformJob" WHERE phone = $1`, [phone]);

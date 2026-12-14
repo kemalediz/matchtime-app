@@ -133,7 +133,7 @@ test("he changes the prefilled answers before joining: what he chose is stored",
   await openCard(page, U.player);
   const c = card(page);
   await c.getByLabel(EN.fields.nameLabel, { exact: true }).fill("Patrick P");
-  await c.getByRole("radio", { name: "5 miles" }).check();
+  await c.getByRole("radio", { name: "5 miles", exact: true }).check();
   await c.getByLabel(EN.fields.toLabel("Tuesday")).selectOption("22:00");
   await c.getByRole("checkbox", { name: "Thursday", exact: true }).check();
   await c.getByRole("checkbox", { name: "7-a-side" }).check();

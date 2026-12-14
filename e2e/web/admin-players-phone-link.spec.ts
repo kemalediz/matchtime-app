@@ -109,7 +109,11 @@ test("the admin is asked 'same person?' with the first name and club only, and N
 });
 
 test("a record somebody signed in on is refused before any 'same person?' question (#314)", async ({ page, db }) => {
-  await db.run(`UPDATE "User" SET onboarded = true WHERE id = $1`, [DROP]);
+  // Somebody signed in on it: his own (real) email is on the record.
+  // `onboarded` alone no longer counts while the record has no phone
+  // (68e3b9db, 2026-12-08: a legacy seed nobody can sign in as is the
+  // club's), and this record must stay phoneless for the question below.
+  await db.run(`UPDATE "User" SET onboarded = true, email = 'zeno-signed-in@e2e-test.invalid' WHERE id = $1`, [DROP]);
   try {
     await signInAs(page, U.admin, "/admin/players");
     await expect(page.locator('input[value="Zeno"]')).toBeVisible({ timeout: 30_000 });
@@ -123,7 +127,7 @@ test("a record somebody signed in on is refused before any 'same person?' questi
     const drop = await db.one<{ phone: string | null }>(`SELECT "phoneNumber" AS phone FROM "User" WHERE id = $1`, [DROP]);
     expect(drop?.phone).toBeNull();
   } finally {
-    await db.run(`UPDATE "User" SET onboarded = false WHERE id = $1`, [DROP]);
+    await db.run(`UPDATE "User" SET onboarded = false, email = 'manual-e2exc-1@placeholder.matchtime' WHERE id = $1`, [DROP]);
   }
 });
 
