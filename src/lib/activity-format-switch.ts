@@ -12,7 +12,11 @@
  * Re-points `activityId`, re-cuts the squad (the first `newMaxPlayers`
  * confirmed stay, the rest go to the bench; DROPPED untouched), moves the
  * kickoff to the new Activity's time unless it was set by hand
- * (`format-switch-time.ts`), and posts the new lineup.
+ * (`format-switch-time.ts`), and posts the new lineup. Then the guests
+ * whose place did not move hear of the change by DM
+ * (`guest-match-change.ts`, T620); a moved kickoff takes the match's open
+ * partner asks with it first, so the partner sweep does not tell the same
+ * guests the new time again (`asksFollowMovedKickoff`).
  */
 import { db } from "./db";
 import { recordAttendanceEvent } from "./attendance-events";
@@ -95,6 +99,8 @@ export async function switchMatchToActivity(p: {
     where: { matchId, status: { in: ["CONFIRMED", "BENCH"] } },
     orderBy: { position: "asc" },
   });
+  // Where each player stood before the recut, for the guests' DM.
+  const statusesBefore = new Map(attendances.map((a) => [a.userId, a.status as string]));
   // ONE transaction for the whole recut, so the log carries a single
   // `txId` for it. A format switch is one decision that moves several
   // players at once, and reading it back as N unrelated moves would
@@ -174,6 +180,23 @@ export async function switchMatchToActivity(p: {
       },
     });
   }
+
+  // The open partner asks follow a moved kickoff (as a moved game's do,
+  // activity-kickoff-move.ts), so the sweep's "the game has moved" DM does
+  // not repeat the guests' change DM below. Never fails the switch.
+  if (schedule.move) {
+    const kickoff = schedule.kickoff;
+    try {
+      const { asksFollowMovedKickoff } = await import("./partner-ask");
+      await db.$transaction((tx) => asksFollowMovedKickoff(tx, { matchId, askerOrgId: match.activity.orgId, kickoff }));
+    } catch (err) {
+      console.error(`[format-switch] ${matchId}: partner asks not moved:`, err instanceof Error ? err.message : "failed");
+    }
+  }
+  // The guests are not in the group: each one whose place did not move is
+  // told by DM (T620). Never throws.
+  const { tellGuestsMatchChanged } = await import("./guest-match-change");
+  await tellGuestsMatchChanged({ matchId, before: { kickoff: match.date, maxPlayers: match.maxPlayers, statuses: statusesBefore } });
 
   return { maxPlayers: newMaxPlayers, kickoff: schedule.move ? schedule.kickoff : match.date };
 }

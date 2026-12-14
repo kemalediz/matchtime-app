@@ -185,6 +185,10 @@ export const PLATFORM_DM_PURPOSES = [
   "friend-not-booked",
   "friend-removed",
   "friend-out",
+  // A guest's game changed format or kickoff (T620, 14 Dec 2026): a pool,
+  // friend or organiser's guest, told once per change. Queued only by
+  // src/lib/guest-match-change.ts.
+  "guest-match-change",
 ] as const;
 export type PlatformDmPurpose = (typeof PLATFORM_DM_PURPOSES)[number];
 

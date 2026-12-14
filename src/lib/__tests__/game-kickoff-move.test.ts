@@ -24,6 +24,11 @@ vi.mock("../db", () => ({
   },
 }));
 
+// The guests' change DM (T620) is its own module, tested there; here only
+// that each move calls it after the commit, with the games it moved.
+const hook = vi.hoisted(() => ({ tellGuestsGamesMoved: vi.fn(async () => 0) }));
+vi.mock("../guest-match-change", () => ({ tellGuestsGamesMoved: hook.tellGuestsGamesMoved }));
+
 import { changeActivityKickoff, moveOneGame, NOT_PLAYED_STATUSES } from "../activity-kickoff-move";
 import { londonDateTimeToUtc } from "../london-time";
 
@@ -45,6 +50,7 @@ function makeTx(opts: { game?: Row | null; games?: Array<{ id: string; date: Dat
   const never = vi.fn(async () => {
     throw new Error("nothing may be sent about a move");
   });
+  hook.tellGuestsGamesMoved.mockClear();
   const tx = {
     match: {
       findFirst: vi.fn(async () => (opts.game === undefined ? { id: "mon", date: MON, attendanceDeadline: new Date(MON.getTime() - 5 * H), status: "UPCOMING" } : opts.game)),
@@ -195,5 +201,34 @@ describe("changeActivityKickoff", () => {
     const t = makeTx({ games: [{ id: "mon", date: MON }] });
     await changeActivityKickoff({ activityId: "vets", orgId: "club", time: "20:15", now: NOW });
     expect(t.never).not.toHaveBeenCalled();
+  });
+});
+
+describe("the guests hear a moved kickoff (T620), after the commit", () => {
+  it("one game moved: its guests, with the kickoff it had", async () => {
+    makeTx();
+    await moveOneGame({ matchId: "mon", orgId: "club", toDayOfWeek: null, toTime: "20:15", now: NOW });
+    expect(hook.tellGuestsGamesMoved).toHaveBeenCalledWith([expect.objectContaining({ matchId: "mon", from: MON })], NOW);
+  });
+
+  it("a game that stays: nobody is told", async () => {
+    makeTx();
+    await moveOneGame({ matchId: "mon", orgId: "club", toDayOfWeek: null, toTime: "20:15", now: at("2026-11-16", "20:40") });
+    expect(hook.tellGuestsGamesMoved).not.toHaveBeenCalled();
+  });
+
+  it("the weekly change: every game it moved", async () => {
+    makeTx({ games: [{ id: "mon", date: MON }, { id: "next", date: NEXT_MON }] });
+    await changeActivityKickoff({ activityId: "vets", orgId: "club", time: "20:15", now: NOW });
+    expect(hook.tellGuestsGamesMoved).toHaveBeenCalledWith(
+      [expect.objectContaining({ matchId: "mon", from: MON }), expect.objectContaining({ matchId: "next", from: NEXT_MON })],
+      NOW,
+    );
+  });
+
+  it("an unchanged weekly time: nobody is told", async () => {
+    makeTx();
+    await changeActivityKickoff({ activityId: "vets", orgId: "club", time: "20:30", dayOfWeek: 1, now: NOW });
+    expect(hook.tellGuestsGamesMoved).not.toHaveBeenCalled();
   });
 });

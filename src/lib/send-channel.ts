@@ -77,6 +77,9 @@ export const CLUB_NUMBER_PURPOSES = [
   // template carries its words (the ask's would repeat the ask), so it
   // goes from the club number, however the flags are set.
   "club-invite-reminder",
+  // A guest's game changed format or kickoff (T620): no Meta template
+  // carries its words, and his OUT reply is read on the club number.
+  "guest-match-change",
   "owner-approval",
   "owner-ack",
   "owner-setup-stuck",

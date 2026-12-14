@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { londonWallClockToUtc, nextLondonKickoff } from "@/lib/london-time";
 import { activityUpdateData, activityVenueReset } from "@/lib/activity-update";
 import { moveGamesWithActivity } from "@/lib/activity-kickoff-move";
+import { tellGuestsGamesMoved } from "@/lib/guest-match-change";
 import { dropOrphanPin } from "@/lib/venue-location";
 import { scheduleVenuePickResolve, scheduleVenueResolve } from "@/lib/venue-location-schedule";
 import { CLEARED_VENUE_LINK } from "@/lib/venue-location-rules";
@@ -133,9 +134,9 @@ export async function updateActivity(
   // and in the same transaction, so a game never says the old kickoff
   // while the activity says the new one (Kemal, 2026-11-09:
   // activity-kickoff-move.ts). A save that changes neither moves nothing.
-  await db.$transaction(async (tx) => {
+  const games = await db.$transaction(async (tx) => {
     await tx.activity.update({ where: { id: activityId }, data: reset ? { ...data, ...reset } : data });
-    await moveGamesWithActivity(tx, {
+    return moveGamesWithActivity(tx, {
       activityId,
       orgId: activity.orgId,
       before: { dayOfWeek: activity.dayOfWeek, time: activity.time },
@@ -143,6 +144,8 @@ export async function updateActivity(
       now: new Date(),
     });
   });
+  // Committed: the moved games' guests hear the new kickoff by DM (T620).
+  await tellGuestsGamesMoved(games?.moved ?? [], new Date());
   if (reset) {
     await dropOrphanPin(activity.venueId);
     if (pick) await scheduleVenuePickResolve(activityId, session.user.id, pick);

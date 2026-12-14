@@ -32,6 +32,8 @@
  *   - organiser picks, bench offers and recruit chases
  *     (organiser-pick-rules.ts, bot-scheduler.ts, recruit-chase.ts);
  *   - the seed nudge (seed-nudge-rules.ts);
+ *   - a guest's DM that his game's format or kickoff changed
+ *     (guest-match-change.ts, T620);
  *   - a club's one player pool share post, sent from club settings
  *     (pool/club-share.ts);
  *   - the weekly per-match payment DMs (2026-10-21): the collector's fee

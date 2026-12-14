@@ -64,6 +64,13 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+// The guests' change DM (T620) is its own module, tested there; here only
+// that the switch calls it after the change, with the game as it was.
+const tellGuestsMatchChanged = vi.fn(async (..._a: unknown[]) => ({ told: 0 }));
+vi.mock("@/lib/guest-match-change", () => ({ tellGuestsMatchChanged: (...a: unknown[]) => tellGuestsMatchChanged(...a) }));
+const asksFollowMovedKickoff = vi.fn(async (..._a: unknown[]) => 0);
+vi.mock("@/lib/partner-ask", () => ({ asksFollowMovedKickoff: (...a: unknown[]) => asksFollowMovedKickoff(...a) }));
+
 import { switchMatchFormat } from "@/app/actions/matches";
 
 /** Sutton prod, Tue 8 Sep 2026: 21:30 London (BST) = 20:30 UTC. */
@@ -267,5 +274,43 @@ describe("switchMatchFormat: a refusal the organiser can meet is returned (2026-
     const p = switchMatchToActivity({ matchId: "match-1", newActivityId: "tuesday-5aside", actorUserId: "admin-1" });
     await expect(p).rejects.toBeInstanceOf(UserFacingError);
     await expect(p).rejects.toThrow(/different sports/);
+  });
+});
+
+describe("switchMatchFormat: the guests hear the change by DM (T620)", () => {
+  it("called after the switch with the old kickoff, the old size and where each player stood", async () => {
+    arrange({ from: sevenASide, to: fiveASide, matchDate: TUE_2130_BST });
+    attendanceFindMany.mockResolvedValueOnce([
+      { id: "a1", userId: "guest-in", status: "CONFIRMED", position: 1 },
+      { id: "a2", userId: "guest-bench", status: "BENCH", position: 2 },
+    ]);
+
+    await switchMatchFormat("match-1", "tuesday-5aside");
+
+    expect(tellGuestsMatchChanged).toHaveBeenCalledTimes(1);
+    const arg = tellGuestsMatchChanged.mock.calls[0][0] as { matchId: string; before: { kickoff: Date; maxPlayers: number; statuses: Map<string, string> } };
+    expect(arg.matchId).toBe("match-1");
+    expect(arg.before.kickoff).toEqual(TUE_2130_BST);
+    expect(arg.before.maxPlayers).toBe(14);
+    expect([...arg.before.statuses]).toEqual([
+      ["guest-in", "CONFIRMED"],
+      ["guest-bench", "BENCH"],
+    ]);
+    // After the write and the group's post.
+    expect(matchUpdate.mock.invocationCallOrder[0]).toBeLessThan(tellGuestsMatchChanged.mock.invocationCallOrder[0]);
+    expect(botJobCreate.mock.invocationCallOrder[0]).toBeLessThan(tellGuestsMatchChanged.mock.invocationCallOrder[0]);
+  });
+
+  it("a moved kickoff takes the open partner asks with it, so the sweep does not DM the same guests again", async () => {
+    arrange({ from: sevenASide, to: fiveASide, matchDate: TUE_2130_BST });
+    await switchMatchFormat("match-1", "tuesday-5aside");
+    expect(asksFollowMovedKickoff).toHaveBeenCalledWith(expect.anything(), { matchId: "match-1", askerOrgId: "sutton-fc", kickoff: new Date("2026-09-08T20:15:00.000Z") });
+  });
+
+  it("a kickoff that stays: the asks are left alone", async () => {
+    arrange({ from: sevenASide, to: { ...fiveASide, time: "21:30" }, matchDate: TUE_2130_BST });
+    await switchMatchFormat("match-1", "tuesday-5aside");
+    expect(asksFollowMovedKickoff).not.toHaveBeenCalled();
+    expect(tellGuestsMatchChanged).toHaveBeenCalledTimes(1);
   });
 });

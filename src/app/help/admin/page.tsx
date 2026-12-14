@@ -611,7 +611,8 @@ export default async function AdminGuidePage() {
         out, and the fee, when one is set. It goes at 17:00 on match day (the
         evening before for a game before 18:00), or later if the club has
         quiet hours then. He also gets the team sheet by DM when the teams
-        are made and whenever they change before kickoff, the kit reminder
+        are made and whenever they change before kickoff, a DM if the kickoff
+        time or the format changes, the kit reminder
         when your club sends one, and the rating request after the game.
         When a partner club is short, its
         ask can be posted in your group, and your players can answer it by
