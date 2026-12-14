@@ -34,7 +34,6 @@ export const poolOfferEn = {
   footer: (p: { link: string }) => `You get these because you joined the MatchTime player pool. Stop or change them: ${p.link}`,
 
   // ── After he says yes ─────────────────────────────────────────────────
-  placed_in: (p: { club: string; day: string; venue: string }) => `✅ You're in: *${p.club}*, ${p.day}, ${p.venue}.`,
   placed_bench: (p: { club: string; day: string; venue: string }) =>
     `📝 You're on the bench for *${p.club}*, ${p.day}, ${p.venue}. The organisers pick from the bench, and you'll hear if you play.`,
   placed_fee: (p: { amount: string }) => `The match fee is ${p.amount}. You'll get a pay link after the game.`,

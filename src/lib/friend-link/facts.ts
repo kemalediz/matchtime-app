@@ -9,6 +9,7 @@
 import { db } from "../db";
 import { guestPaygPence } from "../monthly-week-asks";
 import { poolFeeOf } from "../pool/offer-facts";
+import { venueMapUrl } from "../venue-location-rules";
 import type { PoolFee } from "../pool/offer-copy";
 
 export interface FriendMatchFacts {
@@ -21,6 +22,8 @@ export interface FriendMatchFacts {
   isHistorical: boolean;
   venue: string | null;
   address: string | null;
+  /** The club's linked place on a map, or null (no linked place). */
+  mapUrl: string | null;
   fee: PoolFee;
   /** The fee is the club's pay-as-you-go price (a running month). */
   monthly: boolean;
@@ -42,7 +45,7 @@ export async function loadFriendMatchFacts(matchId: string): Promise<FriendMatch
           venue: true,
           feePerPlayer: true,
           feeSplitTotal: true,
-          venueRef: { select: { name: true, formattedAddress: true } },
+          venueRef: { select: { name: true, formattedAddress: true, placeId: true, lat: true, lng: true } },
           org: { select: { name: true, language: true, benchPickMode: true, paymentCollectionEnabled: true, paymentTrackingEnabled: true } },
         },
       },
@@ -61,6 +64,7 @@ export async function loadFriendMatchFacts(matchId: string): Promise<FriendMatch
     isHistorical: m.isHistorical,
     venue: a.venueRef?.name ?? a.venue ?? null,
     address: a.venueRef?.formattedAddress ?? null,
+    mapUrl: a.venueRef ? venueMapUrl({ placeId: a.venueRef.placeId ?? null, lat: a.venueRef.lat ?? null, lng: a.venueRef.lng ?? null }) : null,
     fee: poolFeeOf({
       matchFee: m.feePerPlayer,
       activityFee: a.feePerPlayer,

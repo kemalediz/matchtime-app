@@ -119,8 +119,8 @@ describe("the organisers' pick list (organiser-pick.ts)", () => {
       filled: false,
     } as never);
     const dm = dbMock.botJob.create.mock.calls.map((c) => c[0].data).find((d) => d.kind === "dm");
-    // xask_picked_dm in Turkish: names the club he plays for; no home club looked up.
-    expect(dm.text).toContain("*FNF* için oynuyorsun");
+    // The clear booking confirmation (T613) in Turkish: names the club he plays for; no home club looked up.
+    expect(dm.text).toContain("✅ Yerin kesinleşti!\nFNF ile oynuyorsun: ");
     expect(dbMock.organisation.findUnique).not.toHaveBeenCalled();
   });
 });
@@ -162,14 +162,17 @@ describe("the picked guest's DM carries the fee only when one is known (7 Dec 20
   it("a match fee and the club collects through MatchTime: the fee a game with the pay link; the venue; OUT", async () => {
     dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: true, paymentHolderId: "kemal" }));
     await pick();
-    expect(dmText()).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8 a game, pay link after the game\. Can't make it after all\? Reply \*OUT\* here\.$/);
+    // The clear booking confirmation (T613).
+    expect(dmText()).toMatch(
+      /^✅ Your place is confirmed!\nYou're playing with FNF on .+, at Powerleague\. Map: \S+\nThe team is expecting you, so please arrive 10 minutes early\.\n£8 a game, pay link after the game\.\nCan't make it after all\? Please reply \*OUT\* here so someone else can play\.$/,
+    );
     expect(outRoute.dmOutReachesGuestMatch).toHaveBeenCalledWith("ali", "m1", expect.any(Date));
   });
 
   it("review of af4b312f: the club does not collect through MatchTime: the fee, never a pay link", async () => {
     dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: false, paymentHolderId: "kemal" }));
     await pick();
-    expect(dmText()).toContain("at Powerleague. £8 a game. Can't make it after all?");
+    expect(dmText()).toContain("\n£8 a game.\nCan't make it after all?");
     expect(dmText()).not.toContain("pay link");
   });
 
@@ -177,7 +180,7 @@ describe("the picked guest's DM carries the fee only when one is known (7 Dec 20
     dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: true, paymentHolderId: "kemal" }));
     outRoute.dmOutReachesGuestMatch.mockResolvedValue(false);
     await pick();
-    expect(dmText()).toMatch(/^✅ You're playing for \*FNF\*: .+ at Powerleague\. £8 a game, pay link after the game\.$/);
+    expect(dmText()).toMatch(/\nThe team is expecting you, so please arrive 10 minutes early\.\n£8 a game, pay link after the game\.$/);
   });
 });
 

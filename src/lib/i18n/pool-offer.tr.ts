@@ -24,7 +24,6 @@ export const poolOfferTr: PoolOfferStrings = {
   offer_cta: (p) => `Yeri ister misin? Buradan cevap ver ya da bağlantıya dokun: ${p.link}`,
   footer: (p) => `Bu mesajları MatchTime oyuncu havuzuna katıldığın için alıyorsun. Durdur ya da değiştir: ${p.link}`,
 
-  placed_in: (p) => `✅ Yerin hazır: *${p.club}*, ${p.day}, ${p.venue}.`,
   placed_bench: (p) =>
     `📝 *${p.club}* maçında yedektesin: ${p.day}, ${p.venue}. Organizatörler yedekten seçiyor, oynarsan haber vereceğim.`,
   placed_fee: (p) => `Maç ücreti ${p.amount}. Maçtan sonra ödeme bağlantısı gelecek.`,

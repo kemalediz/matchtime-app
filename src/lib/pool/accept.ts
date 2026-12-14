@@ -298,6 +298,8 @@ export async function acceptOffer(offerId: string, now: Date = new Date(), env?:
           club: facts.club,
           kickoff: facts.kickoff,
           venueName: facts.venueName,
+          address: facts.address,
+          mapUrl: facts.mapUrl,
           bench,
           fee: facts.fee,
           firstGameFree,

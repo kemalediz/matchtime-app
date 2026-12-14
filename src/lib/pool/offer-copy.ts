@@ -14,6 +14,7 @@
  * Since L6 reads replies in words (`reply.ts`), the offer says "Reply
  * here, or tap" (decision L5a.4 said to rewrite the line then).
  */
+import { bookingConfirmText, bookingMapUrl } from "../booking-confirm";
 import { longDayTimeLabel } from "../i18n/dates";
 import type { Lang } from "../i18n/lang";
 import { nearMissCopy } from "../i18n/pool-near-miss";
@@ -159,12 +160,19 @@ export function poolOfferText(lang: Lang, f: PoolOfferFacts, links: PoolLinks): 
     .join("\n\n");
 }
 
+/** The match details DM once he is placed. In (T613): the clear booking
+ *  confirmation (`booking-confirm.ts`), the fee or first-game-free line in
+ *  its own words before the give-back. On the bench: as before, it is not a
+ *  confirmed place. The manage link last, always. */
 export function poolPlacedText(
   lang: Lang,
   p: {
     club: string;
     kickoff: Date;
     venueName: string;
+    address: string | null;
+    /** The club's linked place, if any; else a Maps search is made. */
+    mapUrl: string | null;
     bench: boolean;
     fee: PoolFee;
     offerLink: string;
@@ -174,13 +182,23 @@ export function poolPlacedText(
   },
 ): string {
   const c = poolCopy(lang);
+  const extra = p.firstGameFree ? c.placed_first_free : p.fee?.kind === "amount" ? c.placed_fee({ amount: p.fee.amount }) : null;
+  const footer = c.footer({ link: p.manageLink });
+  if (!p.bench) {
+    const body = bookingConfirmText(lang, {
+      club: p.club,
+      kickoff: p.kickoff,
+      venue: p.venueName,
+      address: p.address,
+      mapUrl: bookingMapUrl({ mapUrl: p.mapUrl, address: p.address, venue: p.venueName }),
+      extra,
+      giveBack: { kind: "link", link: p.offerLink },
+    });
+    return [body, footer].join("\n\n");
+  }
   const game = { club: p.club, day: longDayTimeLabel(lang, p.kickoff), venue: p.venueName };
-  const lines = [
-    p.bench ? c.placed_bench(game) : c.placed_in(game),
-    p.firstGameFree ? c.placed_first_free : p.fee?.kind === "amount" ? c.placed_fee({ amount: p.fee.amount }) : null,
-    c.placed_pull_out({ link: p.offerLink }),
-  ].filter((x): x is string => !!x);
-  return [lines.join("\n"), c.footer({ link: p.manageLink })].join("\n\n");
+  const lines = [c.placed_bench(game), extra, c.placed_pull_out({ link: p.offerLink })].filter((x): x is string => !!x);
+  return [lines.join("\n"), footer].join("\n\n");
 }
 
 export function poolReplyTapText(lang: Lang, p: PoolLinks): string {

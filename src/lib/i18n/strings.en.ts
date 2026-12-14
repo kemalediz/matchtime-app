@@ -6083,12 +6083,6 @@ export const en = {
   // to the asking club in its own. Read by src/lib/partner-guest.ts.
   xask_vol_bench: (p: { name: string; asker: string }) =>
     `Thanks ${p.name}, you're on *${p.asker}*'s bench. Their organisers pick, and I'll message you either way.`,
-  /** The first-come guest's "you're in" (plan 3.7, 7 Dec 2026): he is not
-   *  in the asking club's group, so this DM is where he learns where to go.
-   *  `venue` the activity's venue (blank: left out); `fee` what a guest pays
-   *  (`guestFeeLabel`), else null; `payLink` and `out` as `guestTailEn`. */
-  xask_vol_in: (p: { name: string; asker: string; day: string; venue: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
-    `✅ Thanks ${p.name}, you're in for *${p.asker}*: ${p.day}${guestVenueEn(p.venue)}.${guestTailEn(p)}`,
   xask_vol_out: (p: { asker: string }) => `OK, I've taken you off *${p.asker}*'s list.`,
   xask_vol_not_on: (p: { asker: string }) => `You weren't on *${p.asker}*'s list, so there's nothing to change.`,
   xask_vol_closed: (p: { asker: string }) => `*${p.asker}*'s place has gone now, thanks for offering.`,
@@ -6237,12 +6231,9 @@ export const en = {
   xaskw_not_sure: "I wasn't sure you wanted me to ask your partner clubs. Tell me which club, or say all of them.",
   xaskw_ambiguous: (p: { ref: string; choice: string }) =>
     `"${p.ref}" could be ${p.choice}. Tell me which one, or ask all your partner clubs.`,
-  /** The picked guest's DM (plan 3.7): the fields as `xask_vol_in`. */
-  xask_picked_dm: (p: { asker: string; day: string; venue: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
-    `✅ You're playing for *${p.asker}*: ${p.day}${guestVenueEn(p.venue)}.${guestTailEn(p)}`,
   /** The guest's match-day reminder (8 Dec 2026, guest-matchday.ts): he is
    *  not in the club's group, so he never sees its match-day posts. The
-   *  fields as `xask_vol_in`; `team` his side's name once the teams are
+   *  venue, fee, payLink and out as `guestTailEn`; `team` his side's name once the teams are
    *  published, else null. */
   guest_matchday_dm: (p: { club: string; day: string; venue: string | null; team: string | null; fee: string | null; payLink: boolean; out: boolean }) =>
     `⚽ Reminder: you're playing for *${p.club}*: ${p.day}${guestVenueEn(p.venue)}.${p.team ? ` You're on *${p.team}*.` : ""}${guestTailEn(p)}`,

@@ -52,6 +52,9 @@ import { fillVacatedSlots, type SlotFillTx } from "./team-slot-fill";
 import { shortDisplayName } from "./pool/offer-copy";
 import { dayCommaTimeLabel, timeLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
+import { normaliseLang } from "./i18n/lang";
+import { guestBookingConfirmText } from "./booking-confirm";
+import { guestPlaceOf } from "./guest-place";
 import { askWindows, gamesOverlap } from "./partner-ask-rules";
 import { loadPartnerAskSettings } from "./club-partnership";
 import { PARTNER_ASK_CUTOFF_DEFAULT_HOURS } from "./club-partnership-rules";
@@ -494,11 +497,10 @@ async function decideAndWriteVolunteer(w: VolunteerWrite, now: Date): Promise<De
       outcome: bench ? "registered-bench" : "registered-in",
       dmText: bench
         ? ps.xask_vol_bench({ name, asker: asker.name })
-        : ps.xask_vol_in({
-            name,
-            asker: asker.name,
-            day: dayCommaTimeLabel(partner.language, ask.match.date),
-            venue: ask.match.activity.venue,
+        : guestBookingConfirmText(normaliseLang(partner.language), {
+            club: asker.name,
+            kickoff: ask.match.date,
+            ...(await guestPlaceOf(ask.matchId, ask.match.activity.venue)),
             fee,
             payLink: paysThroughMatchTime(asker),
             out,
@@ -1098,3 +1100,4 @@ async function withdrawGuestPlace(args: { userId: string; matchId: string; orgId
   console.log(`[partner-guest] ${args.logRef}: ${args.userId} gave the place back (${args.result})`);
   return true;
 }
+

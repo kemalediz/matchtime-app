@@ -155,7 +155,8 @@ for (const vp of WIDTHS) {
     await expect(page.getByTestId("pool-offer-no")).toBeVisible();
     await page.getByTestId("pool-offer-yes").click();
     await expect(page.getByTestId("pool-offer-page")).toHaveAttribute("data-state", "in", { timeout: 20_000 });
-    await expect(page.getByTestId("pool-offer-state")).toContainText("You're in: FNF");
+    await expect(page.getByTestId("pool-offer-state")).toContainText("Your place is confirmed!");
+    await expect(page.getByTestId("pool-offer-state")).toContainText("You're playing with FNF on ");
     await expect(page.getByTestId("pool-offer-pull-out")).toBeVisible();
     await noSidewaysScroll(page);
   });

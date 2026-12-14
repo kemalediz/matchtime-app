@@ -146,6 +146,8 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
         club: facts.club,
         kickoff: facts.kickoff,
         venue: facts.venue,
+        address: facts.address,
+        mapUrl: facts.mapUrl,
         member,
         status: placed.kind as "in" | "bench",
         organiserPicks,

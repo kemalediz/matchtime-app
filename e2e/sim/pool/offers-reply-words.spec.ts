@@ -82,7 +82,7 @@ scenarios("answering a pool offer in his own words", () => {
     expect(ex.json).toMatchObject({ handled: "pool-reply-accept" });
     pool.expectSent(ex.sent, [
       { to: "fnf.hq", channel: "hq", text: /^🙋 Ali K from the MatchTime player pool took a place for .*New to MatchTime\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ You're in: \*FNF\*/ },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on / },
     ]);
     pool.expectNoLeaks(ali.phoneVariants(), { to: ["fnf.hq"] });
     pool.expectNoLeaks(club.secrets(), { to: ["ali"] });
@@ -103,7 +103,7 @@ scenarios("answering a pool offer in his own words", () => {
 
     const ex = await ali.dm("varım, yaz beni", OPEN);
     expect(ex.json).toMatchObject({ handled: "pool-reply-accept" });
-    expect(ex.sent.find((m) => m.to === "can")?.text).toMatch(/^✅ Yerin hazır: \*Galata FC\*/);
+    expect(ex.sent.find((m) => m.to === "can")?.text).toMatch(/^✅ Yerin kesinleşti!\nGalata FC ile oynuyorsun: /);
     expect((await placeOf(pool, club, ali))?.status).toBe("CONFIRMED");
   });
 

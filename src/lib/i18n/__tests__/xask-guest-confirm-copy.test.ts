@@ -1,6 +1,7 @@
 /**
  * The guest's DMs (cross-club ask, plan 3.7, and the pool): the first-come
- * "you're in" (`xask_vol_in`), the organiser-pick DM (`xask_picked_dm`) and
+ * "you're in" and the organiser-pick DM (both the clear booking
+ * confirmation since T613, `guestBookingConfirmText`) and
  * the match-day reminder (`guest_matchday_dm`, 8 Dec 2026). He is not in
  * the club's group, so the DM is the only place he learns where to go: the
  * venue when one is set; the fee when one is known, as the ask post says it
@@ -11,67 +12,73 @@
  */
 import { describe, expect, it } from "vitest";
 import { t } from "../t";
+import { guestBookingConfirmText } from "../../booking-confirm";
+import { londonDateTimeToUtc } from "../../london-time";
 
 const DASHES = /[–—]/;
 const ALL = { payLink: true, out: true };
 const NONE = { payLink: false, out: false };
 
-describe("xask_vol_in", () => {
-  it("EN: names the venue, the fee a game with the pay link, and OUT", () => {
-    const s = t("en").xask_vol_in({ name: "Sidney", asker: "Sutton Football Club", day: "Tue 8 Dec, 21:30", venue: "Goals Sutton", fee: "£8", ...ALL });
-    expect(s).toBe(
-      "✅ Thanks Sidney, you're in for *Sutton Football Club*: Tue 8 Dec, 21:30 at Goals Sutton. £8 a game, pay link after the game. Can't make it after all? Reply *OUT* here.",
+const KICKOFF = londonDateTimeToUtc("2026-12-08", "21:30");
+const GAME = {
+  club: "Sutton Football Club",
+  kickoff: KICKOFF,
+  venue: "Goals North Cheam",
+  address: "Cheam Common Rd, Worcester Park KT4 8RH",
+  mapUrl: "https://maps.example/gnc",
+};
+
+// The first-come "you're in" and the organiser-pick DM are ONE message now:
+// the clear booking confirmation (T613, `booking-confirm.ts`).
+describe("guestBookingConfirmText (T613: first come, and picked)", () => {
+  it("EN: the clear confirmation, the fee a game with the pay link, give back by OUT", () => {
+    expect(guestBookingConfirmText("en", { ...GAME, fee: "£8", ...ALL })).toBe(
+      [
+        "✅ Your place is confirmed!",
+        "You're playing with Sutton Football Club on Tue 8 Dec, 21:30, at Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Map: https://maps.example/gnc",
+        "The team is expecting you, so please arrive 10 minutes early.",
+        "£8 a game, pay link after the game.",
+        "Can't make it after all? Please reply *OUT* here so someone else can play.",
+      ].join("\n"),
     );
   });
 
   it("EN: a fee but the club does not collect through MatchTime: the fee, no pay link", () => {
-    expect(t("en").xask_vol_in({ name: "Sidney", asker: "FNF", day: "Tue 8 Dec, 21:30", venue: "Goals Sutton", fee: "£8", payLink: false, out: true })).toBe(
-      "✅ Thanks Sidney, you're in for *FNF*: Tue 8 Dec, 21:30 at Goals Sutton. £8 a game. Can't make it after all? Reply *OUT* here.",
-    );
+    expect(guestBookingConfirmText("en", { ...GAME, fee: "£8", payLink: false, out: true })).toContain("\n£8 a game.\n");
   });
 
   it("EN: no fee known: no price and no pay link, even when the club collects", () => {
-    expect(t("en").xask_vol_in({ name: "Sidney", asker: "FNF", day: "Tue 8 Dec, 21:30", venue: "Goals Sutton", fee: null, ...ALL })).toBe(
-      "✅ Thanks Sidney, you're in for *FNF*: Tue 8 Dec, 21:30 at Goals Sutton. Can't make it after all? Reply *OUT* here.",
-    );
+    const s = guestBookingConfirmText("en", { ...GAME, fee: null, ...ALL });
+    expect(s).not.toMatch(/£|pay link/);
+    expect(s).toContain("arrive 10 minutes early.\nCan't make it after all?");
   });
 
-  it("EN: his DM OUT would not reach this match: no OUT line", () => {
-    expect(t("en").xask_vol_in({ name: "Sidney", asker: "FNF", day: "Tue 8 Dec, 21:30", venue: "Goals Sutton", fee: "£8", payLink: true, out: false })).toBe(
-      "✅ Thanks Sidney, you're in for *FNF*: Tue 8 Dec, 21:30 at Goals Sutton. £8 a game, pay link after the game.",
-    );
+  it("EN: his DM OUT would not reach this match: no give-back line", () => {
+    const s = guestBookingConfirmText("en", { ...GAME, fee: "£8", payLink: true, out: false });
+    expect(s.endsWith("£8 a game, pay link after the game.")).toBe(true);
+    expect(s).not.toMatch(/OUT/);
   });
 
-  it("EN: no venue set: no venue part", () => {
-    expect(t("en").xask_vol_in({ name: "Sidney", asker: "FNF", day: "Tue 8 Dec, 21:30", venue: "  ", fee: null, ...NONE })).toBe(
-      "✅ Thanks Sidney, you're in for *FNF*: Tue 8 Dec, 21:30.",
+  it("EN: no venue, no address: no place part; no linked place: a Maps search of the address", () => {
+    expect(guestBookingConfirmText("en", { ...GAME, venue: "  ", address: null, mapUrl: null, fee: null, ...NONE })).toBe(
+      "✅ Your place is confirmed!\nYou're playing with Sutton Football Club on Tue 8 Dec, 21:30.\nThe team is expecting you, so please arrive 10 minutes early.",
+    );
+    expect(guestBookingConfirmText("en", { ...GAME, mapUrl: null, fee: null, ...NONE })).toContain(
+      "Map: https://www.google.com/maps/search/?api=1&query=Cheam+Common+Rd%2C+Worcester+Park+KT4+8RH",
     );
   });
 
   it("TR: the same facts, the ask post's fee words and the TR OUT word", () => {
-    expect(t("tr").xask_vol_in({ name: "Sidney", asker: "FNF", day: "Sal 8 Ara, 21:30", venue: "Goals Sutton", fee: "£8", ...ALL })).toBe(
-      "✅ Teşekkürler Sidney, *FNF* için kadrodasın: Sal 8 Ara, 21:30, Goals Sutton. Maç başı £8, ödeme bağlantısı maçtan sonra gelecek. Gelemeyeceksen buraya *YOKUM* yaz.",
+    expect(guestBookingConfirmText("tr", { ...GAME, fee: "£8", ...ALL })).toBe(
+      [
+        "✅ Yerin kesinleşti!",
+        "Sutton Football Club ile oynuyorsun: 8 Aralık Salı 21:30, Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Harita: https://maps.example/gnc",
+        "Takım seni bekliyor, lütfen 10 dakika erken gel.",
+        "Maç başı £8, ödeme bağlantısı maçtan sonra gelecek.",
+        "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen buraya *YOKUM* yaz.",
+      ].join("\n"),
     );
-    expect(t("tr").xask_vol_in({ name: "S", asker: "FNF", day: "D", venue: null, fee: "£8", ...NONE })).toBe("✅ Teşekkürler S, *FNF* için kadrodasın: D. Maç başı £8.");
-    expect(t("tr").xask_vol_in({ name: "S", asker: "FNF", day: "D", venue: null, fee: null, payLink: true, out: true })).toBe(
-      "✅ Teşekkürler S, *FNF* için kadrodasın: D. Gelemeyeceksen buraya *YOKUM* yaz.",
-    );
-  });
-});
-
-describe("xask_picked_dm", () => {
-  it("EN: venue, fee with the pay link, OUT", () => {
-    expect(t("en").xask_picked_dm({ asker: "FNF", day: "Fri 16 Oct, 20:30", venue: "Goals Sutton", fee: "£8", ...ALL })).toBe(
-      "✅ You're playing for *FNF*: Fri 16 Oct, 20:30 at Goals Sutton. £8 a game, pay link after the game. Can't make it after all? Reply *OUT* here.",
-    );
-    expect(t("en").xask_picked_dm({ asker: "FNF", day: "Fri 16 Oct, 20:30", venue: "", fee: "£8", ...NONE })).toBe("✅ You're playing for *FNF*: Fri 16 Oct, 20:30. £8 a game.");
-  });
-
-  it("TR: venue, fee with the pay link, OUT", () => {
-    expect(t("tr").xask_picked_dm({ asker: "FNF", day: "Cum 16 Eki, 20:30", venue: "Goals Sutton", fee: "£8", ...ALL })).toBe(
-      "✅ *FNF* için oynuyorsun: Cum 16 Eki, 20:30, Goals Sutton. Maç başı £8, ödeme bağlantısı maçtan sonra gelecek. Gelemeyeceksen buraya *YOKUM* yaz.",
-    );
-    expect(t("tr").xask_picked_dm({ asker: "FNF", day: "D", venue: null, fee: null, ...NONE })).toBe("✅ *FNF* için oynuyorsun: D.");
+    expect(guestBookingConfirmText("tr", { ...GAME, fee: "£8", ...NONE })).toContain("\nMaç başı £8.");
   });
 });
 
@@ -105,8 +112,7 @@ describe("every rendering", () => {
         for (const fee of ["£8", null]) {
           for (const flags of [ALL, NONE, { payLink: true, out: false }, { payLink: false, out: true }]) {
             const all = [
-              t(lang).xask_vol_in({ name: "S", asker: "FNF", day: "D", venue, fee, ...flags }),
-              t(lang).xask_picked_dm({ asker: "FNF", day: "D", venue, fee, ...flags }),
+              guestBookingConfirmText(lang, { ...GAME, venue, fee, ...flags }),
               t(lang).guest_matchday_dm({ club: "FNF", day: "D", venue, team: "Red", fee, ...flags }),
             ];
             for (const s of all) {

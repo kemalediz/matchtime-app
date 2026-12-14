@@ -29,12 +29,12 @@ scenarios("saying yes to a pool offer", () => {
     const offer = ex.sent.find((m) => m.to === "ali")!;
 
     expect(await tapOffer(pool, page, tapLinkIn(offer), "yes")).toBe("in");
-    await expect(page.getByTestId("pool-offer-state")).toContainText("You're in: FNF");
+    await expect(page.getByTestId("pool-offer-state")).toContainText("Your place is confirmed!");
 
     const sent = await pool.collect();
     pool.expectSent(sent, [
       { to: "fnf.hq", channel: "hq", text: /^🙋 Ali K from the MatchTime player pool took a place for \w{3} \d+ \w{3}, 20:00\. New to MatchTime\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /✅ You're in: \*FNF\*.*\n.*Give the place back here: https?:\/\/\S+\/play\/offer\// },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on [\s\S]*please give your place back here so someone else can play: https?:\/\/\S+\/play\/offer\// },
     ]);
     pool.expectNoLeaks(ali.phoneVariants(), { to: ["fnf.hq"] });
     pool.expectNoLeaks(fnf.secrets(), { to: ["ali"] });
@@ -116,11 +116,11 @@ scenarios("saying yes to a pool offer", () => {
     expect(await proveOffer(pool, page, tapLinkIn(ex.sent[0]))).toBe("open");
     await expect(page.getByTestId("pool-offer-yes")).toHaveText("Evet, oynarım");
     expect(await tapOffer(pool, page, tapLinkIn(ex.sent[0]), "yes")).toBe("in");
-    await expect(page.getByTestId("pool-offer-state")).toContainText("Yerin hazır: Galata FC");
+    await expect(page.getByTestId("pool-offer-state")).toContainText("Galata FC ile oynuyorsun: ");
 
     pool.expectSent(await pool.collect(), [
       { to: "gs.hq", text: /^🙋 MatchTime oyuncu havuzundan Can D, .* maçında bir yer aldı\. MatchTime'da yeni\.$/ },
-      { to: "can", purpose: "pool-placed", text: /✅ Yerin hazır: \*Galata FC\*/ },
+      { to: "can", purpose: "pool-placed", text: /^✅ Yerin kesinleşti!\nGalata FC ile oynuyorsun: / },
     ]);
   });
 

@@ -34,21 +34,51 @@ describe("memberLinkDm", () => {
 });
 
 describe("friendBookedDm", () => {
-  const base = { club: "Sutton FC", kickoff, venue: "Goals Sutton", member: "Shane", status: "in" as const, organiserPicks: false, fee: { kind: "amount", amount: "£6" } as const, monthly: false, newToPool: true, manageLink: "https://m.ai/s", pullOutLink: "https://m.ai/p" };
-  it("in, weekly fee, new to the pool, the pull-out link", () => {
+  const base = {
+    club: "Sutton FC",
+    kickoff,
+    venue: "Goals Sutton",
+    address: "Rose Hill, Sutton SM1 3HH",
+    mapUrl: "https://maps.example/goals-sutton",
+    member: "Shane",
+    status: "in" as const,
+    organiserPicks: false,
+    fee: { kind: "amount", amount: "£6" } as const,
+    monthly: false,
+    newToPool: true,
+    manageLink: "https://m.ai/s",
+    pullOutLink: "https://m.ai/p",
+  };
+  it("in (T613): the clear confirmation, who brought him, the fee, the pull-out link; then the pool and settings", () => {
     expect(friendBookedDm("en", base)).toBe(
-      "You're in for *Sutton FC* on Mon 2 Nov, 20:00 at Goals Sutton. Shane brought you in.\nFee: £6, asked of you after the game.\nCan't make it? Give your place back here: https://m.ai/p\n\n" +
+      "✅ Your place is confirmed!\n" +
+        "You're playing with Sutton FC on Mon 2 Nov, 20:00, at Goals Sutton (Rose Hill, Sutton SM1 3HH). Map: https://maps.example/goals-sutton\n" +
+        "The team is expecting you, so please arrive 10 minutes early.\n" +
+        "Shane brought you in.\n" +
+        "Fee: £6, asked of you after the game.\n" +
+        "Can't make it after all? Please give your place back here so someone else can play: https://m.ai/p\n\n" +
         "You're now in the MatchTime player pool too, so you'll hear about other games near you.\n\nYour settings: https://m.ai/s",
     );
   });
-  it("monthly club: pay as you go, Turkish", () => {
+  it("in, monthly club: pay as you go, Turkish", () => {
     expect(friendBookedDm("tr", { ...base, monthly: true, fee: { kind: "amount", amount: "£7" }, newToPool: false })).toBe(
-      "*Sutton FC* ile 2 Kasım Pazartesi 20:00, Goals Sutton maçındasın. Seni Shane getirdi.\nÜcret: maç başı ödeyen oyuncu olarak £7, maçtan sonra senden istenecek.\nGelemiyor musun? Yerini buradan geri ver: https://m.ai/p\n\nAyarların: https://m.ai/s",
+      "✅ Yerin kesinleşti!\n" +
+        "Sutton FC ile oynuyorsun: 2 Kasım Pazartesi 20:00, Goals Sutton (Rose Hill, Sutton SM1 3HH). Harita: https://maps.example/goals-sutton\n" +
+        "Takım seni bekliyor, lütfen 10 dakika erken gel.\n" +
+        "Seni Shane getirdi.\n" +
+        "Ücret: maç başı ödeyen oyuncu olarak £7, maçtan sonra senden istenecek.\n" +
+        "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen yerini buradan geri bırak: https://m.ai/p\n\nAyarların: https://m.ai/s",
     );
+  });
+  it("in, no address and no linked place: a Maps search of the venue, no brackets", () => {
+    const text = friendBookedDm("en", { ...base, address: null, mapUrl: null });
+    expect(text).toContain("at Goals Sutton. Map: https://www.google.com/maps/search/?api=1&query=Goals+Sutton\n");
+    expect(text).not.toMatch(/undefined|null|\(\)/);
   });
   it("bench, and bench in an organiser-pick club; no fee line when unknown or free", () => {
     expect(friendBookedDm("en", { ...base, status: "bench", fee: null })).toContain("You're on the bench for *Sutton FC*");
     expect(friendBookedDm("en", { ...base, status: "bench", fee: null })).not.toContain("Fee");
+    expect(friendBookedDm("en", { ...base, status: "bench", fee: null })).not.toContain("Your place is confirmed");
     expect(friendBookedDm("en", { ...base, status: "bench", organiserPicks: true, fee: { kind: "free" } })).toContain("The organisers pick who plays from the bench.");
   });
 });
