@@ -59,3 +59,6 @@ next-env.d.ts
 
 # Local renders of club graphics (may carry club branding): never committed.
 /tmp-graphics/
+
+# Local scratch for ops scripts (scan-issues state file)
+/.tmpq/
