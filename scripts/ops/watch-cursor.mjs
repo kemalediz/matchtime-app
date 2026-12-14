@@ -142,11 +142,12 @@ export function readCursorText(file) {
 /**
  * Write the cursor atomically: a temp file beside it, then a rename over it.
  * @param {string} file
- * @param {CursorState} state
+ * @param {CursorState & { pi?: unknown }} state
  */
 export function writeCursorAtomic(file, state) {
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ from: state.from, seen: state.seen }));
+  // `pi` (watch-line's Pi stream position) rides along when given.
+  fs.writeFileSync(tmp, JSON.stringify({ from: state.from, seen: state.seen, ...(state.pi ? { pi: state.pi } : {}) }));
   fs.renameSync(tmp, file);
 }

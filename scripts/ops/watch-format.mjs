@@ -4,11 +4,9 @@
 //   IN   <time> <club> grp <author> <phone>: <body> [<handledBy> <intent> -> <action>]
 //   IN   <time> <club> HQ <sender>: <body> [<outcome>]
 //   OUT  <time> <club> HQ MatchTime: <body>
-//   OUT  <time> <club> dm <phone>: <body> (botjob <id>)
-//   OUT  <time> <club> grp: <body> (botjob <id>)
+//   OUT  <time> <club> <kind> to <who>: <body> (notif <id> | botjob <id>)
 //   OUT  <time> dm <phone> <purpose>: <body> (platform <id> <status>)
-//   OUT  <time> <club> notif <kind> to <who>: <body> (notif <id>)
-//   SEND_FAILED / SEND_STUCK  failed or stuck outbound sends
+//   SEND_FAILED / SEND_STUCK / SEND_UNCONFIRMED  failed, stuck or unacked sends
 //   DM_IN / DM_OUT / DM_NO_REPLY / DM_FWD_FAILED  Pi log DM events (no text:
 //        the Pi log never holds it, and MatchTime stores no inbound DM)
 //   UNREADABLE / SEND_REJECTED / BOT_RESTART / BOT_RECONNECT / BOT_ALERT / BOT_ERR
@@ -69,14 +67,30 @@ export function formatPlatformJob(r) {
   return `OUT  ${londonTime(r.createdAt)} ${where} ${r.purpose}: ${oneLine(body)} (platform ${r.id} ${r.status})`;
 }
 
+/** Who a SentNotification went to: its target user, a BotJob's phone, or the group. */
+function notifTarget(r) {
+  if (r.targetName || r.targetPhone) return [r.targetName, r.targetPhone].filter(Boolean).join(" ");
+  if (r.jobPhone) return r.jobPhone;
+  if (r.jobKind && r.jobKind !== "dm") return "group";
+  return /dm/.test(r.kind) ? "?" : "group";
+}
+
+/**
+ * A text the bot sent, from SentNotification once WhatsApp gave it an id
+ * (the ack). HQ sends (admin-group-*) read as MatchTime speaking in HQ; a
+ * BotJob's send (key botjob-<id>) names the job.
+ */
 export function formatNotification(r, club) {
-  const who =
-    r.targetName || r.targetPhone
-      ? [r.targetName, r.targetPhone].filter(Boolean).join(" ")
-      : /dm/.test(r.kind)
-        ? "?"
-        : "group";
-  return `OUT  ${londonTime(r.createdAt)} ${club ?? "-"} notif ${r.kind} to ${who}: ${oneLine(r.text)} (notif ${r.id})`;
+  const ref = r.jobId ? `botjob ${r.jobId}` : `notif ${r.id}`;
+  if (/^admin-group/.test(r.kind)) return `OUT  ${londonTime(r.createdAt)} ${club ?? "-"} HQ MatchTime: ${oneLine(r.text)} (${ref})`;
+  return `OUT  ${londonTime(r.createdAt)} ${club ?? "-"} ${r.kind} to ${notifTarget(r)}: ${oneLine(r.text)} (${ref})`;
+}
+
+/** Claimed for sending but never acked with a WhatsApp id: failed, or still held. */
+export function formatUnconfirmed(r, club, nowMs) {
+  const mins = Math.round((nowMs - Date.parse(r.createdAt)) / 60000);
+  const ref = r.jobId ? `botjob ${r.jobId}` : `notif ${r.id}`;
+  return `SEND_UNCONFIRMED ${londonTime(r.createdAt)} ${club ?? "-"} ${r.kind} to ${notifTarget(r)}: ${oneLine(r.text, 80)} (${ref}; no WhatsApp id after ${mins}m: failed, or still held)`;
 }
 
 export function formatSendFailed(r) {

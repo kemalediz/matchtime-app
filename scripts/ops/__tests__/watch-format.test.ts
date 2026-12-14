@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs ops script, no types
-import { formatAnalyzed, formatBotJob, formatHq, formatNotification, formatPlatformJob, formatSendFailed, formatStuck, londonTime, oneLine } from "../watch-format.mjs";
+import { formatAnalyzed, formatBotJob, formatHq, formatNotification, formatUnconfirmed, formatPlatformJob, formatSendFailed, formatStuck, londonTime, oneLine } from "../watch-format.mjs";
 // @ts-expect-error plain .mjs ops script, no types
 import { formatNoReply, PiTracker } from "../watch-pi.mjs";
 import { parseLine } from "../../../src/lib/ops/issue-scan/log-parse";
@@ -35,10 +35,17 @@ describe("row lines", () => {
       "OUT  14/12 09:47:27 dm 4477 pool-offer: Game? (platform pj1 queued)",
     );
     expect(formatNotification({ id: "sn1", kind: "dm", text: "Low numbers", createdAt: AT, targetName: "Kemal", targetPhone: "+4477" }, "Sutton FC")).toBe(
-      "OUT  14/12 09:47:27 Sutton FC notif dm to Kemal +4477: Low numbers (notif sn1)",
+      "OUT  14/12 09:47:27 Sutton FC dm to Kemal +4477: Low numbers (notif sn1)",
     );
-    expect(formatNotification({ id: "sn2", kind: "group-reply", text: "Hi", createdAt: AT }, null)).toBe("OUT  14/12 09:47:27 - notif group-reply to group: Hi (notif sn2)");
-    expect(formatNotification({ id: "sn3", kind: "dm", text: "Hi", createdAt: AT }, null)).toContain("notif dm to ?:");
+    expect(formatNotification({ id: "sn2", kind: "group-reply", text: "Hi", createdAt: AT }, null)).toBe("OUT  14/12 09:47:27 - group-reply to group: Hi (notif sn2)");
+    expect(formatNotification({ id: "sn3", kind: "dm", text: "Hi", createdAt: AT }, null)).toContain(" dm to ?:");
+    expect(formatNotification({ id: "sn4", kind: "admin-group-reply", text: "Done", createdAt: AT }, "FNF")).toBe("OUT  14/12 09:47:27 FNF HQ MatchTime: Done (notif sn4)");
+    expect(formatNotification({ id: "sn5", kind: "dm", text: "Yes", createdAt: AT, jobId: "bj9", jobPhone: "447700900111", jobKind: "dm" }, "FNF")).toBe(
+      "OUT  14/12 09:47:27 FNF dm to 447700900111: Yes (botjob bj9)",
+    );
+    expect(formatUnconfirmed({ id: "sn6", kind: "dm", text: "Hi", createdAt: AT, targetName: "Ali" }, "FNF", Date.parse(AT) + 6 * 60_000)).toBe(
+      "SEND_UNCONFIRMED 14/12 09:47:27 FNF dm to Ali: Hi (notif sn6; no WhatsApp id after 6m: failed, or still held)",
+    );
     expect(formatSendFailed({ id: "pj2", purpose: "otp", phone: "4477", failReason: "not-connected", failedAt: AT })).toBe("SEND_FAILED 14/12 09:47:27 platform pj2 otp to 4477: not-connected");
     expect(formatStuck("botjob", { id: "bj3", phone: "4477", sendAfter: null, createdAt: AT }, "FNF", Date.parse(AT) + 7 * 60_000)).toBe(
       "SEND_STUCK 14/12 09:47:27 botjob bj3 FNF dm 4477 unsent 7m past due",

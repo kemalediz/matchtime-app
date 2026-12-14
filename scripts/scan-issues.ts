@@ -21,12 +21,17 @@
  * It never sends, queues, restarts or deploys anything. Exit code 0 unless
  * the scanner itself breaks.
  */
+// Must run before pg loads: the process runs in UTC.
+import "./ops/tz-utc.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Client } from "pg";
+import pg from "pg";
+// @ts-expect-error plain .mjs, no types
+import { useUtcTimestamps } from "./ops/pg-utc.mjs";
 import { correlateDms, extractInboundDms, extractLogReplies, type ReplyEvidence, type ServerHint } from "../src/lib/ops/issue-scan/dm-correlate";
 import {
+  dedupeReported,
   groupMessageFindings,
   hqFindings,
   isTestOrg,
@@ -46,13 +51,17 @@ import { dmFindings, logFindings } from "../src/lib/ops/issue-scan/log-findings"
 import { inRange, parseLog, type LogEvent } from "../src/lib/ops/issue-scan/log-parse";
 import type { Finding, SourceStatus } from "../src/lib/ops/issue-scan/types";
 import { parseVercelJsonLines, vercelFindings, dmReplyHints, type VercelLog } from "../src/lib/ops/issue-scan/vercel";
-import { computeWindow, dmJudgeRange, parseState } from "../src/lib/ops/issue-scan/window";
+import { computeWindow, dmJudgeRange, nextState, parseState } from "../src/lib/ops/issue-scan/window";
 
 const PI_HOST = "davidediz@matchtime-pi.tail1437f5.ts.net";
 const PI_DIR = "~/matchtime-bot";
 const BOT_LOG_TAIL_BYTES = 16_000_000;
 const ERR_LOG_TAIL_BYTES = 4_000_000;
 const VERCEL_RETENTION_MS = 11.5 * 60 * 60 * 1000;
+/** Group and HQ messages are judged this long after they land, once their outcome is written. */
+const SETTLE_MS = 3 * 60 * 1000;
+// Prisma's timestamps are UTC without a zone: read and write them as UTC.
+useUtcTimestamps(pg);
 
 // ── arguments ───────────────────────────────────────────────────────────
 function argValue(name: string): string | null {
@@ -111,7 +120,10 @@ interface DbResult {
 
 async function readDb(window: { from: Date; to: Date }, judge: { from: Date; to: Date }, dmPhones: string[], now: Date): Promise<DbResult> {
   if (!process.env.DATABASE_URL) return { findings: [], replies: [], status: { name: "db", ok: false, detail: "no DATABASE_URL" } };
-  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, query_timeout: 20_000 });
+  // Messages still being worked on are judged next run (their outcome may
+  // not be written yet): this run covers [from - 3m, to - 3m).
+  const settled = dmJudgeRange(window, SETTLE_MS);
   const findings: Finding[] = [];
   const replies: ReplyEvidence[] = [];
   let queries = 0;
@@ -145,7 +157,10 @@ async function readDb(window: { from: Date; to: Date }, judge: { from: Date; to:
     }
 
     // b) + c) group messages: tagged with no action, errors, degradations.
-    // The body is only tested in SQL; its words never come back.
+    // The body is only tested in SQL; its words never come back. A REAL tag
+    // is the Pi's rewrite of a bot mention to exactly "@Match Time"
+    // (whatsapp-bot/src/mentions.ts BOT_MENTION_TEXT); a typed "@MatchTime"
+    // is not one.
     const gm = await q<{
       waMessageId: string;
       orgId: string;
@@ -161,12 +176,12 @@ async function readDb(window: { from: Date; to: Date }, judge: { from: Date; to:
       edeg: unknown;
     }>(
       `SELECT "waMessageId", "orgId", "groupId", "authorName", "authorPhone", "handledBy", intent, action, "createdAt",
-              (body ILIKE '%@match%time%') AS tagged,
+              (position('@Match Time' in body) > 0) AS tagged,
               "pipelineTrace"::jsonb -> 'router' -> 'degradations' AS rdeg,
               jsonb_path_query_array("pipelineTrace"::jsonb, '$.extractions[*].degradations[*]') AS edeg
          FROM "AnalyzedMessage"
         WHERE "orgId" = ANY($1) AND "createdAt" >= $2 AND "createdAt" < $3`,
-      [realIds, window.from, window.to],
+      [realIds, settled.from, settled.to],
     );
     const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))) : []);
     findings.push(
@@ -190,10 +205,10 @@ async function readDb(window: { from: Date; to: Date }, judge: { from: Date; to:
     );
 
     const hq = await q<{ waMessageId: string; orgId: string; senderName: string | null; hqOutcome: string | null; createdAt: Date; tagged: boolean | null }>(
-      `SELECT a."waMessageId", a."orgId", u.name AS "senderName", a."hqOutcome", a."createdAt", (a.text ILIKE '%@match%time%') AS tagged
+      `SELECT a."waMessageId", a."orgId", u.name AS "senderName", a."hqOutcome", a."createdAt", (position('@Match Time' in a.text) > 0) AS tagged
          FROM "AdminGroupMessage" a LEFT JOIN "User" u ON u.id = a."senderUserId"
         WHERE a."orgId" = ANY($1) AND a."createdAt" >= $2 AND a."createdAt" < $3 AND a."fromMatchTime" = false`,
-      [realIds, window.from, window.to],
+      [realIds, settled.from, settled.to],
     );
     findings.push(
       ...hqFindings(
@@ -204,19 +219,45 @@ async function readDb(window: { from: Date; to: Date }, judge: { from: Date; to:
     // d) jobs: failed in the window, or pending past due.
     const pj = await q<PlatformJobRow & { sendAfter: Date | null; createdAt: Date; failedAt: Date | null }>(
       `SELECT id, kind, purpose, phone, status, "sendAfter", "createdAt", "failedAt", "failReason" FROM "PlatformJob"
-        WHERE (status = 'failed' AND "failedAt" >= $1) OR status IN ('queued', 'claimed')`,
+        WHERE (status = 'failed' AND "failedAt" >= $1)
+           OR (status IN ('queued', 'claimed') AND COALESCE("sendAfter", "createdAt") > now() - interval '2 days')`,
       [window.from],
     );
-    const bj = await q<{ id: string; orgId: string; kind: string; phone: string | null; sendAfter: Date | null; createdAt: Date }>(
-      `SELECT id, "orgId", kind, phone, "sendAfter", "createdAt" FROM "BotJob"
-        WHERE "orgId" = ANY($1) AND "sentAt" IS NULL
-          AND COALESCE("sendAfter", "createdAt") BETWEEN $2 AND $3`,
+    const bj = await q<{
+      id: string;
+      orgId: string;
+      kind: string;
+      phone: string | null;
+      sendAfter: Date | null;
+      createdAt: Date;
+      billingStatus: string;
+      whatsappBotEnabled: boolean;
+      approvedAt: Date | null;
+    }>(
+      `SELECT b.id, b."orgId", b.kind, b.phone, b."sendAfter", b."createdAt", o."billingStatus", o."whatsappBotEnabled", o."approvedAt"
+         FROM "BotJob" b JOIN "Organisation" o ON o.id = b."orgId"
+        WHERE b."orgId" = ANY($1) AND b."sentAt" IS NULL
+          AND COALESCE(b."sendAfter", b."createdAt") BETWEEN $2 AND $3`,
       [realIds, new Date(now.getTime() - 3 * 24 * 3600_000), new Date(now.getTime() - 10 * 60_000)],
     );
     findings.push(
       ...jobFindings(
         pj.map((r) => ({ ...r, sendAfter: iso(r.sendAfter), createdAt: iso(r.createdAt)!, failedAt: iso(r.failedAt) })),
-        bj.map((r): BotJobRow => ({ id: r.id, orgName: orgName.get(r.orgId) ?? r.orgId, kind: r.kind, phone: r.phone, sendAfter: iso(r.sendAfter), createdAt: iso(r.createdAt)! })),
+        bj.map(
+          (r): BotJobRow => ({
+            id: r.id,
+            orgName: orgName.get(r.orgId) ?? r.orgId,
+            kind: r.kind,
+            phone: r.phone,
+            sendAfter: iso(r.sendAfter),
+            createdAt: iso(r.createdAt)!,
+            orgPaused: r.billingStatus === "paused",
+            orgMuted: !r.whatsappBotEnabled,
+            // Approximates newClubDmCap (club-decision-rules.ts): approved
+            // through self-join within 28 days, exemptions aside.
+            orgNewClubDmCap: !!r.approvedAt && now.getTime() - r.approvedAt.getTime() < 28 * 24 * 3600_000,
+          }),
+        ),
         now,
         window,
       ),
@@ -388,12 +429,15 @@ async function main() {
   findings.push(...logFindings([...botEvents.filter(inWindow), ...errEvents.filter(inWindow)]));
   sources.push({ name: "dm-judge", ok: true, detail: `${dms.length} inbound DM(s) judged ${judge.from.toISOString()} -> ${judge.to.toISOString()}, reply window ${replyMin}m` });
 
-  if (asJson) console.log(JSON.stringify(digestJson(findings, window, sources), null, 2));
-  else console.log(formatDigest(findings, window, sources));
+  // A stall or an open ask lasts: report it once a day, not every run.
+  const deduped = dedupeReported(findings, state?.reported ?? {}, now);
+  if (asJson) console.log(JSON.stringify(digestJson(deduped.findings, window, sources), null, 2));
+  else console.log(formatDigest(deduped.findings, window, sources));
 
   if (!flag("--no-save")) {
+    // The window only moves on when every source read OK (nextState).
     mkdirSync(path.dirname(path.resolve(statePath)), { recursive: true });
-    writeFileSync(statePath, JSON.stringify({ lastRunTo: window.to.toISOString() }, null, 2));
+    writeFileSync(statePath, JSON.stringify(nextState(state, window, sources, deduped.reported), null, 2));
   }
 }
 

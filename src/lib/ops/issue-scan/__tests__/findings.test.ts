@@ -73,7 +73,7 @@ describe("jobs, pool, matches", () => {
         { id: "P3", kind: "dm", purpose: "pool-offer", phone: "4477", status: "queued", sendAfter: "2026-12-14T11:55:00Z", createdAt: "2026-12-14T11:00:00Z", failedAt: null, failReason: null },
         { id: "P4", kind: "dm", purpose: "otp", phone: "4477", status: "failed", sendAfter: null, createdAt: "2026-10-01T00:00:00Z", failedAt: "2026-10-01T00:00:00Z", failReason: "old" },
       ],
-      [{ id: "B1", orgName: "FNF", kind: "dm", phone: "4477", sendAfter: null, createdAt: "2026-12-14T11:00:00Z" }],
+      [{ id: "B1", orgName: "FNF", kind: "dm", phone: "4477", sendAfter: null, createdAt: "2026-12-14T11:00:00Z", orgPaused: false, orgMuted: false, orgNewClubDmCap: false }],
       now,
       window,
     );

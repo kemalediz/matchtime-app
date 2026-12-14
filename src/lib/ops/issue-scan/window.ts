@@ -19,6 +19,8 @@ export const DEFAULT_FIRST_RUN_MS = 60 * 60 * 1000;
 export interface ScanState {
   /** ISO end of the last completed run's window. */
   lastRunTo?: string;
+  /** Ongoing findings already reported ("code:id" -> ISO), so a stall prints once a day. */
+  reported?: Record<string, string>;
 }
 
 export interface WindowInput {
@@ -62,10 +64,28 @@ export function parseState(raw: string | null | undefined): ScanState | null {
   try {
     const v = JSON.parse(raw) as unknown;
     if (v && typeof v === "object" && typeof (v as ScanState).lastRunTo === "string") {
-      return { lastRunTo: (v as ScanState).lastRunTo };
+      const r = (v as ScanState).reported;
+      return { lastRunTo: (v as ScanState).lastRunTo, ...(r && typeof r === "object" ? { reported: r } : {}) };
     }
   } catch {
     /* fall through */
   }
   return null;
+}
+
+/**
+ * The state to save after a run. The window only moves on when EVERY source
+ * read OK: a source that failed is read again next run over the same span
+ * (capped at 6 hours), so nothing it held is skipped. The reported map is
+ * saved either way.
+ */
+export function nextState(
+  prev: ScanState | null,
+  window: { to: Date },
+  sources: { ok: boolean }[],
+  reported: Record<string, string>,
+): ScanState {
+  const allOk = sources.every((s) => s.ok);
+  const lastRunTo = allOk ? window.to.toISOString() : prev?.lastRunTo;
+  return { ...(lastRunTo ? { lastRunTo } : {}), reported };
 }

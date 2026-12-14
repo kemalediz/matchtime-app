@@ -49,6 +49,12 @@ export interface BotJobRow {
   phone: string | null;
   sendAfter: string | null;
   createdAt: string;
+  /** The club is paused for its fee: MatchTime is quiet there on purpose. */
+  orgPaused: boolean;
+  /** whatsappBotEnabled is off: muted on purpose. */
+  orgMuted: boolean;
+  /** Approved through self-join less than 28 days ago: member DMs are capped per day. */
+  orgNewClubDmCap: boolean;
 }
 
 export interface PoolAskRow {
@@ -144,6 +150,11 @@ export function hqFindings(rows: HqMessageRow[]): Finding[] {
 
 export const STALL_MS = 10 * 60 * 1000;
 
+/** A DM queue is paced (one DM every few seconds, more held behind it): give it longer. */
+export const DM_STALL_MS = 30 * 60 * 1000;
+/** A queued PlatformJob due longer ago than this is old news, not a live stall. */
+export const PLATFORM_JOB_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+
 export function jobFindings(platform: PlatformJobRow[], bot: BotJobRow[], now: Date, window: { from: Date }): Finding[] {
   const out: Finding[] = [];
   const nowMs = now.getTime();
@@ -152,18 +163,63 @@ export function jobFindings(platform: PlatformJobRow[], bot: BotJobRow[], now: D
       out.push({ severity: "issue", code: "platform-job-failed", what: `PlatformJob ${j.kind}/${j.purpose} to ${j.phone ?? "?"} failed: ${short(j.failReason)}`, at: j.failedAt, evidence: [j.id] });
     } else if (j.status === "queued" || j.status === "claimed") {
       const due = Date.parse(j.sendAfter ?? j.createdAt);
-      if (nowMs - due > STALL_MS) {
-        out.push({ severity: "issue", code: "platform-job-stalled", what: `PlatformJob ${j.kind}/${j.purpose} to ${j.phone ?? "?"} still ${j.status} ${Math.round((nowMs - due) / 60000)}m past due`, at: new Date(due).toISOString(), evidence: [j.id] });
+      const late = nowMs - due;
+      if (late > STALL_MS && late <= PLATFORM_JOB_MAX_AGE_MS) {
+        out.push({ severity: "issue", code: "platform-job-stalled", what: `PlatformJob ${j.kind}/${j.purpose} to ${j.phone ?? "?"} still ${j.status} ${Math.round(late / 60000)}m past due`, at: new Date(due).toISOString(), evidence: [j.id] });
       }
     }
   }
   for (const j of bot) {
+    if (j.orgPaused || j.orgMuted) continue;
     const due = Date.parse(j.sendAfter ?? j.createdAt);
-    if (nowMs - due > STALL_MS) {
-      out.push({ severity: "issue", code: "bot-job-stalled", what: `BotJob ${j.kind} (${j.orgName}) to ${j.phone ?? "group"} unsent ${Math.round((nowMs - due) / 60000)}m past due`, at: new Date(due).toISOString(), evidence: [j.id] });
+    const late = nowMs - due;
+    const isDm = j.kind === "dm";
+    if (late <= (isDm ? DM_STALL_MS : STALL_MS)) continue;
+    const what = `BotJob ${j.kind} (${j.orgName}) to ${j.phone ?? "group"} unsent ${Math.round(late / 60000)}m past due`;
+    if (isDm && j.orgNewClubDmCap) {
+      out.push({ severity: "note", code: "bot-job-held-new-club-cap?", what: `${what}; the club is under the new-club DM cap`, at: new Date(due).toISOString(), evidence: [j.id] });
+    } else {
+      out.push({ severity: "issue", code: "bot-job-stalled", what, at: new Date(due).toISOString(), evidence: [j.id] });
     }
   }
   return out;
+}
+
+/** Findings about a state that lasts (a stall, an open ask), printed once a day, not every run. */
+const ONGOING = new Set([
+  "platform-job-stalled",
+  "bot-job-stalled",
+  "bot-job-held-new-club-cap?",
+  "pool-ask-open-after-kickoff",
+  "pool-ask-no-offers",
+  "pool-offer-unsent",
+  "pool-offer-unresolved",
+  "match-over-capacity",
+  "match-duplicate-attendance",
+  "match-same-day-twin",
+  "match-not-closed",
+]);
+export const REPORT_AGAIN_MS = 24 * 60 * 60 * 1000;
+
+export function dedupeReported(
+  findings: Finding[],
+  reported: Record<string, string>,
+  now: Date,
+): { findings: Finding[]; reported: Record<string, string> } {
+  const keep: Record<string, string> = {};
+  for (const [k, at] of Object.entries(reported)) if (now.getTime() - Date.parse(at) < REPORT_AGAIN_MS) keep[k] = at;
+  const out: Finding[] = [];
+  for (const f of findings) {
+    if (!ONGOING.has(f.code)) {
+      out.push(f);
+      continue;
+    }
+    const key = `${f.code}:${f.evidence?.[0] ?? f.what}`;
+    if (key in keep) continue;
+    keep[key] = now.toISOString();
+    out.push(f);
+  }
+  return { findings: out, reported: keep };
 }
 
 export function poolFindings(asks: PoolAskRow[], offers: PoolOfferRow[], now: Date): Finding[] {
