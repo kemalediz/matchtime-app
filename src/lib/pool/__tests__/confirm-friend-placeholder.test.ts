@@ -34,6 +34,14 @@ const state = vi.hoisted(() => ({
   },
   booked: [] as BookedRow[],
   attendanceMatch: "" as string,
+  /** His place on the link's match, read under a row lock in the claim. */
+  placeStatus: "CONFIRMED" as string | null,
+  /** The one-off facts (review of af0bd8de, 1). */
+  otherGames: 0,
+  monthlyRows: 0,
+  squadCredits: 0,
+  venuePayments: 0,
+  member: { role: "PLAYER", leftAt: null, removedByOrganiserAt: null, lastSeenInGroupAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null } as Record<string, unknown>,
 }));
 
 const dbMock = vi.hoisted(() => {
@@ -54,8 +62,13 @@ const dbMock = vi.hoisted(() => {
       create: vi.fn(async () => ({ id: "u-new-erhan" })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    friendLink: { findUnique: vi.fn(async () => state.link) },
+    friendLink: { findUnique: vi.fn(async () => state.link), updateMany: vi.fn(async () => ({ count: 1 })) },
+    $queryRaw: vi.fn(async () => (state.placeStatus ? [{ status: state.placeStatus }] : [])),
+    squadMonthMember: { count: vi.fn(async () => state.monthlyRows) },
+    squadCredit: { count: vi.fn(async () => state.squadCredits) },
+    paymentCredit: { count: vi.fn(async () => state.venuePayments) },
     attendance: {
+      count: vi.fn(async () => state.otherGames),
       findMany: vi.fn(async ({ where }: { where: { matchId: string } }) =>
         where.matchId === state.attendanceMatch ? state.booked.map((b) => ({ userId: b.user.id })) : [],
       ),
@@ -63,6 +76,7 @@ const dbMock = vi.hoisted(() => {
     membership: {
       findMany: vi.fn(async ({ where }: { where: { userId: { in: string[] } } }) => state.booked.filter((b) => where.userId.in.includes(b.user.id))),
       updateMany: vi.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async () => state.member),
     },
     guestPlace: { upsert: vi.fn(async () => ({})) },
   };
@@ -128,6 +142,12 @@ beforeEach(() => {
   };
   state.booked = [placeholderRow()];
   state.attendanceMatch = MATCH;
+  state.placeStatus = "CONFIRMED";
+  state.otherGames = 0;
+  state.monthlyRows = 0;
+  state.squadCredits = 0;
+  state.venuePayments = 0;
+  state.member = { role: "PLAYER", leftAt: null, removedByOrganiserAt: null, lastSeenInGroupAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null };
 });
 
 describe("a friend link's code from a new number", () => {
@@ -208,7 +228,7 @@ describe("a friend link's code from a new number", () => {
     expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
   });
 
-  it("Kemal, 14 Dec: the claimed player is the link's POOL GUEST for that match (guest marks, no review flag, a GuestPlace by the link), in the same transaction", async () => {
+  it("Kemal, 14 Dec: a one-off placeholder becomes the link's POOL GUEST for that match (guest marks, no review flag, a GuestPlace by the link), in the same transaction", async () => {
     await send();
     expect(dbMock.tx.membership.updateMany).toHaveBeenCalledWith({
       where: { userId: PLACEHOLDER, orgId: ORG, leftAt: null, guestMatchId: null },
@@ -220,18 +240,82 @@ describe("a friend link's code from a new number", () => {
         create: { orgId: ORG, matchId: MATCH, userId: PLACEHOLDER, source: "pool", poolOfferId: null, friendLinkId: LINK },
       }),
     );
-    // His place is the one the organiser booked: nothing re-registered.
-    expect(dbMock.db.$transaction).toHaveBeenCalled();
     expect(book.bookFriend).toHaveBeenCalledWith(expect.objectContaining({ userId: PLACEHOLDER }));
   });
 
-  it("the guest marks cannot be written (the row changed meanwhile): no claim, his number taken back off it, a new account", async () => {
-    dbMock.tx.membership.updateMany.mockResolvedValueOnce({ count: 0 });
+  it("review 3: the one-off claim spends the link for him in the same transaction (compare-and-set), with his place's outcome", async () => {
     await send();
-    expect(dbMock.tx.user.updateMany).toHaveBeenNthCalledWith(2, { where: { id: PLACEHOLDER, phoneNumber: `+${PHONE}` }, data: { phoneNumber: null } });
+    expect(dbMock.tx.friendLink.updateMany).toHaveBeenCalledWith({
+      where: { id: LINK, usedAt: null },
+      data: { usedAt: new Date("2026-12-14T19:10:56Z"), usedByUserId: PLACEHOLDER, usedMessageId: "wamid.E", outcome: "in" },
+    });
+    vi.clearAllMocks();
+    state.placeStatus = "BENCH";
+    await send();
+    expect(dbMock.tx.friendLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ outcome: "bench" }) }));
+  });
+
+  it("review 3: somebody else spent the link first (the compare-and-set loses): no claim, nothing written on the placeholder, a new account", async () => {
+    dbMock.tx.friendLink.updateMany.mockResolvedValueOnce({ count: 0 });
+    await send();
+    expect(dbMock.tx.user.updateMany).not.toHaveBeenCalled();
+    expect(dbMock.tx.membership.updateMany).not.toHaveBeenCalled();
     expect(dbMock.tx.guestPlace.upsert).not.toHaveBeenCalled();
     expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
     expect(book.bookFriend).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-new-erhan" }));
+  });
+
+  it("the guest marks cannot be written (the row changed meanwhile): no claim, his number and the link given back, a new account", async () => {
+    dbMock.tx.membership.updateMany.mockResolvedValueOnce({ count: 0 });
+    await send();
+    expect(dbMock.tx.user.updateMany).toHaveBeenNthCalledWith(2, { where: { id: PLACEHOLDER, phoneNumber: `+${PHONE}` }, data: { phoneNumber: null } });
+    expect(dbMock.tx.friendLink.updateMany).toHaveBeenNthCalledWith(2, { where: { id: LINK, usedMessageId: "wamid.E" }, data: { usedAt: null, usedByUserId: null, usedMessageId: null, outcome: null } });
+    expect(dbMock.tx.guestPlace.upsert).not.toHaveBeenCalled();
+    expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
+    expect(book.bookFriend).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-new-erhan" }));
+  });
+
+  it("review 1: a manual placeholder REGULAR (10 past games here, no review flag) keeps main's claim: the number only, still an ordinary member, the link left to the booking", async () => {
+    state.booked = [placeholderRow({ email: "manual-erhan@placeholder.matchtime" }, { provisionallyAddedAt: null })];
+    state.otherGames = 10;
+    await send();
+    expect(dbMock.tx.user.updateMany).toHaveBeenCalledWith({ where: { id: PLACEHOLDER, phoneNumber: null }, data: { phoneNumber: `+${PHONE}` } });
+    expect(dbMock.tx.membership.updateMany).not.toHaveBeenCalled();
+    expect(dbMock.tx.guestPlace.upsert).not.toHaveBeenCalled();
+    expect(dbMock.tx.friendLink.updateMany).not.toHaveBeenCalled();
+    expect(dbMock.tx.user.create).not.toHaveBeenCalled();
+    expect(book.bookFriend).toHaveBeenCalledWith(expect.objectContaining({ userId: PLACEHOLDER }));
+  });
+
+  it("review 1: seen in the group, on a monthly list, holding a squad credit or a venue payment, or not a PLAYER: an ordinary member's claim, no guest marks", async () => {
+    const variants: Array<() => void> = [
+      () => (state.member = { ...state.member, lastSeenInGroupAt: new Date("2026-12-01") }),
+      () => (state.monthlyRows = 1),
+      () => (state.squadCredits = 1),
+      () => (state.venuePayments = 1),
+      () => (state.member = { ...state.member, role: "ADMIN" }),
+    ];
+    for (const v of variants) {
+      vi.clearAllMocks();
+      v();
+      await send();
+      expect(dbMock.tx.membership.updateMany).not.toHaveBeenCalled();
+      expect(dbMock.tx.user.updateMany).toHaveBeenCalledTimes(1);
+      expect(book.bookFriend).toHaveBeenCalledWith(expect.objectContaining({ userId: PLACEHOLDER }));
+      beforeEachReset();
+    }
+  });
+
+  it("review 4: the organiser dropped him meanwhile (his place, read under a lock, is no longer in or bench): no claim, a new account", async () => {
+    for (const status of ["DROPPED", null]) {
+      vi.clearAllMocks();
+      state.placeStatus = status;
+      await send();
+      expect(dbMock.tx.$queryRaw).toHaveBeenCalled();
+      expect(dbMock.tx.user.updateMany).not.toHaveBeenCalled();
+      expect(dbMock.tx.membership.updateMany).not.toHaveBeenCalled();
+      expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("no claim: no guest marks written by the confirm (the booking places him)", async () => {
@@ -239,5 +323,14 @@ describe("a friend link's code from a new number", () => {
     await send();
     expect(dbMock.tx.membership.updateMany).not.toHaveBeenCalled();
     expect(dbMock.tx.guestPlace.upsert).not.toHaveBeenCalled();
+    expect(dbMock.tx.friendLink.updateMany).not.toHaveBeenCalled();
   });
 });
+
+function beforeEachReset() {
+  state.otherGames = 0;
+  state.monthlyRows = 0;
+  state.squadCredits = 0;
+  state.venuePayments = 0;
+  state.member = { role: "PLAYER", leftAt: null, removedByOrganiserAt: null, lastSeenInGroupAt: null, guestMatchId: null, guestFromOrgId: null, guestVia: null };
+}

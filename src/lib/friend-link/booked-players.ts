@@ -5,7 +5,7 @@
  */
 import type { db as Db } from "../db";
 import { isGuestMembership } from "../guest-membership";
-import type { ClubPlayerForClaim } from "./placeholder-claim";
+import type { ClubPlayerForClaim, OneOffFacts } from "./placeholder-claim";
 
 type Client = Pick<typeof Db, "attendance" | "membership">;
 
@@ -35,4 +35,36 @@ export async function loadBookedPlayers(client: Client, a: { orgId: string; matc
     guest: isGuestMembership(m),
     clubCount: m.user._count.memberships,
   }));
+}
+
+type OneOffClient = Pick<typeof Db, "membership" | "attendance" | "squadMonthMember" | "squadCredit" | "paymentCredit">;
+
+/**
+ * The claimed player's history with the link's club (`isOneOffPlaceholder`),
+ * read with the confirm's client, inside its transaction. Null when he has
+ * no membership there.
+ */
+export async function loadOneOffFacts(client: OneOffClient, a: { userId: string; orgId: string; matchId: string }): Promise<OneOffFacts | null> {
+  const [mem, otherGamesHere, monthlyRows, squadCredits, venuePayments] = await Promise.all([
+    client.membership.findUnique({
+      where: { userId_orgId: { userId: a.userId, orgId: a.orgId } },
+      select: { role: true, leftAt: true, removedByOrganiserAt: true, lastSeenInGroupAt: true, guestMatchId: true, guestFromOrgId: true, guestVia: true },
+    }),
+    client.attendance.count({ where: { userId: a.userId, matchId: { not: a.matchId }, match: { activity: { orgId: a.orgId } } } }),
+    client.squadMonthMember.count({ where: { userId: a.userId, month: { orgId: a.orgId } } }),
+    client.squadCredit.count({ where: { userId: a.userId, orgId: a.orgId } }),
+    client.paymentCredit.count({ where: { payerUserId: a.userId, match: { activity: { orgId: a.orgId } } } }),
+  ]);
+  if (!mem) return null;
+  return {
+    role: String(mem.role),
+    leftAt: mem.leftAt,
+    removedByOrganiserAt: mem.removedByOrganiserAt,
+    lastSeenInGroupAt: mem.lastSeenInGroupAt,
+    guest: isGuestMembership(mem),
+    otherGamesHere,
+    monthlyRows,
+    squadCredits,
+    venuePayments,
+  };
 }

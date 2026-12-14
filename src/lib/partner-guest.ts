@@ -963,8 +963,11 @@ export async function placeFriendGuest(w: { linkId: string; userId: string; orgI
  * match, no home club, role PLAYER), loses its "to review" flag (he is a
  * guest, not a club player awaiting review), and gets his `GuestPlace` by
  * the link. His CONFIRMED or BENCH row is the one the organiser booked:
- * kept, not registered again. Runs inside the confirm's transaction; only
- * on a live ordinary row (compare-and-set). False when nothing was marked.
+ * kept, not registered again. Runs inside the confirm's transaction, which
+ * has already decided he is a ONE-OFF (`isOneOffPlaceholder`: a player the
+ * club knew stays a member, since a guest row is retired after its game)
+ * and spent the link for him; only on a live ordinary row
+ * (compare-and-set). False when nothing was marked.
  */
 export async function markClaimedFriendAsPoolGuest(
   tx: Pick<typeof db, "membership" | "guestPlace">,

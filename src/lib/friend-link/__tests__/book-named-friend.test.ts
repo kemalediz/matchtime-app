@@ -24,8 +24,6 @@ const state = vi.hoisted(() => ({
   users: new Map<string, { name: string | null }>(),
   memberships: new Map<string, Record<string, unknown>>(),
   booked: [] as Array<Record<string, unknown>>,
-  /** GuestPlace rows by friendLinkId. */
-  guestPlaces: new Map<string, { userId: string; matchId: string }>(),
 }));
 
 const dbMock = vi.hoisted(() => {
@@ -47,7 +45,6 @@ const dbMock = vi.hoisted(() => {
       findMany: vi.fn(async () => state.booked),
     },
     user: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => state.users.get(where.id) ?? null) },
-    guestPlace: { findUnique: vi.fn(async ({ where }: { where: { friendLinkId: string } }) => state.guestPlaces.get(where.friendLinkId) ?? null) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({ $executeRaw: vi.fn() })),
   };
   return db;
@@ -115,7 +112,6 @@ beforeEach(() => {
   state.users.clear();
   state.memberships.clear();
   state.booked = [];
-  state.guestPlaces.clear();
   dbMock.friendLink.findUnique.mockResolvedValue({ id: LINK, orgId: ORG, matchId: MATCH, issuedByUserId: RECAI, friendName: "Erhan Duran", usedAt: null, usedByUserId: null, outcome: null });
   state.users.set(RECAI, { name: "Recai" });
 });
@@ -124,13 +120,10 @@ const now = new Date("2026-12-14T19:10:56Z");
 
 describe("bookFriend: the code claimed the organiser's name-only player (the incident)", () => {
   beforeEach(() => {
-    // After the confirm: the placeholder now holds Erhan's number, is still
-    // the CONFIRMED row the organiser's IN wrote at 17:36, and is the link's
-    // pool guest for this match (Kemal, 14 Dec: guest marks and a
-    // GuestPlace by this link, written by the claim).
+    // After the confirm: the placeholder now holds Erhan's number and is
+    // still the CONFIRMED row the organiser's IN wrote at 17:36.
     state.users.set(PLACEHOLDER, { name: "Erhan Duran" });
-    state.memberships.set(PLACEHOLDER, { ...ordinary, guestVia: "pool", guestMatchId: MATCH });
-    state.guestPlaces.set(LINK, { userId: PLACEHOLDER, matchId: MATCH });
+    state.memberships.set(PLACEHOLDER, { ...ordinary });
     state.attendance.set(PLACEHOLDER, "CONFIRMED");
     state.booked = [bookedRow(PLACEHOLDER, "Erhan Duran", { provisionallyAddedAt: new Date("2026-12-14T17:36:36Z") })];
   });
@@ -167,19 +160,44 @@ describe("bookFriend: the code claimed the organiser's name-only player (the inc
     expect(r).toEqual({ booked: false, reason: "issuer" });
   });
 
-  it("a pool guest of this match with the link's name who did NOT come by this link is refused as before", async () => {
-    state.guestPlaces.clear();
-    const r = await bookFriend({ linkId: LINK, userId: PLACEHOLDER, phone: "447745214974", waMessageId: "wamid.E", newToPool: true, now });
-    expect(r).toEqual({ booked: false, reason: "already-on-match" });
-    expect(dbMock.friendLink.updateMany).not.toHaveBeenCalled();
-  });
-
   it("somebody else already on the list (another name) is refused as before", async () => {
     state.users.set("u-ali", { name: "Ali" });
     state.memberships.set("u-ali", { ...ordinary });
     state.attendance.set("u-ali", "CONFIRMED");
     const r = await bookFriend({ linkId: LINK, userId: "u-ali", phone: "44701", waMessageId: "wamid.A", newToPool: false, now });
     expect(r).toEqual({ booked: false, reason: "already-on-match" });
+  });
+});
+
+describe("bookFriend: a one-off claim spent the link for him in the confirm's transaction (review of af0bd8de, 3)", () => {
+  beforeEach(() => {
+    state.users.set(PLACEHOLDER, { name: "Erhan Duran" });
+    state.memberships.set(PLACEHOLDER, { ...ordinary, guestVia: "pool", guestMatchId: MATCH });
+    state.attendance.set(PLACEHOLDER, "CONFIRMED");
+    dbMock.friendLink.findUnique.mockResolvedValue({ id: LINK, orgId: ORG, matchId: MATCH, issuedByUserId: RECAI, friendName: "Erhan Duran", usedAt: now, usedByUserId: PLACEHOLDER, outcome: "in" });
+  });
+
+  it("the link spent by him for this match is his booking: told once, nothing written, no group notice", async () => {
+    const r = await bookFriend({ linkId: LINK, userId: PLACEHOLDER, phone: "447745214974", waMessageId: "wamid.E", newToPool: true, now });
+    expect(r).toEqual({ booked: "in" });
+    expect(placing.placeFriendGuest).not.toHaveBeenCalled();
+    expect(dbMock.friendLink.updateMany).not.toHaveBeenCalled();
+    expect(queue.queueOnce).toHaveBeenCalledWith("447745214974", "booked:in", "friend-booked", `friend-booked:${LINK}`);
+    expect(copy.friendNotBookedDm).not.toHaveBeenCalled();
+    expect(notice.tellClubAboutGuest).not.toHaveBeenCalled();
+  });
+
+  it("on the bench: told the bench", async () => {
+    dbMock.friendLink.findUnique.mockResolvedValue({ id: LINK, orgId: ORG, matchId: MATCH, issuedByUserId: RECAI, friendName: "Erhan Duran", usedAt: now, usedByUserId: PLACEHOLDER, outcome: "bench" });
+    expect(await bookFriend({ linkId: LINK, userId: PLACEHOLDER, phone: "447745214974", waMessageId: "wamid.E", newToPool: true, now })).toEqual({ booked: "bench" });
+    expect(copy.friendBookedDm).toHaveBeenCalledWith("en", expect.objectContaining({ status: "bench" }));
+  });
+
+  it("anyone else with the same link afterwards: refused as used, never placed", async () => {
+    state.users.set("u-other", { name: "Someone" });
+    const r = await bookFriend({ linkId: LINK, userId: "u-other", phone: "447000000009", waMessageId: "wamid.O", newToPool: true, now });
+    expect(r).toEqual({ booked: false, reason: "used" });
+    expect(placing.placeFriendGuest).not.toHaveBeenCalled();
   });
 });
 

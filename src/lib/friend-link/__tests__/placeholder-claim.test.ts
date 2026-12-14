@@ -7,6 +7,7 @@ import {
   friendPlaceholderToClaim,
   isLinksNamedFriendOnList,
   isNameOnlyPlaceholder,
+  isOneOffPlaceholder,
   maybeSamePeople,
   sameFullName,
   type ClubPlayerForClaim,
@@ -74,14 +75,14 @@ describe("friendPlaceholderToClaim", () => {
 });
 
 describe("isLinksNamedFriendOnList", () => {
-  const base = { friendName: "Erhan Duran", userName: "Erhan Duran", isIssuer: false, onList: true, guestByThisLink: true };
-  it("the link's named friend, already on the list as this link's pool guest (his code claimed the placeholder)", () => {
+  const base = { friendName: "Erhan Duran", userName: "Erhan Duran", isIssuer: false, onList: true, ordinaryMember: true };
+  it("the link's named friend, an ordinary member already on the list", () => {
     expect(isLinksNamedFriendOnList(base)).toBe(true);
   });
-  it("not on the list, the issuer, not this link's guest, another name: no", () => {
+  it("not on the list, the issuer, a guest, another name: no", () => {
     expect(isLinksNamedFriendOnList({ ...base, onList: false })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, isIssuer: true })).toBe(false);
-    expect(isLinksNamedFriendOnList({ ...base, guestByThisLink: false })).toBe(false);
+    expect(isLinksNamedFriendOnList({ ...base, ordinaryMember: false })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, userName: "Erhan" })).toBe(false);
     expect(isLinksNamedFriendOnList({ ...base, friendName: null })).toBe(false);
   });
@@ -107,5 +108,34 @@ describe("maybeSamePeople (review 3: phoneless name-only placeholders, exact who
   it("never himself or the link's member; nobody alike: nothing to ask", () => {
     expect(ask([ph({ userId: "u-new" }), ph({ userId: "u-recai" })])).toEqual([]);
     expect(ask([ph({ name: "Ali Khan" })], "Zeki", "Zeki Demir")).toEqual([]);
+  });
+});
+
+describe("isOneOffPlaceholder (review of af0bd8de, 1): only a true one-off becomes the link's pool guest", () => {
+  const oneOff = {
+    role: "PLAYER",
+    leftAt: null,
+    removedByOrganiserAt: null,
+    lastSeenInGroupAt: null,
+    guest: false,
+    otherGamesHere: 0,
+    monthlyRows: 0,
+    squadCredits: 0,
+    venuePayments: 0,
+  };
+  it("no other game here, never seen in the group, no monthly or payment record, a PLAYER: a one-off", () => {
+    expect(isOneOffPlaceholder(oneOff)).toBe(true);
+  });
+  it("any history with the club keeps him an ordinary member (a manual placeholder regular with 10 games)", () => {
+    expect(isOneOffPlaceholder({ ...oneOff, otherGamesHere: 10 })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, otherGamesHere: 1 })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, lastSeenInGroupAt: new Date("2026-12-01") })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, monthlyRows: 1 })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, squadCredits: 1 })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, venuePayments: 1 })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, role: "ADMIN" })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, leftAt: new Date("2026-12-01") })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, removedByOrganiserAt: new Date("2026-12-01") })).toBe(false);
+    expect(isOneOffPlaceholder({ ...oneOff, guest: true })).toBe(false);
   });
 });

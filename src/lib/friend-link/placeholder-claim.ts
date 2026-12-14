@@ -19,8 +19,7 @@
  *   - that player has no number, is no guest, belongs to this club only,
  *     is not the link's own member, and was made from a name alone (the
  *     organiser's or a third party's add, still a review placeholder).
- * The claimed player then becomes the link's POOL GUEST for that match
- * (Kemal, 14 Dec 2026), as any friend booking makes him. Anything else is today's behaviour: a new account, booked, and the
+ * Anything else is today's behaviour: a new account, booked, and the
  * organisers are asked once whether he is the booked player whose name is
  * like his (`maybeSamePeople`). Nothing is merged by code.
  */
@@ -56,9 +55,7 @@ export function isNameOnlyPlaceholder(p: Pick<ClubPlayerForClaim, "email" | "pro
 
 /**
  * The booking (`book.ts`): the sender is already on this match's list and
- * is the link's named friend: his code claimed the placeholder, which made
- * him this link's pool guest for this match (live guest marks for it and
- * the `GuestPlace` by this link, `markClaimedFriendAsPoolGuest`), and his
+ * is the link's named friend, a current ordinary member of the club whose
  * whole name is the link's. His place is confirmed to him, not refused as
  * "already on the list", and nothing is booked twice.
  */
@@ -67,11 +64,10 @@ export function isLinksNamedFriendOnList(args: {
   userName: string | null;
   isIssuer: boolean;
   onList: boolean;
-  /** A live pool-guest membership of the link's club for this match, with
-   *  his `GuestPlace` there recorded as by THIS link. */
-  guestByThisLink: boolean;
+  /** A current membership of the link's club that is not a guest's. */
+  ordinaryMember: boolean;
 }): boolean {
-  return args.onList && !args.isIssuer && args.guestByThisLink && sameFullName(args.userName, args.friendName);
+  return args.onList && !args.isIssuer && args.ordinaryMember && sameFullName(args.userName, args.friendName);
 }
 
 /**
@@ -122,4 +118,46 @@ export function maybeSamePeople(args: {
     .filter((p) => p.userId !== args.newUserId && p.userId !== args.issuedByUserId)
     .filter((p) => !p.phoneNumber && isNameOnlyPlaceholder(p) && !!p.name && alike(p.name))
     .map((p) => ({ userId: p.userId, name: p.name as string }));
+}
+
+/** What the claim knows of the claimed player's history with the link's club. */
+export interface OneOffFacts {
+  role: string;
+  leftAt: Date | null;
+  removedByOrganiserAt: Date | null;
+  lastSeenInGroupAt: Date | null;
+  /** Any guest mark on this club's membership already. */
+  guest: boolean;
+  /** Attendance rows on any OTHER match of this club, any status, past or future. */
+  otherGamesHere: number;
+  /** Monthly-list rows (`SquadMonthMember`) in this club's months. */
+  monthlyRows: number;
+  /** `SquadCredit` rows at this club. */
+  squadCredits: number;
+  /** Venue payments he recorded on this club's matches (`PaymentCredit.payerUserId`). */
+  venuePayments: number;
+}
+
+/**
+ * THE CLAIMED PLAYER IS A ONE-OFF (Kemal, 14 Dec 2026; review of af0bd8de,
+ * 1). Only then does the claim make him the link's POOL GUEST for this
+ * match: a live PLAYER membership with no history at the club beyond this
+ * one game (no other game, never seen in the group, no monthly list, no
+ * credit, no payment record). Anyone else is a club player the organiser
+ * already knew: the claim gives him the number only and he stays an
+ * ordinary member, since a guest row is retired (`leftAt`) after its game
+ * (`retirePastGuests`) and would take a regular out of his club.
+ */
+export function isOneOffPlaceholder(f: OneOffFacts): boolean {
+  return (
+    f.role === "PLAYER" &&
+    f.leftAt === null &&
+    f.removedByOrganiserAt === null &&
+    f.lastSeenInGroupAt === null &&
+    !f.guest &&
+    f.otherGamesHere === 0 &&
+    f.monthlyRows === 0 &&
+    f.squadCredits === 0 &&
+    f.venuePayments === 0
+  );
 }

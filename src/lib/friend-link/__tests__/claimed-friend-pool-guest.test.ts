@@ -19,6 +19,10 @@ const tables = vi.hoisted(() => ({
   guestPlace: [] as Row[],
   attendance: [] as Row[],
   user: [] as Row[],
+  match: [] as Row[],
+  squadMonthMember: [] as Row[],
+  squadCredit: [] as Row[],
+  paymentCredit: [] as Row[],
 }));
 
 const dbMock = vi.hoisted(() => {
@@ -30,14 +34,15 @@ const dbMock = vi.hoisted(() => {
         const c = cond as { in?: unknown[]; not?: unknown };
         if (c.in) return c.in.includes(v);
         if ("not" in c) return c.not === null ? v !== null && v !== undefined : v !== c.not;
-        // A compound unique key: its fields on the row itself.
-        return matches(row, cond as Row);
+        // A relation (its row nested here), or a compound unique key (its fields on the row itself).
+        return v && typeof v === "object" ? matches(v as Row, cond as Row) : matches(row, cond as Row);
       }
       return v === cond;
     });
   const table = (name: keyof typeof tables) => ({
     findMany: vi.fn(async ({ where }: { where?: Row } = {}) => tables[name].filter((r) => matches(r, where))),
     findUnique: vi.fn(async ({ where }: { where: Row }) => tables[name].find((r) => matches(r, where)) ?? null),
+    count: vi.fn(async ({ where }: { where?: Row } = {}) => tables[name].filter((r) => matches(r, where)).length),
     updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
       const hit = tables[name].filter((r) => matches(r, where));
       hit.forEach((r) => Object.assign(r, data));
@@ -56,6 +61,10 @@ const dbMock = vi.hoisted(() => {
     guestPlace: table("guestPlace"),
     attendance: table("attendance"),
     user: table("user"),
+    match: table("match"),
+    squadMonthMember: table("squadMonthMember"),
+    squadCredit: table("squadCredit"),
+    paymentCredit: table("paymentCredit"),
     organisation: { findMany: vi.fn(async () => []) },
     userAlias: { findMany: vi.fn(async () => []) },
     analyzedMessage: { findMany: vi.fn(async () => []) },
@@ -76,7 +85,9 @@ vi.mock("../../attendance", () => attendance);
 vi.mock("../../pool/after-game-withdraw", () => ({ withdrawAfterGameInvitations: vi.fn(async () => {}) }));
 vi.mock("../../guest-dm-out-route", () => ({ dmOutReachesGuestMatch: vi.fn(async () => true) }));
 
-import { markClaimedFriendAsPoolGuest, withdrawFriendGuest } from "../../partner-guest";
+import { markClaimedFriendAsPoolGuest, retirePastGuests, withdrawFriendGuest } from "../../partner-guest";
+import { loadOneOffFacts } from "../booked-players";
+import { isOneOffPlaceholder } from "../placeholder-claim";
 import { guestGearReminderDms, guestMatchdayDms } from "../../guest-matchday";
 import { loadPlayerNames } from "../../player-display-name";
 import { isGuestMembership } from "../../guest-membership";
@@ -120,6 +131,7 @@ beforeEach(() => {
       leftAt: null,
       removedByOrganiserAt: null,
       provisionallyAddedAt: new Date("2026-12-14T17:36:36Z"),
+      lastSeenInGroupAt: null,
       guestMatchId: null,
       guestFromOrgId: null,
       guestVia: null,
@@ -127,15 +139,52 @@ beforeEach(() => {
     },
   ];
   tables.guestPlace = [];
-  tables.attendance = [{ matchId: MATCH, userId: ERHAN, status: "CONFIRMED" }];
+  tables.attendance = [{ matchId: MATCH, userId: ERHAN, status: "CONFIRMED", match: { activity: { orgId: ORG } } }];
   tables.user = [{ id: ERHAN, name: "Erhan Duran", phoneNumber: "+447745214974" }];
+  tables.match = [{ id: MATCH, date: KICKOFF, status: "UPCOMING" }];
+  tables.squadMonthMember = [];
+  tables.squadCredit = [];
+  tables.paymentCredit = [];
 });
+
+const oneOff = async () => {
+  const facts = await loadOneOffFacts(dbMock as never, { userId: ERHAN, orgId: ORG, matchId: MATCH });
+  return !!facts && isOneOffPlaceholder(facts);
+};
 
 const claim = () => markClaimedFriendAsPoolGuest(dbMock as never, { userId: ERHAN, orgId: ORG, matchId: MATCH, linkId: LINK });
 
 describe("the claimed friend is the link's pool guest", () => {
   it("before the fix's write he is an ordinary member: no guest DM (the incident)", async () => {
     expect(await guestMatchdayDms(game(), { now: AT_17, sentKeys: new Set() })).toEqual([]);
+  });
+
+  it("he is a one-off: no other game here, never seen in the group, no monthly or payment record", async () => {
+    expect(await oneOff()).toBe(true);
+  });
+
+  it("review 1: a manual-placeholder REGULAR with 10 past games is no one-off, stays an ordinary member, and is still a member after retirePastGuests", async () => {
+    Object.assign(tables.membership[0], { provisionallyAddedAt: null });
+    for (let i = 0; i < 10; i++) {
+      tables.attendance.push({ matchId: `past-${i}`, userId: ERHAN, status: "CONFIRMED", match: { activity: { orgId: ORG } } });
+      tables.match.push({ id: `past-${i}`, date: new Date(`2026-11-${10 + i}T20:00:00Z`), status: "COMPLETED" });
+    }
+    expect(await oneOff()).toBe(false);
+    // The confirm then claims his number only: no guest marks (pool/confirm.ts).
+    expect(isGuestMembership(tables.membership[0])).toBe(false);
+    await retirePastGuests(ORG, new Date("2026-12-16T09:00:00Z"));
+    expect(tables.membership[0].leftAt).toBeNull();
+  });
+
+  it("a game at ANOTHER club does not count against a one-off here", async () => {
+    tables.attendance.push({ matchId: "elsewhere", userId: ERHAN, status: "CONFIRMED", match: { activity: { orgId: "org-fnf" } } });
+    expect(await oneOff()).toBe(true);
+  });
+
+  it("a one-off claimed as the pool guest is retired the morning after, as any pool guest", async () => {
+    await claim();
+    await retirePastGuests(ORG, new Date("2026-12-16T09:00:00Z"));
+    expect(tables.membership[0].leftAt).not.toBeNull();
   });
 
   it("the claim writes the pool-guest marks, clears the review flag, keeps his place, and records the GuestPlace by the link", async () => {

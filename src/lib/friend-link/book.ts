@@ -21,7 +21,9 @@
  *   5. (Sutton FC, 14 Dec 2026) the link's named friend already on the
  *      list, because his code gave the organiser's name-only player his
  *      number (`pool/confirm.ts`, `placeholder-claim.ts`): his place is
- *      confirmed to him and the link spent, nothing written twice. Booked
+ *      confirmed to him and the link spent, nothing written twice. A
+ *      one-off's claim made him the link's pool guest and spent the link
+ *      for him already: that spent link is his booking (told once). Booked
  *      as a NEW player while a player whose name is like his is on the
  *      list: the organisers are asked once (`notifyFriendMaybeSame`), never
  *      merged by code.
@@ -43,6 +45,7 @@ import { friendBookedDm, friendGroupLine, friendNotBookedDm } from "./copy";
 import { loadFriendMatchFacts } from "./facts";
 import { loadBookedPlayers } from "./booked-players";
 import { isLinksNamedFriendOnList, maybeSamePeople } from "./placeholder-claim";
+import { isGuestMembership } from "../guest-membership";
 import { notifyFriendMaybeSame } from "../possible-duplicate-notice";
 import { friendBookingRefusal, friendLinkState, type FriendNotBooked } from "./rules";
 
@@ -88,8 +91,11 @@ export async function bookFriend(a: BookFriendArgs): Promise<BookFriendResult> {
 
 async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendResult> {
   const link = await db.friendLink.findUnique({ where: { id: a.linkId }, select: { id: true, orgId: true, matchId: true, issuedByUserId: true, friendName: true, usedAt: true, usedByUserId: true, outcome: true } });
-  // HIS link already: booked by an earlier message of his. Nothing more.
-  if (link?.usedAt && link.usedByUserId === a.userId && (link.outcome === "in" || link.outcome === "bench")) return { booked: link.outcome };
+  // HIS link already: booked by an earlier message of his, or spent for him
+  // by the confirm's claim of the organiser's name-only player (a one-off,
+  // now the link's pool guest: `pool/confirm.ts`, review of af0bd8de, 3).
+  // His booking: nothing written, he is told once (below, `tellHim`).
+  const spentForHim = !!link?.usedAt && link.usedByUserId === a.userId && (link.outcome === "in" || link.outcome === "bench") ? (link.outcome as "in" | "bench") : null;
   const facts = link ? await loadFriendMatchFacts(link.matchId) : null;
   const profile = link ? await friendPoolFacts(a.userId, link.orgId) : { language: null, displayName: null, blockedByClub: false };
   const lang = normaliseLang(profile.language ?? facts?.language);
@@ -99,6 +105,7 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
     await queueOnce(a.phone, friendNotBookedDm(lang, { reason, newToPool: a.newToPool, manageLink }), "friend-not-booked", `friend-not-booked:${a.linkId}:${a.userId}`);
     return { booked: false, reason };
   };
+  if (spentForHim && !facts) return { booked: spentForHim };
   if (!link || !facts) return refuse("failed");
 
   const issuerName = async () => (await db.user.findUnique({ where: { id: link.issuedByUserId }, select: { name: true } }))?.name ?? "";
@@ -128,29 +135,30 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
       ),
     );
   };
-  const [row, mem, me, placeByLink] = await Promise.all([
+  if (spentForHim) {
+    await markPoolActive(a.userId, now);
+    // Keyed per link: the DM goes once, whichever message asks again.
+    await tellHim(spentForHim);
+    return { booked: spentForHim };
+  }
+  const [row, mem, me] = await Promise.all([
     db.attendance.findUnique({ where: { matchId_userId: { matchId: link.matchId, userId: a.userId } }, select: { status: true } }),
     db.membership.findUnique({ where: { userId_orgId: { userId: a.userId, orgId: link.orgId } }, select: GUEST_DOOR_SELECT }),
     db.user.findUnique({ where: { id: a.userId }, select: { name: true } }),
-    db.guestPlace.findUnique({ where: { friendLinkId: link.id }, select: { userId: true, matchId: true } }),
   ]);
   const onList = row?.status === "CONFIRMED" || row?.status === "BENCH";
   const isIssuer = a.userId === link.issuedByUserId;
   // The link's named friend, already on the list: an organiser booked him by
-  // name and his code gave that player his number, making him this link's
-  // pool guest for the match (`pool/confirm.ts`, Sutton FC 14 Dec 2026).
-  // His place is confirmed to him, not refused as "already on the list";
-  // nothing is booked twice, and the group, told by
+  // name and his code gave that player his number (`pool/confirm.ts`,
+  // Sutton FC 14 Dec 2026). His place is confirmed to him, not refused as
+  // "already on the list"; nothing is booked twice, and the group, told by
   // the organiser already, hears nothing.
   const namedFriendOnList = isLinksNamedFriendOnList({
     friendName: link.friendName,
     userName: me?.name ?? null,
     isIssuer,
     onList,
-    // The claim made him this link's pool guest for this match (Kemal,
-    // 14 Dec 2026): his live guest marks, and his GuestPlace by this link.
-    guestByThisLink:
-      !!mem && !mem.leftAt && mem.guestVia === "pool" && mem.guestMatchId === link.matchId && placeByLink?.userId === a.userId && placeByLink.matchId === link.matchId,
+    ordinaryMember: !!mem && !mem.leftAt && !isGuestMembership(mem),
   });
   const refusal = friendBookingRefusal({
     linkState: friendLinkState({ used: !!link.usedAt, matchStatus: facts.status, isHistorical: facts.isHistorical, kickoff: facts.kickoff, now }),

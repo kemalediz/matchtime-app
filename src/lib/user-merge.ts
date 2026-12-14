@@ -119,6 +119,22 @@ export async function loadMergeSnapshot(tx: Tx, S: string, T: string): Promise<M
       subReminderDm: true,
     },
   });
+  // Where both are members of a club, each one's games there (any status):
+  // the one-off placeholder test of the membership combine (review of
+  // af0bd8de, 2). One read, over the shared clubs only.
+  const sharedOrgs = [...new Set(snap.memberships.filter((r) => r.userId === S).map((r) => r.orgId))].filter((o) =>
+    snap.memberships.some((r) => r.userId === T && r.orgId === o),
+  );
+  if (sharedOrgs.length > 0) {
+    const games: Array<{ userId: string; matchId: string; match: { activity: { orgId: string } } }> = await tx.attendance.findMany({
+      where: { userId: { in: [S, T] }, match: { activity: { orgId: { in: sharedOrgs } } } },
+      select: { userId: true, matchId: true, match: { select: { activity: { select: { orgId: true } } } } },
+    });
+    for (const r of snap.memberships) {
+      if (!sharedOrgs.includes(r.orgId)) continue;
+      r.matchIdsHere = [...new Set(games.filter((g) => g.userId === r.userId && g.match.activity.orgId === r.orgId).map((g) => g.matchId))];
+    }
+  }
   const srcOrgs = [...new Set(snap.memberships.filter((r) => r.userId === S).map((r) => r.orgId))];
   const alias = source.name ? aliasNorm(source.name) : null;
   if (alias && srcOrgs.length > 0) {
