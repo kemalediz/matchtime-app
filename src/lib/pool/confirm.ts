@@ -52,6 +52,7 @@ import { queue, queueOnce } from "./queue-once";
 import { bookFriend } from "../friend-link/book";
 import { loadBookedPlayers } from "../friend-link/booked-players";
 import { friendPlaceholderToClaim } from "../friend-link/placeholder-claim";
+import { friendLinkState } from "../friend-link/rules";
 import { claimFriendCode, confirmFriendWithProfile, friendCodeExpiresAt, friendCodeHandled, friendCodeSeen, releaseFriendCode, retryFriendBooking } from "./friend-confirm";
 import {
   codeReplyAllowed,
@@ -292,7 +293,7 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
     // an organiser already booked on that match under exactly the link's
     // name (Sutton FC, 14 Dec 2026): that player takes this number, so he
     // is never on the list twice (`friend-link/placeholder-claim.ts`).
-    const claimedId = target.kind === "new-account" && row.friendLinkId ? await claimFriendPlaceholder(tx, row.friendLinkId, phone) : null;
+    const claimedId = target.kind === "new-account" && row.friendLinkId ? await claimFriendPlaceholder(tx, row.friendLinkId, phone, now) : null;
     const userId =
       target.kind === "number-account"
         ? target.userId
@@ -324,9 +325,17 @@ async function confirm(profileId: string, code: string, phone: string, waMessage
  * number written on it (as an organiser sets one on the players page), or
  * null for today's new account. Only while it is still phoneless.
  */
-async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string): Promise<string | null> {
-  const link = await tx.friendLink.findUnique({ where: { id: linkId }, select: { orgId: true, matchId: true, friendName: true, issuedByUserId: true } });
-  if (!link?.friendName) return null;
+async function claimFriendPlaceholder(tx: Tx, linkId: string, phone: string, now: Date): Promise<string | null> {
+  const link = await tx.friendLink.findUnique({
+    where: { id: linkId },
+    select: { orgId: true, matchId: true, friendName: true, issuedByUserId: true, usedAt: true, match: { select: { status: true, isHistorical: true, date: true } } },
+  });
+  if (!link?.friendName || !link.match) return null;
+  // Only while the booking that follows can still use this link (review of
+  // 1ef9104e, 1): a link spent by somebody else, or a game kicked off,
+  // called off or over, writes nobody's number on anybody.
+  const state = friendLinkState({ used: !!link.usedAt, matchStatus: link.match.status, isHistorical: link.match.isHistorical, kickoff: link.match.date, now });
+  if (state !== "open") return null;
   const booked = await loadBookedPlayers(tx, { orgId: link.orgId, matchId: link.matchId });
   const claimId = friendPlaceholderToClaim({ friendName: link.friendName, issuedByUserId: link.issuedByUserId, booked });
   if (!claimId) return null;

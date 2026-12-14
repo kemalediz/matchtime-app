@@ -87,18 +87,25 @@ describe("isLinksNamedFriendOnList", () => {
   });
 });
 
-describe("maybeSamePeople", () => {
-  const booked = [
-    { userId: "u-ph", name: "Erhan Duran" },
-    { userId: "u-ph2", name: "Erhan Yilmaz" },
-    { userId: "u-ali", name: "Ali Khan" },
-    { userId: "u-new", name: "Erhan" },
-    { userId: "u-recai", name: "Erhan Recai" },
-  ];
-  it("the booked players whose whole or first name is like the link's or his own, never himself or the member", () => {
-    expect(maybeSamePeople({ friendName: "Erhan Duran", newName: "Erhan", newUserId: "u-new", issuedByUserId: "u-recai", booked }).map((p) => p.userId)).toEqual(["u-ph", "u-ph2"]);
+describe("maybeSamePeople (review 3: phoneless name-only placeholders, exact whole or first name)", () => {
+  const ask = (booked: ClubPlayerForClaim[], newName: string | null = "Erhan", friendName: string | null = "Erhan Duran") =>
+    maybeSamePeople({ friendName, newName, newUserId: "u-new", issuedByUserId: "u-recai", booked }).map((p) => p.userId);
+  it("a name-only placeholder with the link's whole name, or his first name: asked", () => {
+    expect(ask([ph()])).toEqual(["u-ph"]);
+    expect(ask([ph({ userId: "u-ph2", name: "Erhan Yilmaz" })])).toEqual(["u-ph2"]);
   });
-  it("nobody alike: nothing to ask", () => {
-    expect(maybeSamePeople({ friendName: "Zeki Demir", newName: "Zeki", newUserId: "u-new", issuedByUserId: "u-recai", booked })).toEqual([]);
+  it("a long-standing member with a phone is never asked about (Mohammed Ahmed vs Mohammed Rahman)", () => {
+    expect(ask([ph({ userId: "u-mr", name: "Mohammed Rahman", phoneNumber: "+447000", email: "mr@gmail.com", provisionallyAddedAt: null })], "Mohammed Ahmed", "Mohammed Ahmed")).toEqual([]);
+    expect(ask([ph({ phoneNumber: "+447000" })])).toEqual([]);
+  });
+  it("an ordinary account without a phone (not made from a name) is not asked about", () => {
+    expect(ask([ph({ email: "erhan@gmail.com", provisionallyAddedAt: null })])).toEqual([]);
+  });
+  it("a prefix is not a first name: \"Moh\" vs \"Mohammed\" is nobody", () => {
+    expect(ask([ph({ name: "Mohammed Khan" })], "Moh", "Moh")).toEqual([]);
+  });
+  it("never himself or the link's member; nobody alike: nothing to ask", () => {
+    expect(ask([ph({ userId: "u-new" }), ph({ userId: "u-recai" })])).toEqual([]);
+    expect(ask([ph({ name: "Ali Khan" })], "Zeki", "Zeki Demir")).toEqual([]);
   });
 });

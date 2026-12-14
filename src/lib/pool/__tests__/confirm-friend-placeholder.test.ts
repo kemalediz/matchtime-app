@@ -24,7 +24,14 @@ type BookedRow = {
   user: { id: string; name: string | null; phoneNumber: string | null; email: string; _count: { memberships: number } };
 };
 const state = vi.hoisted(() => ({
-  link: null as null | { orgId: string; matchId: string; friendName: string | null; issuedByUserId: string },
+  link: null as null | {
+    orgId: string;
+    matchId: string;
+    friendName: string | null;
+    issuedByUserId: string;
+    usedAt: Date | null;
+    match: { status: string; isHistorical: boolean; date: Date };
+  },
   booked: [] as BookedRow[],
   attendanceMatch: "" as string,
 }));
@@ -107,7 +114,14 @@ const send = async () => { const r = await handlePoolConfirmDm({ text: poolConfi
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.link = { orgId: ORG, matchId: MATCH, friendName: "Erhan Duran", issuedByUserId: "u-recai" };
+  state.link = {
+    orgId: ORG,
+    matchId: MATCH,
+    friendName: "Erhan Duran",
+    issuedByUserId: "u-recai",
+    usedAt: null,
+    match: { status: "UPCOMING", isHistorical: false, date: new Date("2026-12-15T20:00:00Z") },
+  };
   state.booked = [placeholderRow()];
   state.attendanceMatch = MATCH;
 });
@@ -154,6 +168,27 @@ describe("a friend link's code from a new number", () => {
     await send();
     expect(dbMock.tx.user.updateMany).not.toHaveBeenCalled();
     expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("review 1: the link already used by someone else, the placeholder added later: no claim, nothing written", async () => {
+    state.link = { ...state.link!, usedAt: new Date("2026-12-14T12:00:00Z") };
+    await send();
+    expect(dbMock.tx.user.updateMany).not.toHaveBeenCalled();
+    expect(dbMock.tx.user.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("review 1: the game kicked off, was called off or is historical: no claim", async () => {
+    for (const match of [
+      { status: "UPCOMING", isHistorical: false, date: new Date("2026-12-14T19:00:00Z") },
+      { status: "CANCELLED", isHistorical: false, date: new Date("2026-12-15T20:00:00Z") },
+      { status: "UPCOMING", isHistorical: true, date: new Date("2026-12-15T20:00:00Z") },
+      { status: "COMPLETED", isHistorical: false, date: new Date("2026-12-15T20:00:00Z") },
+    ]) {
+      vi.clearAllMocks();
+      state.link = { ...state.link!, match };
+      await send();
+      expect(dbMock.tx.user.updateMany, JSON.stringify(match)).not.toHaveBeenCalled();
+    }
   });
 
   it("a link with no name (\"+1\"): no claim", async () => {

@@ -7,7 +7,9 @@
  * late by the club's cut-off (`pullOutResult`, a late cancel counts on his
  * record as for any pool guest); the normal drop flow (`cancelAttendance`
  * through `withdrawFriendGuest`, the bench offer included); the players'
- * group told once, like any OUT; and one DM to him. Never throws.
+ * group told once, like any OUT; and one DM to him. A place he holds as an
+ * ordinary member (his code claimed the organiser's name-only player) is
+ * dropped as a member's own OUT instead (`pullOutMemberPlace`). Never throws.
  */
 import { db } from "../db";
 import { tellClubAboutGuest } from "../guest-notice";
@@ -22,11 +24,21 @@ import { queueOnce } from "../pool/queue-once";
 import { pullOutResult } from "../pool/round-rules";
 import { FRIEND_GUEST_NOTICE_KIND } from "./book";
 import { friendGroupOutLine, friendOutDm } from "./copy";
-import { loadFriendMatchFacts } from "./facts";
+import { loadFriendMatchFacts, type FriendMatchFacts } from "./facts";
+import { applyOutOfBandSelfAttendance } from "../out-of-band-self-attendance";
+import { isGuestMembership } from "../guest-membership";
+import { gameNameFor } from "../match-format-title";
+import { dayCommaTimeLabel } from "../i18n/dates";
 
 export type FriendPullOut = "out" | "not-held" | "started";
 
-export async function pullOutOfFriendPlace(a: { linkId: string; userId: string; now?: Date }): Promise<FriendPullOut> {
+export async function pullOutOfFriendPlace(a: {
+  linkId: string;
+  userId: string;
+  now?: Date;
+  /** How he said it: the link's page ("app", the default) or a DM. */
+  via?: "app" | "dm";
+}): Promise<FriendPullOut> {
   const now = a.now ?? new Date();
   try {
     const link = await db.friendLink.findUnique({ where: { id: a.linkId }, select: { id: true, orgId: true, matchId: true, issuedByUserId: true, usedByUserId: true } });
@@ -37,7 +49,7 @@ export async function pullOutOfFriendPlace(a: { linkId: string; userId: string; 
     if (!live || now.getTime() >= facts.kickoff.getTime()) return "started";
     const cutoff = askWindows(facts.kickoff, (await loadPartnerAskSettings(link.orgId))?.cutoffHours ?? PARTNER_ASK_CUTOFF_DEFAULT_HOURS).postBy;
     const done = await withdrawFriendGuest({ userId: a.userId, matchId: link.matchId, orgId: link.orgId, linkId: link.id, result: pullOutResult({ now, cutoff }), now });
-    if (!done) return "not-held";
+    if (!done) return await pullOutMemberPlace(link, a.userId, facts, a.via ?? "app", now);
     await markPoolActive(a.userId, now);
 
     const [profile, issuer, user] = await Promise.all([
@@ -62,4 +74,47 @@ export async function pullOutOfFriendPlace(a: { linkId: string; userId: string; 
     console.error(`[friend-link] link ${a.linkId}: pull-out by ${a.userId} failed:`, err instanceof Error ? err.message : "failed");
     return "not-held";
   }
+}
+
+/**
+ * HIS PLACE IS A MEMBER'S (review of 1ef9104e, 2). His code claimed the
+ * organiser's name-only player already on the list (Sutton FC, 14 Dec 2026,
+ * `pool/confirm.ts`), so he holds an ordinary member's place, which the
+ * guest withdrawal above never touches. It is dropped exactly as a member's
+ * own OUT by DM is (`applyOutOfBandSelfAttendance`: the drop with its bench
+ * fill, his ack in the club's words, the group line), never as a guest's.
+ * Only his own ordinary membership's CONFIRMED or BENCH place.
+ */
+async function pullOutMemberPlace(
+  link: { id: string; orgId: string; matchId: string },
+  userId: string,
+  facts: FriendMatchFacts,
+  via: "app" | "dm",
+  now: Date,
+): Promise<FriendPullOut> {
+  const [mem, row] = await Promise.all([
+    db.membership.findUnique({ where: { userId_orgId: { userId, orgId: link.orgId } }, select: { leftAt: true, guestMatchId: true, guestFromOrgId: true, guestVia: true } }),
+    db.attendance.findUnique({ where: { matchId_userId: { matchId: link.matchId, userId } }, select: { status: true } }),
+  ]);
+  if (!mem || mem.leftAt || isGuestMembership(mem)) return "not-held";
+  if (row?.status !== "CONFIRMED" && row?.status !== "BENCH") return "not-held";
+  const [match, user] = await Promise.all([
+    db.match.findUnique({ where: { id: link.matchId }, select: { maxPlayers: true, activity: { select: { name: true, org: { select: { openSquad: true } } } } } }),
+    db.user.findUnique({ where: { id: userId }, select: { phoneNumber: true } }),
+  ]);
+  const applied = await applyOutOfBandSelfAttendance({
+    userId,
+    matchId: link.matchId,
+    orgId: link.orgId,
+    decision: "out",
+    matchName: match ? gameNameFor(match.activity.name, match.maxPlayers, match.activity.org.openSquad) : facts.club,
+    matchWhen: dayCommaTimeLabel(facts.language, facts.kickoff),
+    lang: facts.language,
+    source: via,
+    replyPhone: user?.phoneNumber?.replace(/^\+/, "") ?? null,
+  });
+  if (applied.failed || applied.status !== "DROPPED") return "not-held";
+  await markPoolActive(userId, now);
+  console.log(`[friend-link] link ${link.id}: ${userId} gave a member's place back (${via})`);
+  return "out";
 }

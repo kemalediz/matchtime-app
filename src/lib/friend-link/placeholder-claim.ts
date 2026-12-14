@@ -24,7 +24,6 @@
  * like his (`maybeSamePeople`). Nothing is merged by code.
  */
 import { normaliseName } from "../name-normalise";
-import { matchNames } from "../placeholder-link-rules";
 
 /** Same whole name, folded. A name that folds to under 2 letters is nobody. */
 export function sameFullName(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -97,19 +96,26 @@ export function friendPlaceholderToClaim(args: {
 
 /**
  * A friend booked as a NEW player: the players already on that match who
- * may be him, by the link's name or his own (whole name, or the same first
- * name, the rule of `placeholder-link-rules.ts` `matchNames`). Only a
- * question to the organisers; never merged.
+ * may be him. Only phoneless players made from a name alone (a real member
+ * with a number is a person of his own, review of 1ef9104e, 3), whose whole
+ * name, or exact first name, is the link's or his own. Never a prefix. Only
+ * a question to the organisers; never merged.
  */
 export function maybeSamePeople(args: {
   friendName: string | null;
   newName: string | null;
   newUserId: string;
   issuedByUserId: string;
-  booked: ReadonlyArray<{ userId: string; name: string | null }>;
+  booked: readonly ClubPlayerForClaim[];
 }): Array<{ userId: string; name: string }> {
-  const names = [args.friendName, args.newName];
+  const keys = [args.friendName, args.newName].filter((n): n is string => !!n).map(normaliseName).filter((k) => k.length >= 2);
+  const first = (k: string) => k.split(" ")[0] ?? "";
+  const alike = (name: string) => {
+    const k = normaliseName(name);
+    return k.length >= 2 && keys.some((x) => x === k || first(x) === first(k));
+  };
   return args.booked
-    .filter((p) => p.userId !== args.newUserId && p.userId !== args.issuedByUserId && !!p.name && matchNames(names, [p.name]) !== null)
+    .filter((p) => p.userId !== args.newUserId && p.userId !== args.issuedByUserId)
+    .filter((p) => !p.phoneNumber && isNameOnlyPlaceholder(p) && !!p.name && alike(p.name))
     .map((p) => ({ userId: p.userId, name: p.name as string }));
 }

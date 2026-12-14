@@ -569,7 +569,7 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
  */
 async function actOnFriendPlace(action: ReplyAction, linkId: string, c: ActCtx): Promise<PoolReplyAnswer> {
   if (action.kind === "pull-out" || action.kind === "decline") {
-    await pullOutOfFriendPlace({ linkId, userId: c.userId, now: c.now });
+    await pullOutOfFriendPlace({ linkId, userId: c.userId, now: c.now, via: "dm" });
     return "pool-reply-pull-out";
   }
   if (!(await once(`pool-reply:friend:${linkId}:tap`))) return null;
