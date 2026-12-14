@@ -286,7 +286,7 @@ export function skipReason(msg: WAMessage): string {
     // per-outcome tally stays small. The driver adds the target id.
     if (type === "secretEncryptedMessage") {
       const secret = readSecretEncrypted(msg);
-      return `${type} (secretEncType=${secret?.encType ?? "UNKNOWN"}) is not a type this bot reads`;
+      return `${type} (secretEncType=${secret?.encType ?? "unreadable"}) is not a type this bot reads`;
     }
     if (type === "conversation" || type === "extendedTextMessage") return "an empty text";
     return `${type} is not a type this bot reads`;
