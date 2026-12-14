@@ -86,6 +86,42 @@ describe("closing or cancelling the club's ask", () => {
     expect(dbMock.poolOffer.count.mock.calls[0][0].where).toEqual({ platformJobId: "j-list", outcome: null });
   });
 
+  it("review item 9: the organiser's cancel also cancels a queued pool-reply DM carrying one offer of that ask (refId = the offer)", async () => {
+    dbMock.poolAsk.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => (where.via === "player" ? [] : [{ id: "club-ask" }]));
+    dbMock.poolOffer.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.poolAskId === "club-ask" && where.outcome === null
+        ? [
+            { id: "wave-o", userId: "zed", sentAt: null, platformJobId: "j-wave" },
+            { id: "dm-o", userId: "adam", sentAt: null, platformJobId: "j-dm" },
+          ]
+        : [],
+    );
+    // Only "pool-reply" jobs are read back: the wave's own is a "pool-offer" job.
+    dbMock.platformJob.findMany.mockImplementation(async ({ where }: { where: { purpose: string } }) => (where.purpose === "pool-reply" ? [{ id: "j-dm", refId: "dm-o" }] : []));
+    expect(await cancelPoolAsk({ orgId: "sutton", matchId: "m1", roundKey: "r1", now: NOW })).toBe(1);
+    const calls = jobs.cancelQueuedPlatformDms.mock.calls.map((c) => (c as unknown as [{ purposes: string[]; refIds: string[] }])[0]);
+    expect(calls).toContainEqual(expect.objectContaining({ purposes: ["pool-offer"], refIds: ["wave-o", "dm-o"] }));
+    expect(calls).toContainEqual(expect.objectContaining({ purposes: ["pool-reply"], refIds: ["dm-o"] }));
+    expect(dbMock.platformJob.findMany.mock.calls[0][0].where).toMatchObject({ id: { in: ["j-wave", "j-dm"] }, purpose: "pool-reply", status: { in: ["queued", "claimed"] } });
+  });
+
+  it("review item 9: closing a player's own ask (the organiser's yes) cancels his queued 'club said yes' DM too", async () => {
+    dbMock.poolOffer.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.poolAskId === "his-ask" && where.outcome === null ? [{ id: "yes-o", userId: "adam", sentAt: null, platformJobId: "j-yes" }] : [],
+    );
+    dbMock.platformJob.findMany.mockResolvedValue([{ id: "j-yes", refId: "yes-o" }]);
+    await closePoolAsk("club-ask", "organiser-cancelled", NOW);
+    expect(jobs.cancelQueuedPlatformDms).toHaveBeenCalledWith(expect.objectContaining({ purposes: ["pool-reply"], refIds: ["yes-o"] }));
+  });
+
+  it("an offer that already reached him: no DM cancelled (it went)", async () => {
+    dbMock.poolOffer.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.poolAskId === "club-ask" && where.outcome === null ? [{ id: "dm-o", userId: "adam", sentAt: NOW, platformJobId: "j-dm" }] : [],
+    );
+    await closePoolAsk("club-ask", "organiser-cancelled", NOW);
+    expect(jobs.cancelQueuedPlatformDms).not.toHaveBeenCalled();
+  });
+
   it("a list DM that still carries a live game is not cancelled", async () => {
     dbMock.poolOffer.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
       where.poolAskId === "club-ask" && where.outcome === null ? [{ id: "o1", userId: "adam", sentAt: null, platformJobId: "j-list" }] : [],

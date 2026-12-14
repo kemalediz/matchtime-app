@@ -16,15 +16,41 @@ const world = vi.hoisted(() => ({
   sent: [] as Row[],
   jobs: [] as Row[],
   modelCalls: [] as string[],
+  matches: [] as Row[],
+  attendance: [] as Row[],
+  poolOpen: true,
+  qaPicks: [] as Array<string | null>,
 }));
+
+// The pool's master switch as the request resolves it (review item 5).
+vi.mock("@/lib/pool/switch-env", () => ({
+  poolEnvForApiRequest: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
+  poolEnvForRequest: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
+  resolvePoolEnv: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
+}));
+
+// The scoped Q&A's club, recorded (the real pick: a booked guest's is his guest club).
+vi.mock("@/lib/dm-qa", async (orig) => {
+  const real = await orig<typeof import("@/lib/dm-qa")>();
+  return {
+    ...real,
+    pickQaOrgAndQuote: async (...a: Parameters<typeof real.pickQaOrgAndQuote>) => {
+      const r = await real.pickQaOrgAndQuote(...a);
+      world.qaPicks.push(r.orgId);
+      return r;
+    },
+  };
+});
 
 vi.mock("@/lib/db", () => {
   const matchWhere = (row: Row, where: Row | undefined): boolean =>
     !where ||
     Object.entries(where).every(([k, cond]) => {
       if (k === "OR") return (cond as Row[]).some((w) => matchWhere(row, w));
+      if (k === "matchId_userId") return row.matchId === (cond as Row).matchId && row.userId === (cond as Row).userId;
       if (cond && typeof cond === "object" && !(cond instanceof Date)) {
         const c = cond as Row;
+        if ("not" in c && Object.keys(c).length === 1) return (row[k] ?? null) !== c.not;
         if ("in" in c) return (c.in as unknown[]).includes(row[k]);
         if ("startsWith" in c) return String(row[k] ?? "").startsWith(String(c.startsWith));
         return false;
@@ -36,6 +62,8 @@ vi.mock("@/lib/db", () => {
     membership: () => world.memberships,
     poolProfile: () => world.poolProfiles,
     sentNotification: () => world.sent,
+    match: () => world.matches,
+    attendance: () => world.attendance,
   };
   const handler = (model: string, method: string) => async (a: Row = {}) => {
     const rows = tables[model]?.() ?? [];
@@ -162,7 +190,8 @@ afterAll(() => {
   }
 });
 beforeEach(() => {
-  for (const k of ["users", "memberships", "poolProfiles", "sent", "jobs", "modelCalls"] as const) world[k].length = 0;
+  for (const k of ["users", "memberships", "poolProfiles", "sent", "jobs", "modelCalls", "matches", "attendance", "qaPicks"] as const) world[k].length = 0;
+  world.poolOpen = true;
   pool.intent = "play";
   pool.answerDmGames.mockClear();
 });
@@ -195,5 +224,38 @@ describe("Adam's DM, on the list, in no club, holding no offer", () => {
     world.poolProfiles.push({ id: "p-adam", userId: "adam", status: "active", language: "en", maxMiles: 1, user: { phoneNumber: `+${STRANGER}` }, availability: [], sports: [] });
     expect(await answer(dm({ body: "any games?" }))).toEqual({ ok: true, ignored: "no-open-survey" });
     expect(pool.answerDmGames).not.toHaveBeenCalled();
+  });
+});
+
+describe("review items 4 and 5: today's path is kept", () => {
+  it("a booked guest (an organiser added him for a game to come): his question goes to his guest club's Q&A, never the new screens", async () => {
+    adamOnTheList();
+    world.memberships.push({ id: "g1", userId: "adam", orgId: "o1", leftAt: null, guestMatchId: "m-guest" });
+    world.matches.push({ id: "m-guest", date: new Date(Date.now() + 86_400_000), status: "UPCOMING", isHistorical: false });
+    world.attendance.push({ matchId: "m-guest", userId: "adam", status: "CONFIRMED" });
+    for (const intent of ["question", "play"]) {
+      pool.intent = intent;
+      const out = await answer(dm({ body: "where do I park?" }));
+      expect(String(out.handled ?? "")).not.toMatch(/^pool-dm/);
+    }
+    expect(pool.answerDmGames).not.toHaveBeenCalled();
+    expect(world.jobs.filter((j) => j.purpose === "pool-reply")).toEqual([]);
+    expect(welcomeJobs()).toEqual([]);
+    // The scoped Q&A picked his guest club (`liveGuestGames`), as before T606.
+    expect(world.qaPicks).toContain("o1");
+  });
+
+  it("the pool's master switch off: no games, no can't-help, no switched-off line, no welcome", async () => {
+    world.poolOpen = false;
+    adamOnTheList();
+    for (const intent of ["play", "question"]) {
+      pool.intent = intent;
+      const out = await answer(dm({ body: "Can you sign me up for this?" }));
+      expect(String(out.handled ?? "")).not.toMatch(/^pool-dm|stranger-welcome/);
+    }
+    world.poolProfiles[0].status = "stopped";
+    expect(String((await answer(dm({ body: "any games?" }))).handled ?? "")).not.toMatch(/^pool-dm/);
+    expect(pool.answerDmGames).not.toHaveBeenCalled();
+    expect(world.jobs).toEqual([]);
   });
 });

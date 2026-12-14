@@ -14,7 +14,7 @@ const dbMock = vi.hoisted(() => ({
   friendLink: { findMany: vi.fn(async () => []) },
   platformJob: { findMany: vi.fn() },
   attendance: { findMany: vi.fn() },
-  membership: { findFirst: vi.fn() },
+  membership: { findFirst: vi.fn(), count: vi.fn() },
   botJob: { count: vi.fn() },
   sentNotification: { create: vi.fn() },
 }));
@@ -92,6 +92,7 @@ beforeEach(() => {
   ]);
   dbMock.attendance.findMany.mockResolvedValue([]);
   dbMock.membership.findFirst.mockResolvedValue(null);
+  dbMock.membership.count.mockResolvedValue(0);
   dbMock.botJob.count.mockResolvedValue(0);
   dbMock.sentNotification.create.mockResolvedValue({});
   writers.acceptOffer.mockResolvedValue("in");
@@ -105,7 +106,9 @@ beforeEach(() => {
   dmGames.claimDmReplySlot.mockResolvedValue(true);
 });
 
-const fromHim = { userId: "ali", phone: HIS, now: NOW, waMessageId: "wamid-1" };
+// The pool's master switch, resolved for the request (`switch-env.ts`): on.
+const POOL_ON = { MT_POOL_OPEN: "1" };
+const fromHim = { userId: "ali", phone: HIS, now: NOW, waMessageId: "wamid-1", env: POOL_ON };
 
 describe("what is loaded, and when the reader is asked", () => {
   it("a club member with nothing delivered and no question about his times: null, and no model", async () => {
@@ -162,7 +165,7 @@ describe("each answer goes through the tap link's own writers", () => {
   it("a yes from his own number: acceptOffer by words; the match details DM is acceptOffer's", async () => {
     reading("accept");
     expect(await answerPoolOfferReply({ ...fromHim, text: "yes please" })).toBe("pool-reply-accept");
-    expect(writers.acceptOffer).toHaveBeenCalledWith("new", NOW, undefined, "words");
+    expect(writers.acceptOffer).toHaveBeenCalledWith("new", NOW, POOL_ON, "words");
     expect(queue.queuePlatformDm).not.toHaveBeenCalled();
     expect(dbMock.poolProfile.updateMany).toHaveBeenCalled();
   });
@@ -395,6 +398,49 @@ describe("his own DM with no live offer (T606, 14 Dec 2026)", () => {
     expect(await answerPoolOfferReply({ ...fromHim, text: "any games?" })).toBeNull();
     expect(reader.readPoolReply).not.toHaveBeenCalled();
   });
+
+  // Review item 4: a booked guest keeps today's path (his guest club's Q&A).
+  // His words may still be read for his times (as before T606, `detailsInScope`); a play or a question is not answered here.
+  it("a booked guest (a live guest membership, e.g. added by an organiser) carries on to his club's Q&A", async () => {
+    dbMock.membership.count.mockResolvedValue(1);
+    for (const intent of ["play", "question"]) {
+      reading(intent);
+      expect(await answerPoolOfferReply({ ...fromHim, text: "where do I park?" })).toBeNull();
+    }
+    expect(dbMock.membership.count.mock.calls[0][0].where).toMatchObject({ userId: "ali", leftAt: null, guestMatchId: { not: null } });
+    expect(dmGames.answerDmGames).not.toHaveBeenCalled();
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  // Review item 5: the pool's master switch.
+  it("the pool's master switch off, or never resolved: carries on as before, nothing said", async () => {
+    for (const env of [{ MT_POOL_OPEN: "0" }, {}, undefined]) {
+      reading("play");
+      expect(await answerPoolOfferReply({ ...fromHim, env, text: "any games?" })).toBeNull();
+    }
+    dbMock.poolProfile.findUnique.mockResolvedValue({ status: "stopped", language: "en", user: { phoneNumber: `+${HIS}` } });
+    expect(await answerPoolOfferReply({ ...fromHim, env: { MT_POOL_OPEN: "0" }, text: "any games?" })).toBeNull();
+    expect(dmGames.answerDmGames).not.toHaveBeenCalled();
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  // Review item 7: only from his own number.
+  it("a sender not proved to be him (a LID, no number, or another number): no games, no can't-help, no switched-off line", async () => {
+    for (const phone of [null, "123456789012345@lid", "447700900222"]) {
+      reading("play");
+      expect(await answerPoolOfferReply({ ...fromHim, phone, senderAltPhone: null, text: "sign me up" })).toBeNull();
+      reading("question");
+      expect(await answerPoolOfferReply({ ...fromHim, phone, senderAltPhone: null, text: "women's team?" })).toBeNull();
+    }
+    expect(dmGames.answerDmGames).not.toHaveBeenCalled();
+    expect(dmGames.claimDmReplySlot).not.toHaveBeenCalled();
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("the envelope's alternate phone being his is proof enough", async () => {
+    reading("play");
+    expect(await answerPoolOfferReply({ ...fromHim, phone: "123456789012345@lid", senderAltPhone: HIS, text: "sign me up" })).toBe("pool-dm-games");
+  });
 });
 
 describe("a number from a numbered list of games (T606)", () => {
@@ -407,12 +453,12 @@ describe("a number from a numbered list of games (T606)", () => {
     reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 2 });
     expect(await answerPoolOfferReply({ ...fromHim, text: "2" })).toBe("pool-reply-accept");
     expect(reader.readPoolReply.mock.calls[0][1].offers).toHaveLength(1);
-    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, undefined, "words");
+    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, POOL_ON, "words");
   });
   it("QUOTING the list (every game shares its message): '2' still takes the second, never the first", async () => {
     reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 2 });
     expect(await answerPoolOfferReply({ ...fromHim, text: "2", quotedId: "wa-list" })).toBe("pool-reply-accept");
-    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, undefined, "words");
+    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, POOL_ON, "words");
   });
   it("QUOTING the list with a plain yes: asks which, books nothing", async () => {
     reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 0 });

@@ -128,42 +128,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "go": {
     "fetches": [],
@@ -1957,42 +1926,11 @@ THE MESSAGE (from Kemal, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "progress": {
     "fetches": [],
@@ -2924,42 +2862,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -3040,42 +2947,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -4087,42 +3963,11 @@ THE MESSAGE (from Rafi, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -4962,42 +4807,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-07T10:00:00.000Z chat": {
     "fetches": [],
@@ -5048,42 +4862,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-07T10:00:00.000Z go": {
     "fetches": [],
@@ -5787,42 +5570,11 @@ THE MESSAGE (from Rafi, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-07T10:00:00.000Z progress": {
     "fetches": [],
@@ -6379,42 +6131,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -6446,42 +6167,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -6877,42 +6567,11 @@ THE MESSAGE (from Owen, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -7085,42 +6744,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -7176,42 +6804,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -7919,42 +7516,11 @@ THE MESSAGE (from Owen, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -8509,42 +8075,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -8626,42 +8161,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -10455,42 +9959,11 @@ THE MESSAGE (from Kemal, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -11371,42 +10844,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-10T18:00:00.000Z chat": {
     "fetches": [],
@@ -11483,42 +10925,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-10T18:00:00.000Z go": {
     "fetches": [],
@@ -13312,42 +12723,11 @@ THE MESSAGE (from Kemal, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-10T18:00:00.000Z progress": {
     "fetches": [],
@@ -14228,42 +13608,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -14345,42 +13694,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -16174,42 +15492,11 @@ THE MESSAGE (from Kemal, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -17090,42 +16377,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;
@@ -17207,42 +16463,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z go": {
     "fetches": [],
@@ -18620,42 +17845,11 @@ THE MESSAGE (from Davide, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-04T12:00:00.000Z progress": {
     "fetches": [],
@@ -19713,42 +18907,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-13T12:00:00.000Z chat": {
     "fetches": [],
@@ -19799,42 +18962,11 @@ cheers mate",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-13T12:00:00.000Z go": {
     "fetches": [],
@@ -21522,42 +20654,11 @@ THE MESSAGE (from Davide, who tagged the bot):
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
   "2026-11-13T12:00:00.000Z progress": {
     "fetches": [],
@@ -22270,42 +21371,11 @@ stop sending me rating messages",
     "fetches": [],
     "model": [],
     "response": {
-      "handled": "stranger-welcome",
+      "ignored": "unknown-sender",
       "ok": true,
     },
     "status": 200,
-    "writes": [
-      {
-        "args": {
-          "data": {
-            "key": "stranger-welcome:447700900777:1",
-            "kind": "stranger-welcome",
-          },
-        },
-        "call": "sentNotification.create",
-      },
-      {
-        "args": {
-          "data": {
-            "channel": "baileys",
-            "kind": "dm",
-            "phone": "447700900777",
-            "purpose": "stranger-welcome",
-            "refId": null,
-            "sendAfter": null,
-            "status": "queued",
-            "text": "👋 Hi, this is MatchTime.
-
-MatchTime keeps a free player list for people who want a game.
-
-How it works: tell us your area and the days you play. When a game near you needs a player, MatchTime messages you.
-
-Join the list here: https://matchtime.ai/play?src=dm",
-          },
-        },
-        "call": "platformJob.create",
-      },
-    ],
+    "writes": [],
   },
 }
 `;

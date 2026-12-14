@@ -26,13 +26,20 @@ describe("who may be answered at all", () => {
     expect(strangerWelcomeAddress({ phone: "447700900777", botNumbers: BOTS })).toEqual({ ok: true, digits: "447700900777", numbers: ["447700900777"] });
   });
 
-  it("the envelope's alternate phone when the chat id gave none, and both numbers are kept for the checks", () => {
+  it("the envelope's alternate phone when the chat id gave none; the same number twice is one number", () => {
     expect(strangerWelcomeAddress({ phone: "", altPhone: "905321234567", botNumbers: BOTS })).toEqual({ ok: true, digits: "905321234567", numbers: ["905321234567"] });
-    expect(strangerWelcomeAddress({ phone: "447700900777", altPhone: "447700900778", botNumbers: BOTS })).toEqual({
-      ok: true,
-      digits: "447700900777",
-      numbers: ["447700900777", "447700900778"],
-    });
+    expect(strangerWelcomeAddress({ phone: "447700900777", altPhone: "+44 7700 900777", botNumbers: BOTS })).toEqual({ ok: true, digits: "447700900777", numbers: ["447700900777"] });
+  });
+
+  it("two different numbers on one envelope: unsure who he is, so nobody is answered (review item 6)", () => {
+    expect(strangerWelcomeAddress({ phone: "447700900777", altPhone: "447700900778", botNumbers: BOTS })).toEqual({ ok: false, why: "unsure" });
+  });
+
+  it("a 'phone' that is really his LID is not a number to answer (review item 6)", () => {
+    expect(strangerWelcomeAddress({ phone: "123456789012345", lid: "123456789012345@lid", botNumbers: BOTS })).toEqual({ ok: false, why: "not-a-person" });
+    expect(strangerWelcomeAddress({ phone: "", altPhone: "123456789012345", lid: "123456789012345:12@lid", botNumbers: BOTS })).toEqual({ ok: false, why: "not-a-person" });
+    // A LID that is not his number changes nothing.
+    expect(strangerWelcomeAddress({ phone: "447700900777", lid: "123456789012345@lid", botNumbers: BOTS }).ok).toBe(true);
   });
 
   it("no usable phone (an @lid sender with no resolved number): nobody to answer", () => {
@@ -66,7 +73,7 @@ describe("who may be answered at all", () => {
 });
 
 describe("who is a stranger", () => {
-  const none = { liveMemberships: 0, poolProfiles: 0, organiserRecords: 0 };
+  const none = { liveMemberships: 0, poolProfiles: 0, organiserRecords: 0, signUpCodes: 0, usersNeverInAClub: 0, aliasMatches: 0 };
 
   it("nothing of any kind on record: a stranger", () => {
     expect(isStranger(none)).toBe(true);
@@ -82,6 +89,18 @@ describe("who is a stranger", () => {
 
   it("an organiser mid club connect or setup is not a stranger", () => {
     expect(isStranger({ ...none, organiserRecords: 1 })).toBe(false);
+  });
+
+  it("a web sign-up code ever asked for his number (PhoneOtp, used or not) is not a stranger (review item 6)", () => {
+    expect(isStranger({ ...none, signUpCodes: 1 })).toBe(false);
+  });
+
+  it("a User row that was never in any club (mid sign-up or setup on the web) is not a stranger (review item 6)", () => {
+    expect(isStranger({ ...none, usersNeverInAClub: 1 })).toBe(false);
+  });
+
+  it("his LID known from a club connect or a group add is not a stranger (review item 6)", () => {
+    expect(isStranger({ ...none, aliasMatches: 1 })).toBe(false);
   });
 });
 

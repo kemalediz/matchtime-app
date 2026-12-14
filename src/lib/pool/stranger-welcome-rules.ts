@@ -5,12 +5,16 @@
  *
  *   - Who may be answered at all: a person's own number, as digits. Never a
  *     group, a status broadcast, a newsletter or channel, any other JID, a
- *     sender with no usable phone (an @lid nobody resolved), or MatchTime's
- *     own numbers.
+ *     sender with no usable phone (an @lid nobody resolved), a "phone" that
+ *     is really his LID, or MatchTime's own numbers. Two different numbers
+ *     on one envelope: unsure who he is, so nobody (review item 6).
  *   - Who is a stranger: no live club membership of any kind (ordinary or
  *     guest), no player list profile in any status and no pending sign-up
- *     for his number, and no club connect or setup under way as organiser.
- *     Decided on those facts alone, whatever he wrote (no classification).
+ *     for his number, no web sign-up code ever asked for his number, no
+ *     User row that was never in a club (mid sign-up or setup on the web),
+ *     no club connect or setup under way as organiser, and his LID not
+ *     known from one. Decided on those facts alone, whatever he wrote (no
+ *     classification). When unsure, silence (review item 6).
  *   - The language: Turkish for a +90 number, else English. A stranger has
  *     no club or profile language to go by.
  *   - At most one welcome per number per ROLLING 7 days. Each welcome
@@ -22,13 +26,14 @@
 import { normaliseLang, type Lang } from "../i18n/lang";
 import { poolStrangerCopy } from "../i18n/pool-stranger";
 import { e164Digits } from "../phone";
+import { lidDigits } from "../connect-dm-rules";
 
 export const STRANGER_WELCOME_KIND = "stranger-welcome";
 export const STRANGER_WELCOME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type StrangerAddress =
   | { ok: true; digits: string; numbers: string[] }
-  | { ok: false; why: "no-phone" | "not-a-person" | "own-number" };
+  | { ok: false; why: "no-phone" | "not-a-person" | "own-number" | "unsure" };
 
 /** Anything that is a WhatsApp address rather than a phone: a JID of any
  *  kind (group, broadcast, newsletter, lid, user), or an old-style group
@@ -40,20 +45,24 @@ function looksLikeJid(raw: string): boolean {
 /**
  * The number a welcome may go to: `phone` (the chat id's, or the contact
  * record's), else the envelope's alternate phone. `numbers` is every
- * usable number the envelope carried, for the stranger checks: a person
- * known by either is not a stranger.
+ * usable number the envelope carried (one, or it is refused as unsure),
+ * for the stranger checks. `lid`: the envelope's LID, when it had one.
  */
 export function strangerWelcomeAddress(p: {
   phone?: string | null;
   altPhone?: string | null;
+  lid?: string | null;
   botNumbers: ReadonlyArray<string | null | undefined>;
 }): StrangerAddress {
   const raws = [p.phone, p.altPhone].map((r) => (typeof r === "string" ? r.trim() : "")).filter(Boolean);
   if (raws.some(looksLikeJid)) return { ok: false, why: "not-a-person" };
+  const lid = lidDigits(p.lid);
+  if (lid && raws.some((r) => r.replace(/\D/g, "") === lid)) return { ok: false, why: "not-a-person" };
   const numbers = [...new Set(raws.map((r) => e164Digits(r)).filter((d): d is string => !!d))];
   if (numbers.length === 0) return { ok: false, why: "no-phone" };
   const own = new Set(p.botNumbers.map((n) => (n ? e164Digits(n) : null)).filter(Boolean));
   if (numbers.some((n) => own.has(n))) return { ok: false, why: "own-number" };
+  if (numbers.length > 1) return { ok: false, why: "unsure" };
   return { ok: true, digits: numbers[0], numbers };
 }
 
@@ -66,10 +75,24 @@ export interface StrangerFacts {
   poolProfiles: number;
   /** Club connects and setup sessions he is the organiser of. */
   organiserRecords: number;
+  /** Web sign-up codes ever asked for his number (`PhoneOtp`, used or not). */
+  signUpCodes: number;
+  /** Users found for him that were never in any club (no membership row at
+   *  all): mid sign-up or club setup on the web. */
+  usersNeverInAClub: number;
+  /** Records that know his LID (a club connect DM, a group add). */
+  aliasMatches: number;
 }
 
 export function isStranger(f: StrangerFacts): boolean {
-  return f.liveMemberships === 0 && f.poolProfiles === 0 && f.organiserRecords === 0;
+  return (
+    f.liveMemberships === 0 &&
+    f.poolProfiles === 0 &&
+    f.organiserRecords === 0 &&
+    f.signUpCodes === 0 &&
+    f.usersNeverInAClub === 0 &&
+    f.aliasMatches === 0
+  );
 }
 
 /** Turkish for a +90 number, else English. */

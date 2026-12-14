@@ -88,7 +88,7 @@ describe("replyScope: which offers a DM may be about", () => {
 
 const sure = (intent: ReplyReading["intent"]): ReplyReading => ({ intent, confidence: 0.95 });
 const unsure = (intent: ReplyReading["intent"]): ReplyReading => ({ intent, confidence: POOL_REPLY_MIN_CONFIDENCE - 0.01 });
-const ok = { inAClub: false, proved: true, profileActive: true };
+const ok = { inAClub: false, proved: true, profileActive: true, poolOpen: true, bookedGuest: false };
 const one = (state: ReplyOffer["state"], quoted = false): ReplyScope => ({ kind: "one", offer: offer("o", state, 1, quoted), quoted });
 
 describe("replyAction: what is done with the reading", () => {
@@ -231,6 +231,28 @@ describe("replyAction: his own message with no live offer (T606, 14 Dec 2026)", 
     const several: ReplyScope = { kind: "several", offers: [offer("a", "open", 1), offer("b", "open", 1)] };
     expect(replyAction({ scope: several, reading: sure("play"), ...ok })).toEqual({ kind: "which", offerIds: ["a", "b"] });
   });
+});
+
+describe("replyAction: who his own message with no live offer is answered for (review items 4, 5, 7)", () => {
+  const none: ReplyScope = { kind: "none" };
+  const blocked = [
+    ["a booked guest (a guest place, e.g. added by an organiser): his club's Q&A, as before", { bookedGuest: true }],
+    ["the pool's master switch off: as before this change", { poolOpen: false }],
+    ["the switch never resolved for the request: as off", { poolOpen: undefined }],
+    ["a sender not proved to be him (known only by a display name)", { proved: false }],
+  ] as const;
+  for (const [why, over] of blocked) {
+    it(`${why}: no games, no can't-help, no switched-off line`, () => {
+      for (const i of ["play", "question"] as const) {
+        for (const profileActive of [true, false]) {
+          expect(replyAction({ scope: none, reading: sure(i), ...ok, profileActive, ...over }), `${i} ${profileActive}`).toEqual({ kind: "carry-on" });
+        }
+      }
+      // An ended offer in scope: that offer's own rules, exactly as before the change (never the games).
+      const ended = replyAction({ scope: one("ended"), reading: sure("play"), ...ok, ...over });
+      expect(["games", "cant-help", "dm-profile-off"]).not.toContain(ended.kind);
+    });
+  }
 });
 
 describe("replyAction: a reply to a numbered list of games (T606; review: never the wrong game)", () => {

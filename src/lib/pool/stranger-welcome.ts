@@ -3,11 +3,17 @@
  *
  * Someone who is in no club (no live membership, ordinary or guest), not on
  * the player list (no profile in any status, no pending sign-up for his
- * number) and not mid club connect or setup writes to MatchTime privately.
+ * number), never asked for a web sign-up code, not a User who was never in
+ * a club, not mid club connect or setup, and whose LID no such record
+ * knows, writes to MatchTime privately (review item 6: when unsure, silence).
  * Until now his DM ended in silence (`inbound-dm.ts`: "unknown-sender",
  * and for a User with nothing, "no-open-survey" / "qa-no-org-or-phone").
  * Now he gets ONE short welcome: what the free player list is, how it
  * works, and the join link `/play?src=dm`.
+ *
+ * Only while the pool's master switch is on (`flags.ts`
+ * `isPoolOffersEnabled`, resolved for the request): off, or unread, the DM
+ * ends in silence exactly as before (review item 5).
  *
  * Decided on FACTS only, whatever he wrote: no classification, no model.
  * The rules are `stranger-welcome-rules.ts`. At most one per number per
@@ -22,7 +28,9 @@
 import { db } from "../db";
 import { appUrl } from "../app-url";
 import { matchtimeOwnNumbers } from "../club-connect";
+import { lidDigits } from "../connect-dm-rules";
 import { PlatformDmRefused, queuePlatformDm, type PlatformDmClient, type PlatformDmPurpose } from "../platform-jobs";
+import { isPoolOffersEnabled } from "./flags";
 
 /** The channel he wrote on (only `send-channel.ts` and its allowlist import it). */
 type SendChannel = NonNullable<Parameters<typeof queuePlatformDm>[0]["replyTo"]>;
@@ -46,21 +54,30 @@ export const STRANGER_WELCOME_PATH = "/play?src=dm";
 
 export type StrangerWelcomeOutcome =
   | { queued: true; lang: Lang }
-  | { queued: false; why: "no-phone" | "not-a-person" | "own-number" | "not-a-stranger" | "welcomed-recently" | "refused" | "not-queued" };
+  | {
+      queued: false;
+      why: "pool-off" | "no-phone" | "not-a-person" | "own-number" | "unsure" | "not-a-stranger" | "welcomed-recently" | "refused" | "not-queued";
+    };
 
 export async function welcomeStrangerOnce(args: {
   phone?: string | null;
   senderAltPhone?: string | null;
+  /** The envelope's LID, when it carried one. */
+  senderLid?: string | null;
   /** The sender's User when the pipeline resolved one. */
   userId?: string | null;
   /** The channel the DM came in on: the welcome answers on it. */
   channel: SendChannel;
+  /** The pool switch for this request (`poolEnvForApiRequest`). */
+  env?: Record<string, string | undefined>;
   now?: Date;
 }): Promise<StrangerWelcomeOutcome> {
   const now = args.now ?? new Date();
+  if (!isPoolOffersEnabled(args.env)) return { queued: false, why: "pool-off" };
   const address = strangerWelcomeAddress({
     phone: args.phone,
     altPhone: args.senderAltPhone,
+    lid: args.senderLid,
     botNumbers: matchtimeOwnNumbers(),
   });
   if (!address.ok) return { queued: false, why: address.why };
@@ -72,13 +89,28 @@ export async function welcomeStrangerOnce(args: {
     select: { id: true },
   });
   const ids = users.map((u) => u.id);
-  const [liveMemberships, poolProfiles, connects, setups] = await Promise.all([
-    ids.length ? db.membership.count({ where: { userId: { in: ids }, leftAt: null } }) : 0,
+  // A user named by the pipeline but missing from the table: unsure, silence.
+  if (args.userId && !ids.includes(args.userId)) return { queued: false, why: "unsure" };
+  const lid = lidDigits(args.senderLid);
+  const [everMemberships, poolProfiles, connects, setups, signUpCodes, lidConnects, lidGroups] = await Promise.all([
+    ids.length ? db.membership.findMany({ where: { userId: { in: ids } }, select: { userId: true, leftAt: true } }) : [],
     db.poolProfile.count({ where: { OR: [...(ids.length ? [{ userId: { in: ids } }] : []), { claimPhone: { in: numbers } }] } }),
     db.clubConnect.count({ where: { OR: [...(ids.length ? [{ userId: { in: ids } }] : []), { phone: { in: numbers } }] } }),
-    db.onboardingSession.count({ where: { addedByPhone: { in: [...plus, ...numbers] } } }),
+    db.onboardingSession.count({ where: { OR: [{ addedByPhone: { in: [...plus, ...numbers] } }, ...(ids.length ? [{ adminUserId: { in: ids } }] : [])] } }),
+    db.phoneOtp.count({ where: { phone: { in: numbers } } }),
+    lid ? db.clubConnect.count({ where: { OR: [{ dmLid: { in: [lid] } }, { addedByLid: { in: [lid] } }] } }) : 0,
+    lid ? db.unsolicitedGroup.count({ where: { addedByLid: { in: [lid] } } }) : 0,
   ]);
-  if (!isStranger({ liveMemberships, poolProfiles, organiserRecords: connects + setups })) return { queued: false, why: "not-a-stranger" };
+  const everIn = new Set(everMemberships.map((m) => m.userId));
+  const facts = {
+    liveMemberships: everMemberships.filter((m) => m.leftAt === null).length,
+    poolProfiles,
+    organiserRecords: connects + setups,
+    signUpCodes,
+    usersNeverInAClub: ids.filter((id) => !everIn.has(id)).length,
+    aliasMatches: lidConnects + lidGroups,
+  };
+  if (!isStranger(facts)) return { queued: false, why: "not-a-stranger" };
 
   const newest = await db.sentNotification.findFirst({
     where: { kind: STRANGER_WELCOME_KIND, key: { startsWith: strangerWelcomeKeyPrefix(digits) } },

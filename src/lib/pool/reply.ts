@@ -45,7 +45,8 @@ import { claimDetailsReask, detailsFieldsOf, loadDetailsAsk, saveDetailsFromWord
 import { detailsInScope, detailsSummary, hoursPending } from "./details-rules";
 import { DEFAULT_POOL_SPORT } from "./sports";
 import { appUrl } from "../app-url";
-import { ORDINARY_MEMBER_WHERE } from "../guest-membership";
+import { GUEST_MEMBER_WHERE, ORDINARY_MEMBER_WHERE } from "../guest-membership";
+import { isPoolOffersEnabled } from "./flags";
 import { normaliseLang, type Lang } from "../i18n/lang";
 import { e164Digits } from "../phone";
 import { queuePlatformDm } from "../platform-jobs";
@@ -190,6 +191,11 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
       select: { org: { select: { name: true } } },
     });
     const inAClub = !!own;
+    // A booked guest (a live guest membership: a pool offer, a friend link,
+    // an organiser's add) keeps his guest club's Q&A (review item 4).
+    const bookedGuest = !inAClub && (await db.membership.count({ where: { userId: args.userId, leftAt: null, ...GUEST_MEMBER_WHERE } })) > 0;
+    const poolOpen = isPoolOffersEnabled(args.env);
+    const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const newestLive = offers.find((o) => o.state !== "ended");
     const clubDmSince = async (at: Date) => (await db.botJob.count({ where: { kind: "dm", phone: his, sentAt: { gt: at } } })) > 0;
     const clubDmSinceOffer = inAClub && !!newestLive && (await clubDmSince(newestLive.sentAt));
@@ -206,8 +212,10 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     const detailsIn = detailsInScope({ inAClub, profileStatus: profile.status, ask, clubDmSinceAsk, now });
     // Someone in no club on the player list (not mid sign-up) is read even
     // with no offer: his own DM asking for a game, or a question, is
-    // answered (T606, 14 Dec 2026). A club member's carries on as before.
-    const ownMessage = !inAClub && OWN_MESSAGE_STATUSES.includes(profile.status);
+    // answered (T606, 14 Dec 2026). As before, with no model, for: a club
+    // member, a booked guest (item 4), the pool switched off (item 5), and
+    // a sender not proved to be him (item 7).
+    const ownMessage = !inAClub && !bookedGuest && poolOpen && proved && OWN_MESSAGE_STATUSES.includes(profile.status);
     if (scope.kind === "none" && !detailsIn && !ownMessage) return null;
     const inScope = scope.kind === "none" ? [] : scope.kind === "one" ? [scope.offer as LoadedReplyOffer] : (scope.offers as LoadedReplyOffer[]);
 
@@ -218,9 +226,8 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
       profile: { ...detailsSummary(fields), level: football?.level ?? null },
       ask,
     });
-    const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const canSave = profile.status === "active" || profile.status === "paused";
-    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, list: list ?? undefined });
+    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, list: list ?? undefined, poolOpen, bookedGuest });
     console.log(
       `[pool] ${args.userId}: reply read ${reading.intent} (${reading.confidence.toFixed(2)}) over ${inScope.length} offer(s)${ask ? " and the times question" : ""}: ${action.kind}${proved ? "" : " (not proved)"}`,
     );

@@ -168,6 +168,13 @@ export function replyAction(a: {
    *  the order shown. They share one message, so a quote cannot tell them
    *  apart: only the number he gave (`reading.pick`) chooses one. */
   list?: readonly ReplyOffer[];
+  /** The pool's master switch for this request (`isPoolOffersEnabled`).
+   *  Not given: off. Only his own message with no live offer reads it. */
+  poolOpen?: boolean;
+  /** He holds a guest booking (a live guest membership: a pool offer, a
+   *  friend link, or an organiser's add). His questions stay with that
+   *  club's Q&A (`dm-qa.ts` guest fallback), as before T606. */
+  bookedGuest?: boolean;
 }): ReplyAction {
   const details = detailsAction(a);
   if (details) return details;
@@ -234,16 +241,29 @@ function listAction(a: Parameters<typeof replyAction>[0]): ReplyAction | null {
  * did not quote) and surely wants a game ("play") or asks something
  * ("question") is answered: the open games near him, or what MatchTime can
  * help with. A question about an ended offer keeps that offer's own line.
- * Paused or stopped: the switched-off line. A club member's DM carries on
- * to his club's handlers; unsure or "neither" stays silent, as before.
+ * Paused or stopped: the switched-off line. Exactly as before T606 (carry
+ * on with no offer in scope, else the offer rules) for: a club member (his
+ * club's handlers), a booked guest (his guest club's Q&A, review item 4),
+ * the pool's master switch off or unread (review item 5), a sender not
+ * proved to be him (a display name match, review item 7: these replies
+ * show his profile and may ask an organiser), or an unsure reading.
  * Null: the offer rules decide.
  */
-function ownMessageAction(a: { scope: ReplyScope; reading: ReplyReading; inAClub: boolean; profileActive: boolean }): ReplyAction | null {
+function ownMessageAction(a: {
+  scope: ReplyScope;
+  reading: ReplyReading;
+  inAClub: boolean;
+  proved: boolean;
+  profileActive: boolean;
+  poolOpen?: boolean;
+  bookedGuest?: boolean;
+}): ReplyAction | null {
   const { scope, reading } = a;
   if (reading.intent !== "play" && reading.intent !== "question") return null;
   const live = scope.kind === "several" || (scope.kind === "one" && (scope.offer.state !== "ended" || scope.quoted));
   if (live) return null;
-  if (a.inAClub || reading.confidence < POOL_REPLY_MIN_CONFIDENCE) return scope.kind === "none" ? { kind: "carry-on" } : null;
+  const answered = !a.inAClub && !a.bookedGuest && a.poolOpen === true && a.proved && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE;
+  if (!answered) return scope.kind === "none" ? { kind: "carry-on" } : null;
   if (reading.intent === "question" && scope.kind !== "none") return null;
   if (!a.profileActive) return { kind: "dm-profile-off" };
   return reading.intent === "play" ? { kind: "games" } : { kind: "cant-help" };

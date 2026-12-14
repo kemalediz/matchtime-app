@@ -17,6 +17,14 @@ const world = vi.hoisted(() => ({
   sent: [] as Row[],
   jobs: [] as Row[],
   modelCalls: [] as string[],
+  poolOpen: true,
+}));
+
+// The pool's master switch as the request resolves it (review item 5).
+vi.mock("@/lib/pool/switch-env", () => ({
+  poolEnvForApiRequest: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
+  poolEnvForRequest: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
+  resolvePoolEnv: async () => ({ ...process.env, MT_POOL_OPEN: world.poolOpen ? "1" : "0" }),
 }));
 
 vi.mock("@/lib/db", () => {
@@ -157,6 +165,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   for (const k of ["users", "memberships", "poolProfiles", "sent", "jobs", "modelCalls"] as const) world[k].length = 0;
+  world.poolOpen = true;
 });
 
 const welcomeJobs = () => world.jobs.filter((j) => j.purpose === "stranger-welcome");
@@ -186,14 +195,28 @@ describe("a stranger's DM", () => {
     expect(welcomeJobs()).toEqual([]);
   });
 
-  it("a User in no club and on no list reaches the silent ending and gets the welcome", async () => {
-    world.users.push({ id: "u1", name: "Ali", phoneNumber: `+${STRANGER}`, memberships: [] });
+  it("a User who left every club and is on no list reaches the silent ending and gets the welcome", async () => {
+    world.users.push({ id: "u1", name: "Ali", phoneNumber: `+${STRANGER}`, memberships: [{ orgId: "o1" }] });
+    world.memberships.push({ id: "m1", userId: "u1", orgId: "o1", leftAt: new Date("2026-01-01"), guestMatchId: null });
     expect(await answer(dm())).toEqual({ ok: true, handled: "stranger-welcome" });
     expect(welcomeJobs()).toHaveLength(1);
+  });
+
+  it("with the pool's master switch off: nothing, exactly as before (review item 5)", async () => {
+    world.poolOpen = false;
+    expect(await answer(dm())).toEqual({ ok: true, ignored: "unknown-sender" });
+    expect(welcomeJobs()).toEqual([]);
+    expect(world.sent).toEqual([]);
   });
 });
 
 describe("no welcome for anyone MatchTime knows", () => {
+  it("a User row never in any club (signed up on the web, mid setup) (review item 6)", async () => {
+    world.users.push({ id: "u1", name: "Ali", phoneNumber: `+${STRANGER}`, memberships: [] });
+    expect(await answer(dm())).toEqual({ ok: true, ignored: "no-open-survey" });
+    expect(welcomeJobs()).toEqual([]);
+  });
+
   it("a player list member in no club", async () => {
     world.users.push({ id: "u1", name: "Ali", phoneNumber: `+${STRANGER}`, memberships: [] });
     world.poolProfiles.push({ id: "p1", userId: "u1", status: "active" });

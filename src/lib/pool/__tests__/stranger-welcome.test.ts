@@ -16,6 +16,8 @@ const world = vi.hoisted(() => ({
   poolProfiles: [] as Row[],
   clubConnects: [] as Row[],
   onboarding: [] as Row[],
+  phoneOtps: [] as Row[],
+  unsolicited: [] as Row[],
   sent: [] as Row[],
   jobs: [] as Row[],
   failQueue: null as Error | null,
@@ -57,6 +59,8 @@ vi.mock("@/lib/db", () => {
     poolProfile: table(() => world.poolProfiles),
     clubConnect: table(() => world.clubConnects),
     onboardingSession: table(() => world.onboarding),
+    phoneOtp: table(() => world.phoneOtps),
+    unsolicitedGroup: table(() => world.unsolicited),
     sentNotification: sentNotification(created),
   });
   const db: Row = {
@@ -93,11 +97,13 @@ import { welcomeStrangerOnce } from "../stranger-welcome";
 const STRANGER = "447700900777";
 const NOW = new Date("2026-12-14T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
+// The pool's master switch, resolved for the request (`switch-env.ts`): on.
+const POOL_ON = { MT_POOL_OPEN: "1" };
 const welcome = (over: Partial<Parameters<typeof welcomeStrangerOnce>[0]> = {}) =>
-  welcomeStrangerOnce({ phone: STRANGER, senderAltPhone: null, userId: null, channel: "baileys", now: NOW, ...over });
+  welcomeStrangerOnce({ phone: STRANGER, senderAltPhone: null, userId: null, channel: "baileys", now: NOW, env: POOL_ON, ...over });
 
 beforeEach(() => {
-  for (const k of ["users", "memberships", "poolProfiles", "clubConnects", "onboarding", "sent", "jobs"] as const) world[k].length = 0;
+  for (const k of ["users", "memberships", "poolProfiles", "clubConnects", "onboarding", "phoneOtps", "unsolicited", "sent", "jobs"] as const) world[k].length = 0;
   world.failQueue = null;
   process.env.MATCHTIME_WA_NUMBER = "447700900001";
   process.env.WA_CLOUD_NUMBER = "447700900002";
@@ -174,7 +180,9 @@ describe("never a member, a player list member, or anyone mid sign-up", () => {
     world.users.push({ id: "u1", phoneNumber: "+447700900999" });
     world.memberships.push({ userId: "u1", orgId: "o1", leftAt: null });
     await expectNone({ userId: "u1" });
-    await expectNone({ senderAltPhone: "447700900999" });
+    // A second, different number on the envelope: unsure who he is, silence.
+    expect((await welcome({ senderAltPhone: "447700900999" })).queued).toBe(false);
+    expect(world.jobs).toEqual([]);
   });
 
   it("a player list member, whatever his status", async () => {
@@ -210,5 +218,59 @@ describe("never anyone who is not a person's own number", () => {
     expect(await welcome({ phone: "447700900002" })).toEqual({ queued: false, why: "own-number" });
     expect(world.jobs).toEqual([]);
     expect(world.sent).toEqual([]);
+  });
+});
+
+describe("the pool's master switch (review item 5)", () => {
+  it("off, or never resolved for the request: no welcome, nothing claimed, exactly as before this change", async () => {
+    expect(await welcome({ env: { MT_POOL_OPEN: "0" } })).toEqual({ queued: false, why: "pool-off" });
+    expect(await welcome({ env: {} })).toEqual({ queued: false, why: "pool-off" });
+    expect(world.jobs).toEqual([]);
+    expect(world.sent).toEqual([]);
+  });
+});
+
+describe("never anyone MatchTime may already know (review item 6)", () => {
+  const expectNone = async (over: Partial<Parameters<typeof welcomeStrangerOnce>[0]> = {}) => {
+    expect((await welcome(over)).queued).toBe(false);
+    expect(world.jobs).toEqual([]);
+    expect(world.sent).toEqual([]);
+  };
+
+  it("a web sign-up code asked for his number (PhoneOtp), used or not, however old", async () => {
+    world.phoneOtps.push({ id: "otp1", phone: STRANGER, usedAt: null, createdAt: new Date(NOW.getTime() - 90 * DAY) });
+    await expectNone();
+  });
+
+  it("a User row that was never in any club (signed up on the web, mid setup), found by number or by id", async () => {
+    world.users.push({ id: "u1", phoneNumber: `+${STRANGER}` });
+    await expectNone();
+    world.users[0].phoneNumber = "+447700900999";
+    await expectNone({ userId: "u1" });
+  });
+
+  it("a User who is the captured admin of a club being set up", async () => {
+    world.users.push({ id: "u1", phoneNumber: `+${STRANGER}` });
+    world.memberships.push({ userId: "u1", orgId: "o1", leftAt: new Date("2026-01-01") });
+    world.onboarding.push({ id: "s1", adminUserId: "u1" });
+    await expectNone();
+  });
+
+  it("his LID known from a club connect DM, the adder of a club being connected, or an unsolicited group add", async () => {
+    const lid = "123456789012345@lid";
+    world.clubConnects.push({ id: "c1", userId: "u9", phone: "447700900555", dmLid: "123456789012345" });
+    await expectNone({ senderLid: lid });
+    world.clubConnects[0] = { id: "c1", userId: "u9", phone: "447700900555", addedByLid: "123456789012345" };
+    await expectNone({ senderLid: lid });
+    world.clubConnects.length = 0;
+    world.unsolicited.push({ id: "g1", addedByLid: "123456789012345" });
+    await expectNone({ senderLid: lid });
+    // An unknown LID changes nothing.
+    world.unsolicited.length = 0;
+    expect((await welcome({ senderLid: lid })).queued).toBe(true);
+  });
+
+  it("a 'phone' that is really his LID", async () => {
+    await expectNone({ phone: "123456789012345", senderLid: "123456789012345@lid" });
   });
 });

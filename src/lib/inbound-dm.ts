@@ -697,7 +697,7 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
     //   he is in no club, not on the player list and not mid sign-up or
     //   connect, one welcome to the player list, at most once a week. On
     //   those facts alone, no model. See lib/pool/stranger-welcome.ts.
-    if (await welcomeStranger({ phone, senderAltPhone, userId: null, channel: ctx.channel })) {
+    if (await welcomeStranger(request, { phone, senderAltPhone, senderLid, userId: null, channel: ctx.channel })) {
       return NextResponse.json({ ok: true, handled: "stranger-welcome" });
     }
     return NextResponse.json({ ok: true, ignored: "unknown-sender" });
@@ -1827,9 +1827,11 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
       const replyPhone = phoneNoPlus ?? u?.phoneNumber?.replace(/^\+/, "") ?? null;
       const orgId = qaOrgId;
       if (!orgId || !replyPhone) {
-        // A User in no club and on no list (signed up on the web, or left
-        // every club): the stranger's welcome, as above (T606 part B).
-        if (await welcomeStranger({ phone, senderAltPhone, userId: user.id, channel: ctx.channel })) {
+        // A User who left every club and is on no list: the stranger's
+        // welcome, as above (T606 part B). Never one mid sign-up or setup
+        // (no club ever, a sign-up code, an organiser record): see
+        // lib/pool/stranger-welcome.ts.
+        if (await welcomeStranger(request, { phone, senderAltPhone, senderLid, userId: user.id, channel: ctx.channel })) {
           return NextResponse.json({ ok: true, handled: "stranger-welcome" });
         }
         return NextResponse.json({ ok: true, ignored: "qa-no-org-or-phone" });
@@ -1881,10 +1883,10 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
         return NextResponse.json({ ok: true, handled: "dm-qa" });
       }
     }
-    // Nothing answered him. A User in no club and on no list gets the
-    // stranger's welcome (T606 part B); a member or a list member hears
-    // nothing, as before.
-    if (await welcomeStranger({ phone, senderAltPhone, userId: user.id, channel: ctx.channel })) {
+    // Nothing answered him. A User who left every club and is on no list
+    // gets the stranger's welcome (T606 part B); anyone else hears nothing,
+    // as before.
+    if (await welcomeStranger(request, { phone, senderAltPhone, senderLid, userId: user.id, channel: ctx.channel })) {
       return NextResponse.json({ ok: true, handled: "stranger-welcome" });
     }
     return NextResponse.json({ ok: true, ignored: "no-open-survey" });
@@ -2046,11 +2048,12 @@ async function handleInboundDmInScope(body: InboundDm, ctx: InboundDmContext): P
 }
 
 /** The stranger's welcome at a silent ending (T606 part B): true when one
- *  was queued. Total: a failure is logged and the DM stays unanswered, as
- *  it was. */
-async function welcomeStranger(args: Parameters<typeof welcomeStrangerOnce>[0]): Promise<boolean> {
+ *  was queued. Only with the pool's master switch on, resolved for this
+ *  request (review item 5). Total: a failure is logged and the DM stays
+ *  unanswered, as it was. */
+async function welcomeStranger(request: Request, args: Omit<Parameters<typeof welcomeStrangerOnce>[0], "env">): Promise<boolean> {
   try {
-    return (await welcomeStrangerOnce(args)).queued;
+    return (await welcomeStrangerOnce({ ...args, env: await poolEnvForApiRequest(request) })).queued;
   } catch (err) {
     console.error("[dm-reply] stranger welcome failed:", err instanceof Error ? err.message : "failed");
     return false;
