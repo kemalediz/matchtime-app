@@ -355,8 +355,15 @@ test("desktop: a card opens its panel under the deck, one at a time; close and E
   for (const d of first.details) await expect(panel.getByText(d)).toBeVisible();
   // Under the deck, not a modal.
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const deckBox = (await deckOf(page).getByTestId("deck-track").boundingBox())!;
-  expect((await panel.boundingBox())!.y).toBeGreaterThan(deckBox.y + deckBox.height - 1);
+  // Both boxes in ONE frame: the panel smooth-scrolls into view as it
+  // opens, so two separate reads can straddle a scroll step and compare
+  // positions from different moments (14 Dec 2026).
+  const { trackBottom, panelTop } = await page.evaluate(() => {
+    const track = document.querySelector('[data-testid="deck-track"]')!.getBoundingClientRect();
+    const open = document.querySelector('[aria-controls][aria-expanded="true"]')!.getAttribute("aria-controls")!;
+    return { trackBottom: track.bottom, panelTop: document.getElementById(open)!.getBoundingClientRect().top };
+  });
+  expect(panelTop).toBeGreaterThan(trackBottom - 1);
   if (SHOTS) {
     await page.waitForTimeout(800); // let the smooth scroll settle
     await panel.evaluate((el) => el.scrollIntoView({ block: "center" }));

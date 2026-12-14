@@ -507,16 +507,10 @@ const SHORT_OF_PLAYERS: Spotlight = {
         text: "⚽ Riverside FC are 1 short for tomorrow! 🗓 Tue 20 Oct, 20:00 📍 Riverside Sports Centre, 7-a-side 🙋 Fancy it? Reply IN to this message, or tap the link. 🔒 MatchTime confirms with you by DM. Your number stays private.",
       },
       { from: "player", text: "IN" },
-      // The clear booking confirmation (T613, booking-confirm.en.ts), no map link in a drawing.
-      {
-        from: "bot",
-        text: [
-          bookingConfirmEn.head,
-          bookingConfirmEn.playing({ club: "Riverside FC", day: "Tue 20 Oct, 20:00", where: "Riverside Sports Centre", map: null }),
-          bookingConfirmEn.arrive,
-          bookingConfirmEn.give_back_out.replace(/\*/g, ""),
-        ].join("\n"),
-      },
+      // The clear booking confirmation (T613, booking-confirm.en.ts), its
+      // first line only, as in the pool offer's drawing. The real message
+      // is unchanged.
+      { from: "bot", text: bookingConfirmEn.head },
     ],
   },
   // pool/rules.ts POOL_MIN_AGE; the pool opens town by town.
@@ -709,13 +703,11 @@ export const POOL_OFFER_CHAT: DeckChat = {
     { from: "self", text: "yes", time: "17:06" },
     {
       from: "bot",
-      // The clear booking confirmation (T613), its first three lines: no map
-      // link and no give-back link in a drawing.
-      text: [
-        noEmoji(bookingConfirmEn.head),
-        bookingConfirmEn.playing({ club: OFFER_EXAMPLE.club, day: OFFER_EXAMPLE.day, where: OFFER_EXAMPLE.venue, map: null }),
-        bookingConfirmEn.arrive,
-      ].join("\n"),
+      // The clear booking confirmation (T613), its first line only: the
+      // phone layout's budget (e2e/web/landing-hero-deck, 1.6 screens) has
+      // no room for the rest. The real message (booking-confirm.ts) is
+      // unchanged.
+      text: noEmoji(bookingConfirmEn.head),
       time: "17:06",
     },
   ],

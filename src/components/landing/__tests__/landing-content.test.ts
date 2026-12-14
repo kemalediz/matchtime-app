@@ -256,6 +256,11 @@ describe("landing content: every claim is present", () => {
     expect(keysOf(s.points)).toEqual(["find", "ask", "guest", "both-ways"]);
   });
 
+  it("short of players: the partner ask's drawn confirmation is the real one's first line (the phone budget), nothing after", () => {
+    const placed = spotlight("short-of-players").chat!.lines.at(-1)!;
+    expect(placed.text).toBe(bookingConfirmEn.head);
+  });
+
   it("short of players: the pool step is true to round-rules and matching-rules", () => {
     const pool = spotlight("short-of-players").steps!.find((x) => x.key === "pool")!.body;
     // Kemal, 2026-10-29: an organiser's ask asks both at once. Kemal, 2026-11-08: nothing asks by itself.
@@ -413,15 +418,10 @@ describe("landing content: the player pool (G0 part 2)", () => {
       "Would you like the place? Reply here, or tap to answer:",
     ]);
     expect(reply.from).toBe("self");
-    // The yes is the clear booking confirmation (T613), its first three lines, no map link.
-    expect(placed.text).toBe(
-      [
-        strip(bookingConfirmEn.head),
-        bookingConfirmEn.playing({ club: "Riverside FC", day: "Tue 20 Oct, 20:00", where: "Riverside Sports Centre", map: null }),
-        bookingConfirmEn.arrive,
-      ].join("\n"),
-    );
-    expect(placed.text).toBe("Your place is confirmed!\nYou're playing with Riverside FC on Tue 20 Oct, 20:00, at Riverside Sports Centre.\nThe team is expecting you, so please arrive 10 minutes early.");
+    // The yes is the clear booking confirmation (T613), its first line only
+    // (the phone layout's budget).
+    expect(placed.text).toBe(strip(bookingConfirmEn.head));
+    expect(placed.text).toBe("Your place is confirmed!");
     const all = copyStrings(POOL_OFFER_CHAT).map((x) => x.text).join(" ");
     expect(all).not.toMatch(/£|match fee|\p{Extended_Pictographic}/u);
     expect(all).not.toMatch(/[—–]/);
