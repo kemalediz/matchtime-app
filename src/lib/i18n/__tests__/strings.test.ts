@@ -393,6 +393,7 @@ const SAMPLES: SampleArgs = {
   hq_who_unsure: { ref: "Sam" },
   possible_duplicate_notice: { pairs: "• Hamzah Ali may be Hamzah", link: "https://matchtime.app/l/x" },
   possible_duplicate_pair: { newName: "Hamzah Ali", oldName: "Hamzah" },
+  friend_maybe_same_notice: { newName: "Erhan", member: "Recai", oldNames: ["Erhan Duran"], link: "https://matchtime.ai/x" },
   phone_adopted_notice: { name: "Hamzah", whatsAppName: "Hamzah Ali", link: "https://matchtime.app/l/x" },
   hq_fee_free_no_match: null,
   hq_fee_free_no_payments: null,

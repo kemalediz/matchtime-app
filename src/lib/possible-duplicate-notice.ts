@@ -36,6 +36,7 @@ import type { PersonPicker, WhoRequest } from "./pipeline/who-is-who";
 
 export const POSSIBLE_DUPLICATE_KIND = "possible-duplicate";
 export const PHONE_ADOPTED_KIND = "phone-adopted";
+export const FRIEND_MAYBE_SAME_KIND = "friend-maybe-same";
 
 export function possibleDuplicateKey(orgId: string, placeholderId: string, newcomerId: string): string {
   return `${orgId}:${POSSIBLE_DUPLICATE_KIND}:${placeholderId}:${newcomerId}`;
@@ -162,6 +163,33 @@ export async function notifyPhoneAdopted(
     );
   } catch (err) {
     console.error(`[phone-adopted] org ${orgId}: could not tell the admins:`, err);
+    return false;
+  }
+}
+
+/**
+ * 3. A FRIEND WHO MAY ALREADY BE ON THE LIST (Sutton FC, 14 Dec 2026). A
+ *    friend link booked a NEW player while somebody whose name is like his
+ *    was already booked on that match (`friend-link/placeholder-claim.ts`
+ *    `maybeSamePeople`). Kemal: never two people merged on a name alone, so
+ *    the organisers are asked once per link, with no number, and merge on
+ *    the players page if it is him. True when the question was queued.
+ */
+export async function notifyFriendMaybeSame(
+  orgId: string,
+  q: { linkId: string; newName: string; member: string; oldNames: string[] },
+  opts: { now?: Date } = {},
+): Promise<boolean> {
+  try {
+    if (q.oldNames.length === 0) return false;
+    const lang = await clubLanguage(orgId);
+    if (lang === undefined) return false;
+    const key = `${orgId}:${FRIEND_MAYBE_SAME_KIND}:${q.linkId}`;
+    if (!(await claim(key, FRIEND_MAYBE_SAME_KIND))) return false;
+    const s = t(lang);
+    return await tellAdmins(orgId, [key], (link) => s.friend_maybe_same_notice({ newName: q.newName, member: q.member, oldNames: q.oldNames, link }), opts.now);
+  } catch (err) {
+    console.error(`[friend-maybe-same] org ${orgId}: could not ask the admins:`, err);
     return false;
   }
 }

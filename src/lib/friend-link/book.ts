@@ -18,6 +18,13 @@
  *      bench). Nothing written: the claim is given back.
  *   4. the players' group hears it once (D8, quiet hours as every
  *      unprompted post there); he gets one DM.
+ *   5. (Sutton FC, 14 Dec 2026) the link's named friend already on the
+ *      list, because his code gave the organiser's name-only player his
+ *      number (`pool/confirm.ts`, `placeholder-claim.ts`): his place is
+ *      confirmed to him and the link spent, nothing written twice. Booked
+ *      as a NEW player while a player whose name is like his is on the
+ *      list: the organisers are asked once (`notifyFriendMaybeSame`), never
+ *      merged by code.
  *
  * Never throws: a failure is logged and he hears the neutral line.
  */
@@ -34,6 +41,10 @@ import { friendPoolFacts, markPoolActive } from "../pool/friend-profile";
 import { normaliseBenchPickMode } from "../squad-capacity";
 import { friendBookedDm, friendGroupLine, friendNotBookedDm } from "./copy";
 import { loadFriendMatchFacts } from "./facts";
+import { loadBookedPlayers } from "./booked-players";
+import { isLinksNamedFriendOnList, maybeSamePeople } from "./placeholder-claim";
+import { isGuestMembership } from "../guest-membership";
+import { notifyFriendMaybeSame } from "../possible-duplicate-notice";
 import { friendBookingRefusal, friendLinkState, type FriendNotBooked } from "./rules";
 
 export const FRIEND_GUEST_NOTICE_KIND = "friend-guest" as const;
@@ -77,7 +88,7 @@ export async function bookFriend(a: BookFriendArgs): Promise<BookFriendResult> {
 }
 
 async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendResult> {
-  const link = await db.friendLink.findUnique({ where: { id: a.linkId }, select: { id: true, orgId: true, matchId: true, issuedByUserId: true, usedAt: true, usedByUserId: true, outcome: true } });
+  const link = await db.friendLink.findUnique({ where: { id: a.linkId }, select: { id: true, orgId: true, matchId: true, issuedByUserId: true, friendName: true, usedAt: true, usedByUserId: true, outcome: true } });
   // HIS link already: booked by an earlier message of his. Nothing more.
   if (link?.usedAt && link.usedByUserId === a.userId && (link.outcome === "in" || link.outcome === "bench")) return { booked: link.outcome };
   const facts = link ? await loadFriendMatchFacts(link.matchId) : null;
@@ -91,20 +102,75 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
   };
   if (!link || !facts) return refuse("failed");
 
-  const [row, mem] = await Promise.all([
+  const issuerName = async () => (await db.user.findUnique({ where: { id: link.issuedByUserId }, select: { name: true } }))?.name ?? "";
+  const tellHim = async (status: "in" | "bench") => {
+    const member = await issuerName();
+    const organiserPicks = normaliseBenchPickMode(facts.benchPickMode) === "organiser";
+    await safely(`his DM for link ${link.id}`, async () =>
+      queueOnce(
+        a.phone,
+        friendBookedDm(lang, {
+          club: facts.club,
+          kickoff: facts.kickoff,
+          venue: facts.venue,
+          address: facts.address,
+          mapUrl: facts.mapUrl,
+          member,
+          status,
+          organiserPicks,
+          fee: facts.fee,
+          monthly: facts.monthly,
+          newToPool: a.newToPool,
+          manageLink,
+          pullOutLink: await buildSignedPoolLink(a.userId, friendLinkPath(link.id)),
+        }),
+        "friend-booked",
+        `friend-booked:${link.id}`,
+      ),
+    );
+  };
+  const [row, mem, me] = await Promise.all([
     db.attendance.findUnique({ where: { matchId_userId: { matchId: link.matchId, userId: a.userId } }, select: { status: true } }),
     db.membership.findUnique({ where: { userId_orgId: { userId: a.userId, orgId: link.orgId } }, select: GUEST_DOOR_SELECT }),
+    db.user.findUnique({ where: { id: a.userId }, select: { name: true } }),
   ]);
+  const onList = row?.status === "CONFIRMED" || row?.status === "BENCH";
+  const isIssuer = a.userId === link.issuedByUserId;
+  // The link's named friend, already on the list: an organiser booked him by
+  // name and his code gave that player his number (`pool/confirm.ts`,
+  // Sutton FC 14 Dec 2026). His place is confirmed to him, not refused as
+  // "already on the list"; nothing is booked twice, and the group, told by
+  // the organiser already, hears nothing.
+  const namedFriendOnList = isLinksNamedFriendOnList({
+    friendName: link.friendName,
+    userName: me?.name ?? null,
+    isIssuer,
+    onList,
+    ordinaryMember: !!mem && !mem.leftAt && !isGuestMembership(mem),
+  });
   const refusal = friendBookingRefusal({
     linkState: friendLinkState({ used: !!link.usedAt, matchStatus: facts.status, isHistorical: facts.isHistorical, kickoff: facts.kickoff, now }),
-    isIssuer: a.userId === link.issuedByUserId,
-    alreadyOnMatch: row?.status === "CONFIRMED" || row?.status === "BENCH",
+    isIssuer,
+    alreadyOnMatch: onList && !namedFriendOnList,
     // The club blocked him or MatchTime paused him, or an organiser removed
     // him from this club (guest-door-rules.ts). He stays a pool member.
     blocked: guestDoorShut({ blocked: profile.blockedByClub || a.blockedProfile === true, membership: mem }),
     guestElsewhere: !!mem && !mem.leftAt && !!mem.guestMatchId && mem.guestMatchId !== link.matchId,
   });
   if (refusal) return refuse(refusal);
+
+  if (namedFriendOnList) {
+    const status: "in" | "bench" = row?.status === "BENCH" ? "bench" : "in";
+    const took = await db.friendLink.updateMany({
+      where: { id: link.id, usedAt: null },
+      data: { usedAt: now, usedByUserId: a.userId, usedMessageId: a.waMessageId, outcome: status },
+    });
+    if (took.count === 0) return refuse("used");
+    await markPoolActive(a.userId, now);
+    await tellHim(status);
+    console.log(`[friend-link] link ${link.id}: ${a.userId} was already ${status} on match ${link.matchId} (the organiser's name-only player); not booked again`);
+    return { booked: status };
+  }
 
   // Claimed once: a second person with this link, or this message again.
   const claimed = await db.friendLink.updateMany({
@@ -121,8 +187,7 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
   await db.friendLink.update({ where: { id: link.id }, data: { outcome: placed.kind } });
   await markPoolActive(a.userId, now);
 
-  const issuer = await db.user.findUnique({ where: { id: link.issuedByUserId }, select: { name: true } });
-  const member = issuer?.name ?? "";
+  const member = await issuerName();
   const organiserPicks = normaliseBenchPickMode(facts.benchPickMode) === "organiser";
   const clubLang = normaliseLang(facts.language);
   // In after the teams were made, with no slot (Sutton FC, 8 Dec 2026): the
@@ -139,28 +204,21 @@ async function bookUnlocked(a: BookFriendArgs, now: Date): Promise<BookFriendRes
   await safely(`group notice for link ${link.id}`, () =>
     tellClubAboutGuest({ orgId: link.orgId, matchId: link.matchId, key: `friend-link:${link.id}:placed`, kind: FRIEND_GUEST_NOTICE_KIND, now, hqText: texts.hq, groupText: texts.group, prefer: "players-group-first" }),
   );
-  await safely(`his DM for link ${link.id}`, async () =>
-    queueOnce(
-      a.phone,
-      friendBookedDm(lang, {
-        club: facts.club,
-        kickoff: facts.kickoff,
-        venue: facts.venue,
-        address: facts.address,
-        mapUrl: facts.mapUrl,
-        member,
-        status: placed.kind as "in" | "bench",
-        organiserPicks,
-        fee: facts.fee,
-        monthly: facts.monthly,
-        newToPool: a.newToPool,
-        manageLink,
-        pullOutLink: await buildSignedPoolLink(a.userId, friendLinkPath(link.id)),
-      }),
-      "friend-booked",
-      `friend-booked:${link.id}`,
-    ),
-  );
+  await tellHim(placed.kind);
+  // Booked as a NEW player while somebody whose name is like his is on the
+  // list already: the organisers are asked, nothing is merged (Kemal).
+  await safely(`the same-person question for link ${link.id}`, async () => {
+    const maybe = maybeSamePeople({
+      friendName: link.friendName,
+      newName: me?.name ?? profile.displayName ?? null,
+      newUserId: a.userId,
+      issuedByUserId: link.issuedByUserId,
+      booked: await loadBookedPlayers(db, { orgId: link.orgId, matchId: link.matchId }),
+    });
+    if (maybe.length > 0) {
+      await notifyFriendMaybeSame(link.orgId, { linkId: link.id, newName: profile.displayName || me?.name || link.friendName || "?", member, oldNames: maybe.map((m) => m.name) }, { now });
+    }
+  });
   console.log(`[friend-link] link ${link.id}: ${a.userId} booked ${placed.kind} on match ${link.matchId}`);
   return { booked: placed.kind };
 }
