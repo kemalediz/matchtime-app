@@ -30,6 +30,7 @@
  * `via: "words"`, only for a DM from the number the offer went to.
  */
 import { db } from "../db";
+import { firstGameFreeUserIds } from "../first-game-free";
 import { appUrl } from "../app-url";
 import { dayCommaTimeLabel } from "../i18n/dates";
 import { normaliseLang, type Lang } from "../i18n/lang";
@@ -287,6 +288,8 @@ export async function acceptOffer(offerId: string, now: Date = new Date(), env?:
   const facts = await loadMatchOfferFacts(o.matchId, now);
   if (phone && facts) {
     try {
+      // His first game at a club that gives it free (Sutton FC): said, as a fact (T606).
+      const firstGameFree = (await firstGameFreeUserIds({ orgId: o.orgId, matchId: o.matchId, matchDate: facts.kickoff, userIds: [o.userId] }).catch(() => new Set<string>())).has(o.userId);
       await queuePlatformDm({
         phone,
         purpose: "pool-placed",
@@ -297,6 +300,7 @@ export async function acceptOffer(offerId: string, now: Date = new Date(), env?:
           venueName: facts.venueName,
           bench,
           fee: facts.fee,
+          firstGameFree,
           offerLink: appUrl(poolOfferPath(o.id)),
           manageLink: await buildPoolManageLink(o.userId),
         }),

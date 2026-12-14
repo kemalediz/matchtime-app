@@ -108,6 +108,7 @@ export const FIRST_CONTACT_PURPOSES = [
 export const ANSWER_PURPOSES = [
   "pool-welcome",
   "pool-code-reply",
+  "stranger-welcome",
   "pool-reply",
   // His yes or no in words to the group invite question (8 Dec 2026).
   "club-invite-reply",

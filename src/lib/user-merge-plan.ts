@@ -361,6 +361,7 @@ export const SPECIAL_COLUMNS: string[] = [
   "SquadCredit.userId",
   "PoolProfile.userId",
   "PoolOffer.userId",
+  "PoolPlayerRequest.userId",
   "PoolBlock.userId",
   "GuestPlace.userId",
   "ClubInvitation.userId",

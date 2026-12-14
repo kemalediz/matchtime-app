@@ -13,6 +13,7 @@
  * again even if the older one was already retried.
  */
 import { db } from "../db";
+import { PLAYER_ASK_VIA } from "./vocab";
 import { askWindows } from "../partner-ask-rules";
 import { loadPartnerAskSettings } from "../club-partnership";
 import { PARTNER_ASK_CUTOFF_DEFAULT_HOURS } from "../club-partnership-rules";
@@ -111,7 +112,8 @@ export async function loadAskRetryFacts(row: StoredAskRetry, now: Date, env: Env
     loadPartnerAskSettings(row.orgId),
     // The retry of an organiser's own request: its room (no limit for an open squad).
     requestPlacesOf(row.matchId).then((r) => r.room),
-    db.poolAsk.count({ where: { matchId: row.matchId, orgId: row.orgId, createdAt: { gt: row.createdAt } } }),
+    // The club's own asks only: a player's own approved request (T606) is not the club asking again.
+    db.poolAsk.count({ where: { matchId: row.matchId, orgId: row.orgId, via: { not: PLAYER_ASK_VIA }, createdAt: { gt: row.createdAt } } }),
     findPoolCandidates(row.matchId, { now, env }),
   ]);
   const cutoff = askWindows(match.date, settings?.cutoffHours ?? PARTNER_ASK_CUTOFF_DEFAULT_HOURS).postBy;

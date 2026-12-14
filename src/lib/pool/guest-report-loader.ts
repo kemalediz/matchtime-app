@@ -18,6 +18,7 @@
  */
 import { GUEST_MEMBER_WHERE, guestSourceOf, isGuestMembership } from "../guest-membership";
 import { db } from "../db";
+import { PLAYER_ASK_VIA } from "./vocab";
 import type { GuestPoolState } from "./club-invite";
 import type { Lang } from "../i18n/lang";
 import { buildGuestPlayers } from "./guest-report";
@@ -69,8 +70,9 @@ export async function loadGuestFacts(orgId: string, opts: { userIds?: string[]; 
 
   const [asks, partnerAsks] = opts.report
     ? await Promise.all([
+        // The club's own rounds: a player's own approved request (T606) is not one.
         db.poolAsk.findMany({
-          where: { orgId },
+          where: { orgId, via: { not: PLAYER_ASK_VIA } },
           select: { matchId: true, status: true, _count: { select: { offers: { where: { sentAt: { not: null } } } } } },
         }),
         db.partnerAsk.findMany({ where: { askerOrgId: orgId }, select: { matchId: true, status: true, volunteerUserIds: true } }),

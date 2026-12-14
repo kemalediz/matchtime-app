@@ -156,7 +156,7 @@ ALTER TABLE "PoolAsk" ADD CONSTRAINT "PoolAsk_status_check"
   CHECK ("status" IN ('open', 'filled', 'closed', 'cancelled'));
 ALTER TABLE "PoolAsk" DROP CONSTRAINT IF EXISTS "PoolAsk_via_check";
 ALTER TABLE "PoolAsk" ADD CONSTRAINT "PoolAsk_via_check"
-  CHECK ("via" IN ('page', 'notice', 'auto', 'words'));
+  CHECK ("via" IN ('page', 'notice', 'auto', 'words', 'player'));
 ALTER TABLE "PoolAsk" DROP CONSTRAINT IF EXISTS "PoolAsk_places_check";
 ALTER TABLE "PoolAsk" ADD CONSTRAINT "PoolAsk_places_check"
   CHECK ("places" >= 1);
@@ -165,9 +165,11 @@ ALTER TABLE "PoolAsk" ADD CONSTRAINT "PoolAsk_closed_check"
   CHECK (("status" = 'open') = ("closedAt" IS NULL));
 -- One OPEN ask per (match, club): a second tap, the automatic ask and an
 -- organiser's words can never open two.
-CREATE UNIQUE INDEX IF NOT EXISTS "PoolAsk_one_open_per_match_club"
+-- A player's own approved request ('player', T606) is an ask of its own beside it.
+DROP INDEX IF EXISTS "PoolAsk_one_open_per_match_club";
+CREATE UNIQUE INDEX "PoolAsk_one_open_per_match_club"
   ON "PoolAsk" ("matchId", "orgId")
-  WHERE "status" = 'open';
+  WHERE "status" = 'open' AND "via" <> 'player';
 
 -- PoolOffer
 ALTER TABLE "PoolOffer" DROP CONSTRAINT IF EXISTS "PoolOffer_outcome_check";
@@ -279,3 +281,11 @@ COMMIT;
 ALTER TABLE "FriendLink" DROP CONSTRAINT IF EXISTS "FriendLink_used_check";
 ALTER TABLE "FriendLink" ADD CONSTRAINT "FriendLink_used_check"
   CHECK ((("usedAt" IS NULL) = ("usedMessageId" IS NULL)) AND (("usedAt" IS NULL) = ("outcome" IS NULL)));
+
+-- PoolPlayerRequest (T606, 14 Dec 2026)
+ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_status_check";
+ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_status_check"
+  CHECK ("status" IN ('pending', 'approved', 'declined', 'expired'));
+ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_wave_check";
+ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_wave_check"
+  CHECK ("wave" IN (1, 3));

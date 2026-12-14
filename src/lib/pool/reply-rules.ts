@@ -33,12 +33,13 @@
  *                    "details" (2026-11-04, his times and formats) is
  *                    `detailsAction`'s: saved only from his own number.
  */
+import { listedPick } from "./dm-games-rules";
 import { offerEndsAt } from "./waves";
 
 /** "details" (2026-11-04): he tells MatchTime his times or formats
  *  (`details-rules.ts`), answering its question or at any time. */
-export type PoolReplyIntent = "accept" | "decline" | "stop" | "question" | "details" | "neither";
-export const POOL_REPLY_INTENTS: readonly PoolReplyIntent[] = ["accept", "decline", "stop", "question", "details", "neither"];
+export type PoolReplyIntent = "accept" | "decline" | "stop" | "question" | "play" | "details" | "neither";
+export const POOL_REPLY_INTENTS: readonly PoolReplyIntent[] = ["accept", "decline", "stop", "question", "play", "details", "neither"];
 
 /** Below this the reading changes nothing (the pairing reply's floor). */
 export const POOL_REPLY_MIN_CONFIDENCE = 0.8;
@@ -98,6 +99,8 @@ export function replyScope(a: { offers: readonly ReplyOffer[]; inAClub: boolean;
 export interface ReplyReading {
   intent: PoolReplyIntent;
   confidence: number;
+  /** For "accept": the number he picked from a numbered list (1-based). */
+  pick?: number;
 }
 
 export type ReplyAction =
@@ -116,7 +119,15 @@ export type ReplyAction =
   /** Save his times and formats (`details-rules.ts` `applyDetails`). */
   | { kind: "details" }
   /** Ask once what times and formats he meant. */
-  | { kind: "details-reask" };
+  | { kind: "details-reask" }
+  /** He wants a game and holds no live offer (T606): the open games near
+   *  him (`dm-games.ts`, screens 1 to 3). */
+  | { kind: "games" }
+  /** A question with no offer it could be about (T606, screen 4). */
+  | { kind: "cant-help" }
+  /** "play" or a question while his offers are paused or stopped: the
+   *  switched-off line, with no offer to name. */
+  | { kind: "dm-profile-off" };
 
 /**
  * His times and formats (2026-11-04). A sure "details" from his own number
@@ -153,11 +164,19 @@ export function replyAction(a: {
   /** His times and formats: may this DM be about them (`detailsInScope`),
    *  and may his profile be changed (active or paused). */
   details?: { inScope: boolean; canSave: boolean };
+  /** The offers of the newest numbered list MatchTime sent him, in its
+   *  order (T606), so "2" is the second. */
+  listed?: readonly string[];
 }): ReplyAction {
   const details = detailsAction(a);
   if (details) return details;
+  const own = ownMessageAction(a);
+  if (own) return own;
   const { scope, reading } = a;
   if (scope.kind === "none") return { kind: "carry-on" };
+  // A number from a numbered list of games: that game, with every check below.
+  const picked = scope.kind === "several" && reading.intent === "accept" && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE ? pickedOffer(scope.offers, a.listed, reading.pick) : null;
+  if (picked) return replyAction({ ...a, scope: { kind: "one", offer: picked, quoted: false } });
   const target = scope.kind === "one" ? scope.offer : scope.offers[0];
   const memberPlain = a.inAClub && !(scope.kind === "one" && scope.quoted);
   const isSure = reading.intent !== "neither" && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE;
@@ -173,6 +192,8 @@ export function replyAction(a: {
   if (reading.intent === "stop") return a.proved ? { kind: "stop" } : fallback;
   if (scope.kind === "several") return { kind: "which", offerIds: scope.offers.map((o) => o.id) };
   if (target.state === "ended") return fallback;
+  // Wanting a game while he holds a live one: that one again, with its link.
+  if (reading.intent === "play") return { kind: "facts", offerId: target.id };
 
   const changes = reading.intent === "accept" || reading.intent === "decline";
   if (target.state === "taken") {
@@ -184,4 +205,31 @@ export function replyAction(a: {
   if (reading.intent === "decline") return { kind: "decline", offerId: target.id };
   if (!a.profileActive) return { kind: "profile-off", offerId: target.id };
   return reading.intent === "accept" ? { kind: "accept", offerId: target.id } : { kind: "facts", offerId: target.id };
+}
+
+/** The live offer his number picks from the newest list, or null. */
+function pickedOffer(offers: readonly ReplyOffer[], listed: readonly string[] | undefined, pick: number | undefined): ReplyOffer | null {
+  const id = listedPick(listed ?? [], pick ?? 0);
+  return (id && offers.find((o) => o.id === id && o.state !== "ended")) || null;
+}
+
+/**
+ * HIS OWN MESSAGE WITH NO LIVE OFFER (Kemal, 14 Dec 2026, T606). Someone in
+ * no club who holds no live offer (none in scope, or only an ended one he
+ * did not quote) and surely wants a game ("play") or asks something
+ * ("question") is answered: the open games near him, or what MatchTime can
+ * help with. A question about an ended offer keeps that offer's own line.
+ * Paused or stopped: the switched-off line. A club member's DM carries on
+ * to his club's handlers; unsure or "neither" stays silent, as before.
+ * Null: the offer rules decide.
+ */
+function ownMessageAction(a: { scope: ReplyScope; reading: ReplyReading; inAClub: boolean; profileActive: boolean }): ReplyAction | null {
+  const { scope, reading } = a;
+  if (reading.intent !== "play" && reading.intent !== "question") return null;
+  const live = scope.kind === "several" || (scope.kind === "one" && (scope.offer.state !== "ended" || scope.quoted));
+  if (live) return null;
+  if (a.inAClub || reading.confidence < POOL_REPLY_MIN_CONFIDENCE) return scope.kind === "none" ? { kind: "carry-on" } : null;
+  if (reading.intent === "question" && scope.kind !== "none") return null;
+  if (!a.profileActive) return { kind: "dm-profile-off" };
+  return reading.intent === "play" ? { kind: "games" } : { kind: "cant-help" };
 }

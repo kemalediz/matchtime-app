@@ -632,6 +632,14 @@ export default async function AdminGuidePage() {
         play as guests, and get the same DMs. Your own players can join the pool too, to get games
         elsewhere.
       </p>
+      <p>
+        A pool player can also ask MatchTime privately for a place in one of
+        your games. If you haven&apos;t asked the pool for that game,
+        MatchTime messages your organisers first, with the player&apos;s
+        first name, how far away they are and the formats they play, and
+        offers the place only if one of you says yes. No answer by your
+        cut-off counts as no.
+      </p>
       {isPoolNearMissEnabled() && (
         <p data-testid="guide-pool-further">
           If players within their own travel distance can&apos;t fill your

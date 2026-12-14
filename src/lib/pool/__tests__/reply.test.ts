@@ -31,6 +31,8 @@ const manage = vi.hoisted(() => ({ applyManageAction: vi.fn() }));
 vi.mock("../manage", () => manage);
 const details = vi.hoisted(() => ({ loadDetailsAsk: vi.fn(), saveDetailsFromWords: vi.fn(), claimDetailsReask: vi.fn() }));
 vi.mock("../details", async (orig) => ({ ...(await orig<typeof import("../details")>()), ...details }));
+const dmGames = vi.hoisted(() => ({ answerDmGames: vi.fn(), claimDmReplySlot: vi.fn() }));
+vi.mock("../dm-games", () => dmGames);
 vi.mock("../offer-facts", () => ({
   loadMatchOfferFacts: async () => ({
     club: "Newer FC",
@@ -99,6 +101,8 @@ beforeEach(() => {
   details.saveDetailsFromWords.mockResolvedValue(null);
   details.claimDetailsReask.mockResolvedValue(true);
   reading("neither");
+  dmGames.answerDmGames.mockResolvedValue("pool-dm-games");
+  dmGames.claimDmReplySlot.mockResolvedValue(true);
 });
 
 const fromHim = { userId: "ali", phone: HIS, now: NOW, waMessageId: "wamid-1" };
@@ -285,10 +289,12 @@ describe("his times and formats, in his own words (2026-11-04)", () => {
     expect(queue.queuePlatformDm).not.toHaveBeenCalled();
   });
 
-  it("a stopped profile is never read", async () => {
+  it("a stopped profile's times are never saved (his own DM is read since T606, but only to answer it)", async () => {
+    said();
     dbMock.poolProfile.findUnique.mockResolvedValue({ ...profileRow, status: "stopped" });
     expect(await answerPoolOfferReply({ ...fromHim, text: "after 7" })).toBeNull();
-    expect(reader.readPoolReply).not.toHaveBeenCalled();
+    expect(details.saveDetailsFromWords).not.toHaveBeenCalled();
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
   });
 
   it("a save the validator refused says nothing (never a false 'saved')", async () => {
@@ -346,5 +352,66 @@ describe("hasLivePoolOffer: an offer a plain yes or no may be meant for (review 
     dbMock.poolProfile.findUnique.mockResolvedValue(null);
     expect(await hasLivePoolOffer("ali", NOW)).toBe(false);
     expect(dbMock.poolOffer.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("his own DM with no live offer (T606, 14 Dec 2026)", () => {
+  beforeEach(() => {
+    dbMock.poolOffer.findMany.mockResolvedValue([]);
+    dbMock.platformJob.findMany.mockResolvedValue([]);
+  });
+
+  it("Adam's 'Can you sign me up for this?': read with no offers, and the games near him are looked up", async () => {
+    reading("play");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "Can you sign me up for this?" })).toBe("pool-dm-games");
+    expect(reader.readPoolReply.mock.calls[0][1]).toMatchObject({ offers: [] });
+    expect(dmGames.answerDmGames).toHaveBeenCalledWith(expect.objectContaining({ userId: "ali", phone: HIS, lang: "en", now: NOW }));
+  });
+  it("a question with nothing to be about: what MatchTime can help with, rate-limited", async () => {
+    reading("question");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "Do you have a women's team?" })).toBe("pool-dm-cant-help");
+    expect(dmGames.claimDmReplySlot).toHaveBeenCalledWith("cant-help", "ali", NOW);
+    expect(texts()[0]).toContain("Sorry, I can't help with that one here.");
+    dmGames.claimDmReplySlot.mockResolvedValue(false);
+    expect(await answerPoolOfferReply({ ...fromHim, text: "and men's?" })).toBeNull();
+    expect(queue.queuePlatformDm).toHaveBeenCalledTimes(1);
+  });
+  it("paused or stopped, he wants a game: the switched-off line, no games looked up", async () => {
+    reading("play");
+    dbMock.poolProfile.findUnique.mockResolvedValue({ status: "stopped", language: "en", user: { phoneNumber: `+${HIS}` } });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "any games?" })).toBe("pool-dm-profile-off");
+    expect(dbMock.poolProfile.findUnique).toHaveBeenCalled();
+    expect(dmGames.answerDmGames).not.toHaveBeenCalled();
+  });
+  it("mid sign-up (code not sent yet): never read", async () => {
+    reading("play");
+    dbMock.poolProfile.findUnique.mockResolvedValue({ status: "pending-verify", language: "en", user: { phoneNumber: `+${HIS}` } });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "any games?" })).toBeNull();
+    expect(reader.readPoolReply).not.toHaveBeenCalled();
+  });
+  it("a club member's DM with no offer still carries on to his club, no model", async () => {
+    reading("play");
+    dbMock.membership.findFirst.mockResolvedValue({ org: { name: "Sutton FC" } });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "any games?" })).toBeNull();
+    expect(reader.readPoolReply).not.toHaveBeenCalled();
+  });
+});
+
+describe("a number from a numbered list of games (T606)", () => {
+  const listOffer = (id: string) => ({ ...newOffer, id, matchId: `m-${id}`, platformJobId: "j-list" });
+  beforeEach(() => {
+    dbMock.poolOffer.findMany.mockResolvedValue([listOffer("a"), listOffer("b"), listOffer("c")]);
+    dbMock.platformJob.findMany.mockResolvedValue([{ id: "j-list", waMessageId: "wa-list", text: "Here are the next 3 games", phone: HIS, refId: "dm-games:a,b,c" }]);
+  });
+  it("the list is read as ONE message, and '2' takes the second game", async () => {
+    reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 2 });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "2" })).toBe("pool-reply-accept");
+    expect(reader.readPoolReply.mock.calls[0][1].offers).toHaveLength(1);
+    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, undefined, "words");
+  });
+  it("a plain yes to the list asks which", async () => {
+    reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 0 });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "yes" })).toBe("pool-reply-which");
+    expect(writers.acceptOffer).not.toHaveBeenCalled();
   });
 });

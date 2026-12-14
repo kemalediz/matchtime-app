@@ -1362,7 +1362,7 @@ export const en = {
     const head = `🌍 *The MatchTime player pool: how it works*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when your club sends one, and the rating request after the game.`;
+      const body = `Players near you sign up to the pool to get more games. When your squad is short, an organiser can ask the player pool and your partner clubs, together or separately, on WhatsApp or on the match page. Pool players decide each time and play as guests. A guest isn't in your group, so MatchTime DMs each guest who's in a reminder with the time, the venue and the fee, when one is set. It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then. He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when your club sends one, and the rating request after the game. A pool player can also ask me privately for a place in one of your games; if you haven't asked the pool for that game, I check with you first and offer the place only if you say yes.`;
       const status = !p.platformOpen
         ? `⏳ The pool isn't open yet. Once it opens, you can switch it on for your club in your settings.`
         : !p.clubFlag
@@ -1370,7 +1370,7 @@ export const en = {
           : `✅ It's on for your club. Ask me in your club's WhatsApp group (for example *@Match Time ask the player pool for 2 players*), or tick it on the match page. To switch it off, turn off *${p.poolLabel}*:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Players in the pool get a WhatsApp message when a team near them is a player short, and they decide each time. An offer stays open until kickoff, or until the places are filled. Want more games? Turn on *Play elsewhere too* on your MatchTime profile.\nIn the pool? Tell me the times you can play, the formats you play and how far you'll travel by private message, in your own words (for example *Tuesdays after 7, 5 or 7-a-side, up to 5 miles*), or change them on your pool page.`;
+    const body = `Players in the pool get a WhatsApp message when a team near them is a player short, and they decide each time. An offer stays open until kickoff, or until the places are filled. Want more games? Turn on *Play elsewhere too* on your MatchTime profile.\nIn the pool? Tell me the times you can play, the formats you play and how far you'll travel by private message, in your own words (for example *Tuesdays after 7, 5 or 7-a-side, up to 5 miles*), or change them on your pool page.\nLooking for a game now? Ask me privately (for example *when's the next game?*) and I'll tell you what's open near you.`;
     const status = on
       ? `✅ This club also asks the pool when it's short.`
       : !p.platformOpen

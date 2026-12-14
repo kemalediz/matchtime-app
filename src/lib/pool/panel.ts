@@ -13,6 +13,7 @@
  *                     nobody near, an ask already open, past the cut-off).
  */
 import { db } from "../db";
+import { PLAYER_ASK_VIA } from "./vocab";
 import { loadPartnerAskSettings } from "../club-partnership";
 import { PARTNER_ASK_CUTOFF_DEFAULT_HOURS } from "../club-partnership-rules";
 import { askWindows } from "../partner-ask-rules";
@@ -38,8 +39,10 @@ export async function loadPoolPanel(matchId: string, orgId: string, opts: { now?
   const now = opts.now ?? new Date();
   const found = await findPoolCandidates(matchId, { now, env: opts.env });
   if (found.selection.gate === "pool-closed" || !found.ctx || found.ctx.orgId !== orgId) return null;
+  // The club's own rounds only: a player's own approved request (via
+  // "player", T606) is not a round the organisers asked for.
   const ask = await db.poolAsk.findFirst({
-    where: { matchId, orgId },
+    where: { matchId, orgId, via: { not: PLAYER_ASK_VIA } },
     orderBy: { createdAt: "desc" },
     select: { id: true, roundId: true, status: true, places: true, offers: { select: { sentAt: true, outcome: true, wave: true } } },
   });

@@ -26,6 +26,12 @@
  *                       number (src/lib/pool/rules.ts POOL_CONFIRM), never
  *                       to a number that did not write first
  *                       (`platform-jobs-source-guard.test.ts`).
+ *   stranger-welcome    any number, because it only ever ANSWERS that
+ *                       number's own DM: one welcome to the player list
+ *                       for a person in no club and on no list (T606,
+ *                       14 Dec 2026). Queued only by
+ *                       src/lib/pool/stranger-welcome.ts, once per number
+ *                       per rolling 7 days.
  *   pool-welcome        only a number MatchTime already knows: the person
  *                       whose own message just confirmed his sign-up (his
  *                       User exists by then).
@@ -159,6 +165,7 @@ export const PLATFORM_DM_PURPOSES = [
   "pool-welcome",
   "pool-details-ask",
   "pool-code-reply",
+  "stranger-welcome",
   "pool-offer",
   "pool-placed",
   "pool-reply",
@@ -183,7 +190,7 @@ export type PlatformDmPurpose = (typeof PLATFORM_DM_PURPOSES)[number];
 
 /** DM purposes that may go to a number no User has (see the header): a
  *  sign-up code, and the reply to a /play code that named nothing. */
-const ANY_NUMBER_PURPOSES = ["otp", "pool-code-reply"] as const;
+const ANY_NUMBER_PURPOSES = ["otp", "pool-code-reply", "stranger-welcome"] as const;
 
 /** DM purposes only `queueOwnerDm` may write. */
 /** "owner-setup-stuck" (go-live slice S6, 2026-10-12): ONE note per club

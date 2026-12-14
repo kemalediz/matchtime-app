@@ -50,6 +50,7 @@ const ENUM_CHECKS: string[] = [
   nullOrIn("level", SPORT_LEVELS),
   inList("status", V.POOL_ASK_STATUSES),
   inList("via", V.POOL_ASK_VIA),
+  inList("status", V.POOL_PLAYER_REQUEST_STATUSES),
   nullOrIn("outcome", V.POOL_OFFER_OUTCOMES),
   nullOrIn("repliedVia", V.POOL_REPLY_VIA),
   inList("wave", V.POOL_OFFER_WAVES),
@@ -84,6 +85,38 @@ describe("the further wave migration (8 Dec 2026)", () => {
     const dropped = [...sql.matchAll(/DROP CONSTRAINT IF EXISTS "([^"]+)"/g)].map((m) => m[1]);
     expect(dropped).toEqual(["PoolOffer_wave_check"]);
     expect(sql).toContain('ADD CONSTRAINT "PoolOffer_wave_check"');
+  });
+});
+
+const VIA_CHECK = inList("via", V.POOL_ASK_VIA);
+const REQUEST_STATUS_CHECK = inList("status", V.POOL_PLAYER_REQUEST_STATUSES);
+const PLAYER_REQUEST_MIGRATION = "prisma/migrations/20261214120000_pool_player_request/migration.sql";
+
+describe("the player's own request migration (T606, 14 Dec 2026)", () => {
+  const sql = code(read(PLAYER_REQUEST_MIGRATION));
+  it("carries the current ask sources, 'player' included, and the request's statuses", () => {
+    expect(V.POOL_ASK_VIA).toContain("player");
+    expect(sql).toContain(VIA_CHECK);
+    expect(sql).toContain(REQUEST_STATUS_CHECK);
+    expect(sql).toContain('CHECK ("wave" IN (1, 3))');
+  });
+  it("is one transaction with a lock timeout and no session-level SET", () => {
+    expect(sql).toMatch(/^\s*BEGIN;/m);
+    expect(sql).toMatch(/^\s*SET LOCAL lock_timeout = '5s';/m);
+    expect(sql).toMatch(/COMMIT;\s*$/);
+    expect(sql).not.toMatch(/^\s*SET\s+(?!LOCAL)/im);
+  });
+  it("is additive: a new table, and only the constraints it re-adds dropped", () => {
+    expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|^\s*(UPDATE|DELETE|INSERT)/im);
+    expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS "PoolPlayerRequest"/);
+    const dropped = [...sql.matchAll(/DROP CONSTRAINT IF EXISTS "([^"]+)"/g)].map((m) => m[1]);
+    for (const d of dropped) expect(sql).toContain(`ADD CONSTRAINT "${d}"`);
+    expect(dropped.filter((d) => !d.startsWith("PoolPlayerRequest_"))).toEqual(["PoolAsk_via_check"]);
+  });
+  it("one open CLUB ask per match and club; a player's own ask sits beside it", () => {
+    for (const f of [sql, code(read(CHECKS))]) {
+      expect(f).toMatch(/DROP INDEX IF EXISTS "PoolAsk_one_open_per_match_club";\s*CREATE UNIQUE INDEX "PoolAsk_one_open_per_match_club"\s*ON "PoolAsk" \("matchId", "orgId"\)\s*WHERE "status" = 'open' AND "via" <> 'player';/);
+    }
   });
 });
 
@@ -184,7 +217,9 @@ describe("the CHECKs carry the TypeScript's values", () => {
       // And the travel choices (15 miles, 2026-12-08), pinned by the 15
       // miles migration above.
       const checks =
-        file === MIGRATION ? ENUM_CHECKS.filter((c) => c !== SOURCE_CHECK && c !== CAMPAIGN_SOURCE_CHECK && c !== ORIGIN_CHECK && c !== WAVE_CHECK && c !== MILES_CHECK) : ENUM_CHECKS;
+        file === MIGRATION
+          ? ENUM_CHECKS.filter((c) => c !== SOURCE_CHECK && c !== CAMPAIGN_SOURCE_CHECK && c !== ORIGIN_CHECK && c !== WAVE_CHECK && c !== MILES_CHECK && c !== VIA_CHECK && c !== REQUEST_STATUS_CHECK)
+          : ENUM_CHECKS;
       for (const c of checks) expect(sql, c).toContain(c);
     });
     it(`${file}: the postcode district`, () => {

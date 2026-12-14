@@ -55,6 +55,12 @@ export function waNumberFor(channel: SendChannel, env: Record<string, string | u
   return channel === "cloud" ? digitsOrNull(env.WA_CLOUD_NUMBER) : matchtimeWaNumber(env);
 }
 
+/** Every number MatchTime itself sends from (the club number and the
+ *  official one), digits only: never a person to answer. Picks no channel. */
+export function matchtimeOwnNumbers(env: Record<string, string | undefined> = process.env): string[] {
+  return [matchtimeWaNumber(env), digitsOrNull(env.WA_CLOUD_NUMBER)].filter((n): n is string => !!n);
+}
+
 /**
  * The number the code pages (/login, /signup, /claim) may name after a
  * code was queued (Cloud API plan, PR C7a, section 3.1): the official

@@ -29,6 +29,7 @@ export const poolOfferTr: PoolOfferStrings = {
     `📝 *${p.club}* maçında yedektesin: ${p.day}, ${p.venue}. Organizatörler yedekten seçiyor, oynarsan haber vereceğim.`,
   placed_fee: (p) => `Maç ücreti ${p.amount}. Maçtan sonra ödeme bağlantısı gelecek.`,
   placed_pull_out: (p) => `Gelemeyecek misin? Yeri buradan geri bırak: ${p.link}`,
+  placed_first_free: "🎁 Burada ilk maçın, bu yüzden ücretsiz.",
 
   reply_tap: (p) => `Teklife cevap vermek için bağlantıya dokun: ${p.link}`,
   reply_gone: (p) => `Teşekkürler. ${p.club} maçındaki o yer doldu. Yakınında yeni bir maç olunca yazarım.`,

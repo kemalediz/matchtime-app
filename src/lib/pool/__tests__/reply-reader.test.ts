@@ -53,7 +53,7 @@ describe("the prompt", () => {
     expect(estimateTokens(POOL_REPLY_SYSTEM_PROMPT)).toBeGreaterThanOrEqual(MIN_CACHEABLE_TOKENS[HAIKU_MODEL]);
   });
   it("names each answer once, carries no em or en dash, and has English and Turkish examples", () => {
-    for (const i of ["accept", "decline", "stop", "question", "details", "neither"]) {
+    for (const i of ["accept", "decline", "stop", "question", "play", "details", "neither"]) {
       expect(POOL_REPLY_SYSTEM_PROMPT.match(new RegExp(`^- "${i}":`, "gm"))).toHaveLength(1);
     }
     expect(POOL_REPLY_SYSTEM_PROMPT).not.toMatch(/[—–]/);
@@ -64,7 +64,7 @@ describe("the prompt", () => {
     expect(POOL_REPLY_CALL.model).toBe(HAIKU_MODEL);
     expect(POOL_REPLY_SCHEMA).toMatchObject({
       type: "object",
-      required: ["intent", "confidence", "hours", "not_days", "formats", "any_format", "level", "max_miles", "reasoning"],
+      required: ["intent", "confidence", "pick", "hours", "not_days", "formats", "any_format", "level", "max_miles", "reasoning"],
       additionalProperties: false,
     });
   });
@@ -87,6 +87,27 @@ describe("the prompt", () => {
     expect(POOL_REPLY_SYSTEM_PROMPT).toContain("divide by 1.6");
     expect(POOL_REPLY_SYSTEM_PROMPT).toContain('"how far is it? I only go 3 miles" is "question"');
     expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/stop wins over everything.*a clear yes or no to a game offer wins over a question and over details.*a question about a game offer wins over details/);
+  });
+});
+
+describe("the prompt: his own message with no offer to answer (T606, 14 Dec 2026)", () => {
+  it("'play' is wanting a game or asking which games there are, a game he saw elsewhere included", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("can you sign me up for this?");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("when's the next game?");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("bir sonraki maç ne zaman?");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/picture|newsletter/);
+  });
+  it("a question with no offer it is about is still 'question' (MatchTime says what it can help with)", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("do you have a women's team?");
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain("kadın takımınız var mı?");
+  });
+  it("with an open offer, wanting a game is accepting it, and wanting to play wins over details", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT).toMatch(/open game offer[^.]*"accept"[^.]*not "play"/);
+    expect(POOL_REPLY_SYSTEM_PROMPT).toContain('"sign me up, I\'m free Tuesdays" is "play"');
+  });
+  it("a number from a numbered list is 'pick', defined once", () => {
+    expect(POOL_REPLY_SYSTEM_PROMPT.match(/^- "pick":/gm)).toHaveLength(1);
+    expect(POOL_REPLY_SCHEMA).toMatchObject({ properties: { pick: { type: "integer" } } });
   });
 });
 
@@ -132,7 +153,12 @@ describe("the user turn", () => {
 describe("parsePoolReply", () => {
   const NO_DETAILS = { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null };
   it("reads the contract", () => {
-    expect(parsePoolReply('{"intent":"accept","confidence":0.92,"reasoning":"yes"}')).toEqual({ intent: "accept", confidence: 0.92, reasoning: "yes", details: NO_DETAILS });
+    expect(parsePoolReply('{"intent":"accept","confidence":0.92,"reasoning":"yes"}')).toEqual({ intent: "accept", confidence: 0.92, reasoning: "yes", pick: 0, details: NO_DETAILS });
+  });
+  it("reads 'play', and the number he picked from a list (a whole number of 1 or more; else 0)", () => {
+    expect(parsePoolReply('{"intent":"play","confidence":0.9,"reasoning":"wants a game"}')).toMatchObject({ intent: "play", pick: 0 });
+    expect(parsePoolReply('{"intent":"accept","confidence":0.9,"pick":2,"reasoning":""}').pick).toBe(2);
+    for (const bad of ['-1', '1.5', '"2"', '0']) expect(parsePoolReply(`{"intent":"accept","confidence":0.9,"pick":${bad},"reasoning":""}`).pick).toBe(0);
   });
   it("reads his times and formats for details, as plain data", () => {
     const raw = JSON.stringify({
@@ -150,6 +176,7 @@ describe("parsePoolReply", () => {
       intent: "details",
       confidence: 0.9,
       reasoning: "times",
+      pick: 0,
       details: { hours: [{ day: 2, from: "19:00", to: "24:00" }], notDays: [6], formats: [5, 7], anyFormat: false, level: "intermediate", maxMiles: 10 },
     });
   });

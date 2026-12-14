@@ -70,6 +70,9 @@ import {
   poolReplyWhichText,
 } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
+import { answerDmGames, claimDmReplySlot } from "./dm-games";
+import { poolDmCantHelpText } from "./dm-games-copy";
+import { DM_GAMES_REF_PREFIX, listedOffersOf } from "./player-request";
 import { readPoolReply, type PoolReplyContext, type PoolReplyReading } from "./reply-reader";
 import {
   offerReplyState,
@@ -97,6 +100,13 @@ export type PoolReplyAnswer =
   | "pool-reply-profile-off"
   | "pool-details-saved"
   | "pool-details-reask"
+  /** His own DM with no live offer (T606): games near him, a club asked
+   *  first, nothing open, what MatchTime can help with, offers switched off. */
+  | "pool-dm-games"
+  | "pool-dm-asked-club"
+  | "pool-dm-nothing"
+  | "pool-dm-cant-help"
+  | "pool-dm-profile-off"
   | null;
 
 export interface PoolReplyInput {
@@ -119,11 +129,17 @@ interface LoadedReplyOffer extends ReplyOffer {
   club: string;
   kickoff: Date;
   text: string;
+  /** The platform job that carried it: several games in one DM share one (T606). */
+  jobId?: string;
+  /** That job's refId (a numbered list names its offers in order). */
+  jobRef?: string | null;
 }
 
 /** Bare international digits too (`normalisePhone` takes bare digits only for UK numbers). */
 const digitsOf = (p: string | null | undefined) => (p ? (e164Digits(p) ?? "") : "");
 const LIVE_STATUSES = OPEN_MATCH_STATUSES as readonly string[];
+/** Profiles whose own DM is read with no offer: on the list, not mid sign-up. */
+const OWN_MESSAGE_STATUSES: readonly string[] = ["active", "paused", "stopped"];
 
 export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolReplyAnswer> {
   const now = args.now ?? new Date();
@@ -161,7 +177,11 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     const ask = await loadDetailsAsk(profile.id, his, quotedId, hoursPending(availability));
     const clubDmSinceAsk = inAClub && !!ask && !ask.quoted && (await clubDmSince(ask.sentAt));
     const detailsIn = detailsInScope({ inAClub, profileStatus: profile.status, ask, clubDmSinceAsk, now });
-    if (scope.kind === "none" && !detailsIn) return null;
+    // Someone in no club on the player list (not mid sign-up) is read even
+    // with no offer: his own DM asking for a game, or a question, is
+    // answered (T606, 14 Dec 2026). A club member's carries on as before.
+    const ownMessage = !inAClub && OWN_MESSAGE_STATUSES.includes(profile.status);
+    if (scope.kind === "none" && !detailsIn && !ownMessage) return null;
     const inScope = scope.kind === "none" ? [] : scope.kind === "one" ? [scope.offer as LoadedReplyOffer] : (scope.offers as LoadedReplyOffer[]);
 
     const fields = detailsFieldsOf({ availability, sports: profile.sports ?? [], maxMiles: profile.maxMiles });
@@ -173,7 +193,9 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     });
     const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const canSave = profile.status === "active" || profile.status === "paused";
-    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave } });
+    // A numbered list of games (T606): its offers in the order shown, so "2" is the second.
+    const listed = listedOffersOf(offers.find((o) => o.jobRef?.startsWith(DM_GAMES_REF_PREFIX))?.jobRef);
+    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, listed });
     console.log(
       `[pool] ${args.userId}: reply read ${reading.intent} (${reading.confidence.toFixed(2)}) over ${inScope.length} offer(s)${ask ? " and the times question" : ""}: ${action.kind}${proved ? "" : " (not proved)"}`,
     );
@@ -298,7 +320,7 @@ async function loadOfferRows(userId: string, his: string, quotedId: string | nul
   const jobIds = rows.map((r) => r.platformJobId).filter((x): x is string => !!x);
   const accepted = rows.filter((r) => r.outcome === "accepted").map((r) => r.matchId);
   const [jobs, holds] = await Promise.all([
-    db.platformJob.findMany({ where: { id: { in: jobIds } }, select: { id: true, waMessageId: true, text: true, phone: true } }),
+    db.platformJob.findMany({ where: { id: { in: jobIds } }, select: { id: true, waMessageId: true, text: true, phone: true, refId: true } }),
     accepted.length
       ? db.attendance.findMany({ where: { userId, matchId: { in: accepted }, status: { in: ["CONFIRMED", "BENCH"] } }, select: { matchId: true } })
       : Promise.resolve([] as Array<{ matchId: string }>),
@@ -330,6 +352,8 @@ async function loadOfferRows(userId: string, his: string, quotedId: string | nul
       club: r.ask.org.name,
       kickoff: m.date,
       text: job.text ?? "",
+      jobId: job.id,
+      jobRef: job.refId ?? null,
     });
   }
   return out;
@@ -342,12 +366,19 @@ async function readReply(
   now: Date,
   d: { userId: string; profile: PoolReplyContext["profile"]; ask: { sentAt: Date; text: string; quoted: boolean } | null },
 ): Promise<PoolReplyReading> {
-  const quotedIndex = offers.findIndex((o) => o.quoted);
+  // Several games in one DM (T606) are one message to read: its words once.
+  const messages: LoadedReplyOffer[][] = [];
+  for (const o of offers) {
+    const same = o.jobId ? messages.find((m) => m[0].jobId === o.jobId) : undefined;
+    if (same) same.push(o);
+    else messages.push([o]);
+  }
+  const quotedIndex = messages.findIndex((m) => m.some((o) => o.quoted));
   const ctx: PoolReplyContext = {
     now,
     ownClub,
     quotedIndex: quotedIndex >= 0 ? quotedIndex : null,
-    offers: offers.map((o) => ({ state: o.state, sentAt: o.sentAt, text: o.text })),
+    offers: messages.map((m) => ({ state: m.find((o) => o.state !== "ended")?.state ?? m[0].state, sentAt: m[0].sentAt, text: m[0].text })),
     profile: d.profile,
     detailsAsk: d.ask ? { sentAt: d.ask.sentAt, text: d.ask.text } : null,
     quotedAsk: !!d.ask?.quoted,
@@ -359,6 +390,7 @@ async function readReply(
     intent: "neither" as const,
     confidence: 0,
     reasoning: "budget",
+    pick: 0,
     details: { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null },
   }));
 }
@@ -480,6 +512,19 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
       if (!(await claimDetailsReask(c.profileId))) return null;
       await send(poolDetailsReaskText(c.lang, await manage()), null);
       return "pool-details-reask";
+    }
+    case "games":
+      // The games near him, a club asked first, or nothing open (`dm-games.ts`).
+      return answerDmGames({ userId: c.userId, phone: c.phone, lang: c.lang, now: c.now, env: c.env });
+    case "cant-help": {
+      if (!(await claimDmReplySlot("cant-help", c.userId, c.now))) return null;
+      await send(poolDmCantHelpText(c.lang, await manage()), null);
+      return "pool-dm-cant-help";
+    }
+    case "dm-profile-off": {
+      if (!(await claimDmReplySlot("profile-off", c.userId, c.now))) return null;
+      await send(poolReplyProfileOffText(c.lang, await manage()), null);
+      return "pool-dm-profile-off";
     }
   }
 }

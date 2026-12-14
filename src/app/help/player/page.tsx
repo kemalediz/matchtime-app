@@ -385,6 +385,14 @@ export default function PlayerGuidePage() {
         now</code>, <code>only 11-a-side please</code>, <code>I can go up to 10 miles</code>),
         or edit them on your pool page, which opens from the link in any pool message.
       </p>
+      <p>
+        Looking for a game now? Message MatchTime privately, for example{" "}
+        <code>when&apos;s the next game?</code>{" "}or{" "}<code>can you sign me up?</code>, and it
+        tells you the games near you that need players, each with its link to
+        take a place. If a game&apos;s club hasn&apos;t asked the player pool,
+        MatchTime checks with its organiser first and lets you know. Nothing
+        open? It tells you so, with your saved settings.
+      </p>
       {isPoolNearMissEnabled() && (
         <p data-testid="guide-pool-further">
           Now and then MatchTime may offer you a game a little further than

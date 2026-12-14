@@ -72,7 +72,7 @@ import { POOL_CAPS, POOL_ROUND } from "./rules";
 import { eachUnderSavepoint } from "./savepoint";
 import { firstWaveSize, furtherWave, offerEndsAt, secondWave } from "./waves";
 import { normaliseLang } from "../i18n/lang";
-import type { PoolAskVia } from "./vocab";
+import { PLAYER_ASK_VIA, type PoolAskVia } from "./vocab";
 
 type Env = Record<string, string | undefined>;
 const DAY_MS = 24 * 3600_000;
@@ -164,7 +164,12 @@ export async function requestPoolAsk(args: {
     isOrganiser(args.approvedByUserId, args.orgId),
     poolAskCutoffOf(args.orgId, match.date),
     requestPlacesOf(args.matchId).then((r) => r.room),
-    db.poolAsk.findMany({ where: { orgId: args.orgId, OR: [{ status: "open" }, { createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] }, select: { matchId: true, status: true, createdAt: true } }),
+    // A player's own approved request (via "player", T606) is not the
+    // club's round: it neither blocks this ask nor counts to the week's cap.
+    db.poolAsk.findMany({
+      where: { orgId: args.orgId, via: { not: PLAYER_ASK_VIA }, OR: [{ status: "open" }, { createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] },
+      select: { matchId: true, status: true, createdAt: true },
+    }),
   ]);
   const refusal = poolAskRefusal({
     poolOpen: poolOffersOpenForClub(match.activity.org, args.env),
@@ -465,11 +470,18 @@ async function pauseIfIgnoring(userId: string, now: Date, env?: Env): Promise<vo
   if (!profile || profile.status !== "active") return;
   const rows = await db.poolOffer.findMany({
     where: { userId, createdAt: { gte: new Date(now.getTime() - 60 * DAY_MS) } },
-    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, wave: true },
+    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, wave: true, platformJobId: true, ask: { select: { via: true } } },
   });
+  // An offer he asked for himself by DM (T606: carried by a "pool-reply"
+  // job, or a player's own ask) left unanswered is not ignoring offers
+  // MatchTime sent unasked: it never counts toward the pause.
+  const jobIds = rows.map((r) => r.platformJobId).filter((id): id is string => !!id);
+  const asked = new Set(
+    jobIds.length > 0 ? (await db.platformJob.findMany({ where: { id: { in: jobIds }, purpose: "pool-reply" }, select: { id: true } })).map((j) => j.id) : [],
+  );
   // A further offer (beyond his own limit, `near-miss.ts`) left unanswered
   // is not ignoring games he asked for: it never counts toward the pause.
-  const counted = rows.filter((r) => !isFurtherOffer(r));
+  const counted = rows.filter((r) => !isFurtherOffer(r) && r.ask?.via !== PLAYER_ASK_VIA && !(r.platformJobId && asked.has(r.platformJobId)));
   if (!pausesForIgnored(counted.map((r) => ledgerEntryOf({ ...r, jobSendAfter: null })), profile.lastActiveAt)) return;
   const done = await db.poolProfile.updateMany({ where: { userId, status: "active" }, data: { status: "paused", pausedReason: "ignored", pausedAt: now } });
   if (done.count === 0 || !profile.user?.phoneNumber) return;
@@ -540,6 +552,9 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
           if (await closePoolAsk(ask.id, reason, now, env)) closed++;
           continue;
         }
+        // A player's own approved request (T606) carries his one offer:
+        // it never sends a wave to anyone else.
+        if (ask.via === PLAYER_ASK_VIA) continue;
         // Past the club's cut-off nothing new goes (no first or second
         // wave); the ask just stays open for the offers already sent.
         if (now.getTime() >= cutoff.getTime()) continue;
@@ -572,6 +587,13 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
     }
   } catch (err) {
     console.error("[pool] sweep failed:", err instanceof Error ? err.message : "failed");
+  }
+  // A player's own request no club answered by its cut-off (T606): he is told kindly.
+  try {
+    const { expirePlayerRequests } = await import("./player-request");
+    await expirePlayerRequests(now, env);
+  } catch (err) {
+    console.error("[pool] player requests not expired:", err instanceof Error ? err.message : "failed");
   }
   return { closed, queued };
 }
