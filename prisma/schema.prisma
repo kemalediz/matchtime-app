@@ -130,6 +130,7 @@ model User {
   squadCredits            SquadCredit[]
   /// The local player pool (2026-10-24). Read only through src/lib/pool.
   poolProfile             PoolProfile?
+  poolPlayerRequests      PoolPlayerRequest[]
   guestPlaces             GuestPlace[]
   clubInvitations         ClubInvitation[]
 
@@ -681,6 +682,7 @@ model Organisation {
   clubBlocksAgainst  ClubBlock[]       @relation("ClubBlocked")
   poolAsks           PoolAsk[]
   poolAskRetries     PoolAskRetry[]
+  poolPlayerRequests PoolPlayerRequest[]
   friendLinks        FriendLink[]
   poolBlocks         PoolBlock[]
   poolReports        PoolReport[]
@@ -1290,6 +1292,7 @@ model Match {
   partnerAsks             PartnerAsk[]
   poolAsks                PoolAsk[]
   poolAskRetries          PoolAskRetry[]
+  poolPlayerRequests      PoolPlayerRequest[]
   friendLinks             FriendLink[]
   guestPlaces             GuestPlace[]
   benchConfirmations      PendingBenchConfirmation[]
@@ -3746,6 +3749,39 @@ model PoolAsk {
   @@index([matchId, status])
 }
 
+/// A player-list member asked MatchTime by DM for a game whose club has NOT
+/// asked the pool for it (Kemal, 14 Dec 2026, T606): the club's organisers
+/// are asked first (`src/lib/pool/player-request.ts`). Approved: a pool ask
+/// of its own ("via" = 'player', no waves) carries his one real offer.
+/// Declined, or no answer by the club's cut-off: he is told kindly. One per
+/// (match, player). Migration 20261214120000_pool_player_request.
+model PoolPlayerRequest {
+  id              String       @id @default(cuid())
+  orgId           String
+  org             Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  matchId         String
+  match           Match        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Distance from his area to the venue when he asked.
+  distanceMiles   Float
+  /// The offer's wave once approved: 1 (in his range) or 3 (a little further).
+  wave            Int
+  /// "pending" | "approved" | "declined" | "expired" (vocab.ts).
+  status          String       @default("pending")
+  decidedAt       DateTime?
+  /// The organiser who answered; NULL while pending and on "expired".
+  decidedByUserId String?
+  /// The offer made once approved.
+  offerId         String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([matchId, userId])
+  @@index([status, createdAt])
+  @@index([orgId, status])
+}
+
 /// A pool ask an organiser made in words that was REFUSED for something the
 /// club can fix (2026-10-28; `src/lib/pool/ask-retry-rules.ts`): today only
 /// "no-venue". When the fix lands (a place linked to the game's venue)
@@ -3794,6 +3830,10 @@ model PoolOffer {
   /// 1 or 2 (rules.ts POOL_ROUND); 3 for the further wave (pool/near-miss.ts,
   /// migration 20261208150000_pool_further_wave).
   wave          Int       @default(1)
+  /// He asked for this game himself by DM (T606, `player-request.ts`): it
+  /// is never one of the round's waves (`round.ts`), and leaving it
+  /// unanswered never pauses him. Migration 20261214120000_pool_player_request.
+  viaDm         Boolean   @default(false)
   /// The PlatformJob carrying the offer DM.
   platformJobId String?
   /// Made to a MatchTime staff test (#607): copied from his profile when the

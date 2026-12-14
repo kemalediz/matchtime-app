@@ -88,7 +88,7 @@ describe("replyScope: which offers a DM may be about", () => {
 
 const sure = (intent: ReplyReading["intent"]): ReplyReading => ({ intent, confidence: 0.95 });
 const unsure = (intent: ReplyReading["intent"]): ReplyReading => ({ intent, confidence: POOL_REPLY_MIN_CONFIDENCE - 0.01 });
-const ok = { inAClub: false, proved: true, profileActive: true };
+const ok = { inAClub: false, proved: true, profileActive: true, poolOpen: true, bookedGuest: false };
 const one = (state: ReplyOffer["state"], quoted = false): ReplyScope => ({ kind: "one", offer: offer("o", state, 1, quoted), quoted });
 
 describe("replyAction: what is done with the reading", () => {
@@ -194,9 +194,94 @@ describe("replyAction: his times and formats (details, 2026-11-04)", () => {
     expect(replyAction({ scope: none, reading: unsure("details"), ...ok, inAClub: true, details: inScope })).toEqual({ kind: "carry-on" });
   });
 
-  it("anything else with no offer in scope carries on (a thanks to the question is silence)", () => {
-    for (const i of ["accept", "decline", "question", "neither"] as const) {
+  it("anything else with no offer in scope carries on (a thanks to the question is silence; a question is answered since T606, below)", () => {
+    for (const i of ["accept", "decline", "neither"] as const) {
       expect(replyAction({ scope: none, reading: sure(i), ...ok, details: inScope })).toEqual({ kind: "carry-on" });
     }
+  });
+});
+
+describe("replyAction: his own message with no live offer (T606, 14 Dec 2026)", () => {
+  const none: ReplyScope = { kind: "none" };
+
+  it("someone in no club who wants to play: MatchTime looks for games near him", () => {
+    expect(replyAction({ scope: none, reading: sure("play"), ...ok })).toEqual({ kind: "games" });
+  });
+  it("only an ended offer in scope: still the games (the gone line was about that offer only)", () => {
+    expect(replyAction({ scope: one("ended"), reading: sure("play"), ...ok })).toEqual({ kind: "games" });
+  });
+  it("a question with no offer it could be about: what MatchTime can help with", () => {
+    expect(replyAction({ scope: none, reading: sure("question"), ...ok })).toEqual({ kind: "cant-help" });
+  });
+  it("paused or stopped: the switched-off line, nothing looked up", () => {
+    for (const i of ["play", "question"] as const) {
+      expect(replyAction({ scope: none, reading: sure(i), ...ok, profileActive: false })).toEqual({ kind: "dm-profile-off" });
+    }
+  });
+  it("a club member keeps his club's help and Q&A: carry on", () => {
+    for (const i of ["play", "question"] as const) expect(replyAction({ scope: none, reading: sure(i), ...ok, inAClub: true })).toEqual({ kind: "carry-on" });
+  });
+  it("unsure, or neither: silence, as before", () => {
+    expect(replyAction({ scope: none, reading: unsure("play"), ...ok })).toEqual({ kind: "carry-on" });
+    expect(replyAction({ scope: none, reading: sure("neither"), ...ok })).toEqual({ kind: "carry-on" });
+  });
+  it("with a live offer, 'play' shows that offer again (one) or asks which (several)", () => {
+    expect(replyAction({ scope: one("open"), reading: sure("play"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: sure("play"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
+    const several: ReplyScope = { kind: "several", offers: [offer("a", "open", 1), offer("b", "open", 1)] };
+    expect(replyAction({ scope: several, reading: sure("play"), ...ok })).toEqual({ kind: "which", offerIds: ["a", "b"] });
+  });
+});
+
+describe("replyAction: who his own message with no live offer is answered for (review items 4, 5, 7)", () => {
+  const none: ReplyScope = { kind: "none" };
+  const blocked = [
+    ["a booked guest (a guest place, e.g. added by an organiser): his club's Q&A, as before", { bookedGuest: true }],
+    ["the pool's master switch off: as before this change", { poolOpen: false }],
+    ["the switch never resolved for the request: as off", { poolOpen: undefined }],
+    ["a sender not proved to be him (known only by a display name)", { proved: false }],
+  ] as const;
+  for (const [why, over] of blocked) {
+    it(`${why}: no games, no can't-help, no switched-off line`, () => {
+      for (const i of ["play", "question"] as const) {
+        for (const profileActive of [true, false]) {
+          expect(replyAction({ scope: none, reading: sure(i), ...ok, profileActive, ...over }), `${i} ${profileActive}`).toEqual({ kind: "carry-on" });
+        }
+      }
+      // An ended offer in scope: that offer's own rules, exactly as before the change (never the games).
+      const ended = replyAction({ scope: one("ended"), reading: sure("play"), ...ok, ...over });
+      expect(["games", "cant-help", "dm-profile-off"]).not.toContain(ended.kind);
+    });
+  }
+});
+
+describe("replyAction: a reply to a numbered list of games (T606; review: never the wrong game)", () => {
+  // The list's offers, in the order shown. All three share ONE platform job,
+  // so a quote of the list quotes them all: only `pick` may choose.
+  const list = [offer("a", "open", 1, true), offer("b", "open", 1, true), offer("c", "open", 1, true)];
+  const scope: ReplyScope = { kind: "several", offers: list };
+  const picked = (pick: number, intent: "accept" | "decline" = "accept") => ({ ...sure(intent), pick });
+  it("'2' takes the second game, quoted or not", () => {
+    expect(replyAction({ scope, reading: picked(2), ...ok, list })).toEqual({ kind: "accept", offerId: "b" });
+    expect(replyAction({ scope: { kind: "one", offer: list[0], quoted: true }, reading: picked(2), ...ok, list })).toEqual({ kind: "accept", offerId: "b" });
+  });
+  it("an unqualified yes to the list asks which one, even when quoted", () => {
+    expect(replyAction({ scope, reading: picked(0), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+    expect(replyAction({ scope: { kind: "one", offer: list[0], quoted: true }, reading: picked(0), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  });
+  it("a number outside the list asks which one", () => {
+    expect(replyAction({ scope, reading: picked(4), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  });
+  it("the picked game no longer open: the kind 'gone' line about THAT game, never another", () => {
+    const ended = [list[0], offer("b", "ended", 1, true), list[2]];
+    expect(replyAction({ scope, reading: picked(2), ...ok, list: ended })).toEqual({ kind: "fallback", offerId: "b" });
+  });
+  it("'no to 3' declines only the third; a plain no asks which", () => {
+    expect(replyAction({ scope, reading: picked(3, "decline"), ...ok, list })).toEqual({ kind: "decline", offerId: "c" });
+    expect(replyAction({ scope, reading: picked(0, "decline"), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  });
+  it("the usual checks still hold: not proved, or offers switched off", () => {
+    expect(replyAction({ scope, reading: picked(2), ...ok, proved: false, list })).toEqual({ kind: "fallback", offerId: "b" });
+    expect(replyAction({ scope, reading: picked(2), ...ok, profileActive: false, list })).toEqual({ kind: "profile-off", offerId: "b" });
   });
 });

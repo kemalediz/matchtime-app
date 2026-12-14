@@ -34,7 +34,7 @@ import { GUEST_DOOR_SELECT } from "../guest-door-rules";
 import { platformRoom } from "./caps";
 import { candidateRowsOf, matchContextOf, type RawOffer } from "./candidate-rows";
 import { poolOffersOpenForClub } from "./flags";
-import { OPEN_MATCH_STATUSES, reachableCount, selectCandidates, type PoolMatchContext, type Selection } from "./matching-rules";
+import { OPEN_MATCH_STATUSES, reachableCount, selectCandidates, type PoolCandidateRow, type PoolMatchContext, type Selection } from "./matching-rules";
 import { nearBand, type PoolNearBand } from "./near-band";
 import { POOL_NEAR_MISS_MAX_MILES, isPoolNearMissEnabled } from "./near-miss";
 import { POOL_CAPS, POOL_TRAVEL_MILES } from "./rules";
@@ -53,11 +53,15 @@ export interface FindOptions {
   env?: Env;
   /** The levels the ask names; null: any. */
   levels?: readonly SportLevel[] | null;
+  /** Only this player (his own DM asking for a game, T606, `dm-games.ts`). */
+  userId?: string;
 }
 
 export interface FoundCandidates {
   ctx: PoolMatchContext | null;
   selection: Selection;
+  /** The rows judged (empty when the match gate closed it). */
+  rows?: PoolCandidateRow[];
 }
 
 const closed = (gate: Selection["gate"], ctx: PoolMatchContext | null = null): FoundCandidates => ({
@@ -102,7 +106,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
   const profiles = await db.poolProfile.findMany({
     where: {
       status: "active",
-      userId: { not: null },
+      userId: opts.userId ?? { not: null },
       consentAt: { not: null },
       sports: { some: { sport: ctx.sport.sport } },
       areaLat: { gte: box.minLat, lte: box.maxLat },
@@ -189,7 +193,7 @@ export async function findPoolCandidates(matchId: string, opts: FindOptions = {}
       ownGames: ownGames.map((g) => ({ userId: g.userId, matchDate: g.match.date })),
     },
   );
-  return { ctx, selection: selectCandidates(ctx, rows, now, now, pick) };
+  return { ctx, selection: selectCandidates(ctx, rows, now, now, pick), rows };
 }
 
 

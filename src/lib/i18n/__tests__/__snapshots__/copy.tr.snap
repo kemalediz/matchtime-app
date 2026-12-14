@@ -1914,6 +1914,7 @@ Rozetler bu kulüpteki tüm biten maçlardan hesaplanır.
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 ⏳ Havuz henüz açılmadı: şimdi kaydolursan erken kayıt listesine girersin.
 
@@ -1921,6 +1922,7 @@ Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uza
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 Bu kulüp havuzdan oyuncu istemiyor. Bir yönetici bunu ayarlar sayfasında *Oyuncu havuzu* ile kulüp için açabilir:
 https://matchtime.ai/admin/settings#player-pool
@@ -1929,6 +1931,7 @@ https://matchtime.ai/admin/settings#player-pool
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 ✅ Bu kulüp eksik kalınca havuza da sorar.
 
@@ -1959,20 +1962,20 @@ Yöneticiler bazılarını beni etiketleyerek de değiştirebilir, örneğin *@M
 
 ### R153 buildHelpReply / pool closed / admin
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
-Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.
+Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır. Bir havuz oyuncusu maçlarınızdan birinde yer için bana özelden de sorabilir; o maç için havuza sormadıysanız önce size danışırım ve yeri yalnızca evet derseniz teklif ederim.
 
 ⏳ Havuz henüz açılmadı. Açılınca kulübün için ayarlardan açabilirsin.
 
 ### R153 buildHelpReply / pool off / admin
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
-Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.
+Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır. Bir havuz oyuncusu maçlarınızdan birinde yer için bana özelden de sorabilir; o maç için havuza sormadıysanız önce size danışırım ve yeri yalnızca evet derseniz teklif ederim.
 
 ❌ Kulübünde kapalı. Açmak için buradan *Oyuncu havuzu* ayarını aç:
 https://mt.example/r/topic
 
 ### R153 buildHelpReply / pool on / admin
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
-Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.
+Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır. Bir havuz oyuncusu maçlarınızdan birinde yer için bana özelden de sorabilir; o maç için havuza sormadıysanız önce size danışırım ve yeri yalnızca evet derseniz teklif ederim.
 
 ✅ Kulübünde açık. Kulübünün WhatsApp grubunda benden iste (örneğin *@Match Time havuzdan 2 oyuncu iste*) ya da maç sayfasında işaretle. Kapatmak için *Oyuncu havuzu* ayarını kapat:
 https://mt.example/r/topic
@@ -2008,6 +2011,7 @@ Ya da bana herhangi bir bölümü sor (örneğin *@Match Time hatırlatmaları n
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 ⏳ Havuz henüz açılmadı: şimdi kaydolursan erken kayıt listesine girersin.
 
@@ -2015,6 +2019,7 @@ Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uza
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 Bu kulüp havuzdan oyuncu istemiyor.
 
@@ -2022,6 +2027,7 @@ Bu kulüp havuzdan oyuncu istemiyor.
 🌍 *MatchTime oyuncu havuzu nasıl çalışır*
 Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.
 Havuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.
+Şimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.
 
 ✅ Bu kulüp eksik kalınca havuza da sorar.
 

@@ -45,7 +45,8 @@ import { claimDetailsReask, detailsFieldsOf, loadDetailsAsk, saveDetailsFromWord
 import { detailsInScope, detailsSummary, hoursPending } from "./details-rules";
 import { DEFAULT_POOL_SPORT } from "./sports";
 import { appUrl } from "../app-url";
-import { ORDINARY_MEMBER_WHERE } from "../guest-membership";
+import { GUEST_MEMBER_WHERE, ORDINARY_MEMBER_WHERE } from "../guest-membership";
+import { isPoolOffersEnabled } from "./flags";
 import { normaliseLang, type Lang } from "../i18n/lang";
 import { e164Digits } from "../phone";
 import { queuePlatformDm } from "../platform-jobs";
@@ -70,6 +71,9 @@ import {
   poolReplyWhichText,
 } from "./offer-copy";
 import { poolOfferPath } from "./offer-token";
+import { answerDmGames, claimDmReplySlot } from "./dm-games";
+import { poolDmCantHelpText } from "./dm-games-copy";
+import { DM_GAMES_REF_PREFIX, listedOffersOf } from "./player-request";
 import { readPoolReply, type PoolReplyContext, type PoolReplyReading } from "./reply-reader";
 import {
   offerReplyState,
@@ -80,6 +84,7 @@ import {
   type OfferReplyState,
   type ReplyAction,
   type ReplyOffer,
+  type ReplyScope,
 } from "./reply-rules";
 
 type Env = Record<string, string | undefined>;
@@ -97,6 +102,13 @@ export type PoolReplyAnswer =
   | "pool-reply-profile-off"
   | "pool-details-saved"
   | "pool-details-reask"
+  /** His own DM with no live offer (T606): games near him, a club asked
+   *  first, nothing open, what MatchTime can help with, offers switched off. */
+  | "pool-dm-games"
+  | "pool-dm-asked-club"
+  | "pool-dm-nothing"
+  | "pool-dm-cant-help"
+  | "pool-dm-profile-off"
   | null;
 
 export interface PoolReplyInput {
@@ -119,11 +131,40 @@ interface LoadedReplyOffer extends ReplyOffer {
   club: string;
   kickoff: Date;
   text: string;
+  /** The platform job that carried it: several games in one DM share one (T606). */
+  jobId?: string;
+  /** That job's refId (a numbered list names its offers in order). */
+  jobRef?: string | null;
+}
+
+/**
+ * The numbered list of games this reply is about, its offers in the order
+ * shown: the one he quoted, or, unquoted, the newest message MatchTime sent
+ * him when that was a list. Null: no list.
+ */
+function listTouched(offers: readonly LoadedReplyOffer[], quotedId: string | null): LoadedReplyOffer[] | null {
+  const isList = (o: LoadedReplyOffer | undefined) => !!o?.jobRef?.startsWith(DM_GAMES_REF_PREFIX);
+  const quoted = quotedId ? offers.find((o) => o.quoted) : undefined;
+  const at = quotedId ? (isList(quoted) ? quoted : undefined) : isList(offers[0]) ? offers[0] : undefined;
+  if (!at) return null;
+  const list = listedOffersOf(at.jobRef)
+    .map((id) => offers.find((o) => o.id === id))
+    .filter((o): o is LoadedReplyOffer => !!o);
+  return list.length > 1 ? list : null;
+}
+
+/** A list's scope for the other rules: its live games, or the first if none is. */
+function listScopeOf(list: readonly LoadedReplyOffer[]): ReplyScope {
+  const live = list.filter((o) => o.state !== "ended");
+  if (live.length > 1) return { kind: "several", offers: live };
+  return { kind: "one", offer: live[0] ?? list[0], quoted: false };
 }
 
 /** Bare international digits too (`normalisePhone` takes bare digits only for UK numbers). */
 const digitsOf = (p: string | null | undefined) => (p ? (e164Digits(p) ?? "") : "");
 const LIVE_STATUSES = OPEN_MATCH_STATUSES as readonly string[];
+/** Profiles whose own DM is read with no offer: on the list, not mid sign-up. */
+const OWN_MESSAGE_STATUSES: readonly string[] = ["active", "paused", "stopped"];
 
 export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolReplyAnswer> {
   const now = args.now ?? new Date();
@@ -150,10 +191,18 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
       select: { org: { select: { name: true } } },
     });
     const inAClub = !!own;
+    // A booked guest (a live guest membership: a pool offer, a friend link,
+    // an organiser's add) keeps his guest club's Q&A (review item 4).
+    const bookedGuest = !inAClub && (await db.membership.count({ where: { userId: args.userId, leftAt: null, ...GUEST_MEMBER_WHERE } })) > 0;
+    const poolOpen = isPoolOffersEnabled(args.env);
+    const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const newestLive = offers.find((o) => o.state !== "ended");
     const clubDmSince = async (at: Date) => (await db.botJob.count({ where: { kind: "dm", phone: his, sentAt: { gt: at } } })) > 0;
     const clubDmSinceOffer = inAClub && !!newestLive && (await clubDmSince(newestLive.sentAt));
-    const scope = replyScope({ offers, inAClub, clubDmSinceOffer });
+    // A numbered list of games (T606) is one message carrying several
+    // offers: a reply to it is about the list, and only his number picks.
+    const list = listTouched(offers, quotedId);
+    const scope: ReplyScope = list ? listScopeOf(list) : replyScope({ offers, inAClub, clubDmSinceOffer });
 
     // His times and formats (2026-11-04): MatchTime's question, and whether
     // this DM may be his answer (`details-rules.ts` `detailsInScope`).
@@ -161,7 +210,13 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     const ask = await loadDetailsAsk(profile.id, his, quotedId, hoursPending(availability));
     const clubDmSinceAsk = inAClub && !!ask && !ask.quoted && (await clubDmSince(ask.sentAt));
     const detailsIn = detailsInScope({ inAClub, profileStatus: profile.status, ask, clubDmSinceAsk, now });
-    if (scope.kind === "none" && !detailsIn) return null;
+    // Someone in no club on the player list (not mid sign-up) is read even
+    // with no offer: his own DM asking for a game, or a question, is
+    // answered (T606, 14 Dec 2026). As before, with no model, for: a club
+    // member, a booked guest (item 4), the pool switched off (item 5), and
+    // a sender not proved to be him (item 7).
+    const ownMessage = !inAClub && !bookedGuest && poolOpen && proved && OWN_MESSAGE_STATUSES.includes(profile.status);
+    if (scope.kind === "none" && !detailsIn && !ownMessage) return null;
     const inScope = scope.kind === "none" ? [] : scope.kind === "one" ? [scope.offer as LoadedReplyOffer] : (scope.offers as LoadedReplyOffer[]);
 
     const fields = detailsFieldsOf({ availability, sports: profile.sports ?? [], maxMiles: profile.maxMiles });
@@ -171,9 +226,8 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
       profile: { ...detailsSummary(fields), level: football?.level ?? null },
       ask,
     });
-    const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const canSave = profile.status === "active" || profile.status === "paused";
-    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave } });
+    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, list: list ?? undefined, poolOpen, bookedGuest });
     console.log(
       `[pool] ${args.userId}: reply read ${reading.intent} (${reading.confidence.toFixed(2)}) over ${inScope.length} offer(s)${ask ? " and the times question" : ""}: ${action.kind}${proved ? "" : " (not proved)"}`,
     );
@@ -298,7 +352,7 @@ async function loadOfferRows(userId: string, his: string, quotedId: string | nul
   const jobIds = rows.map((r) => r.platformJobId).filter((x): x is string => !!x);
   const accepted = rows.filter((r) => r.outcome === "accepted").map((r) => r.matchId);
   const [jobs, holds] = await Promise.all([
-    db.platformJob.findMany({ where: { id: { in: jobIds } }, select: { id: true, waMessageId: true, text: true, phone: true } }),
+    db.platformJob.findMany({ where: { id: { in: jobIds } }, select: { id: true, waMessageId: true, text: true, phone: true, refId: true } }),
     accepted.length
       ? db.attendance.findMany({ where: { userId, matchId: { in: accepted }, status: { in: ["CONFIRMED", "BENCH"] } }, select: { matchId: true } })
       : Promise.resolve([] as Array<{ matchId: string }>),
@@ -330,6 +384,8 @@ async function loadOfferRows(userId: string, his: string, quotedId: string | nul
       club: r.ask.org.name,
       kickoff: m.date,
       text: job.text ?? "",
+      jobId: job.id,
+      jobRef: job.refId ?? null,
     });
   }
   return out;
@@ -342,12 +398,19 @@ async function readReply(
   now: Date,
   d: { userId: string; profile: PoolReplyContext["profile"]; ask: { sentAt: Date; text: string; quoted: boolean } | null },
 ): Promise<PoolReplyReading> {
-  const quotedIndex = offers.findIndex((o) => o.quoted);
+  // Several games in one DM (T606) are one message to read: its words once.
+  const messages: LoadedReplyOffer[][] = [];
+  for (const o of offers) {
+    const same = o.jobId ? messages.find((m) => m[0].jobId === o.jobId) : undefined;
+    if (same) same.push(o);
+    else messages.push([o]);
+  }
+  const quotedIndex = messages.findIndex((m) => m.some((o) => o.quoted));
   const ctx: PoolReplyContext = {
     now,
     ownClub,
     quotedIndex: quotedIndex >= 0 ? quotedIndex : null,
-    offers: offers.map((o) => ({ state: o.state, sentAt: o.sentAt, text: o.text })),
+    offers: messages.map((m) => ({ state: m.find((o) => o.state !== "ended")?.state ?? m[0].state, sentAt: m[0].sentAt, text: m[0].text })),
     profile: d.profile,
     detailsAsk: d.ask ? { sentAt: d.ask.sentAt, text: d.ask.text } : null,
     quotedAsk: !!d.ask?.quoted,
@@ -359,6 +422,7 @@ async function readReply(
     intent: "neither" as const,
     confidence: 0,
     reasoning: "budget",
+    pick: 0,
     details: { hours: [], notDays: [], formats: [], anyFormat: false, level: null, maxMiles: null },
   }));
 }
@@ -480,6 +544,19 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
       if (!(await claimDetailsReask(c.profileId))) return null;
       await send(poolDetailsReaskText(c.lang, await manage()), null);
       return "pool-details-reask";
+    }
+    case "games":
+      // The games near him, a club asked first, or nothing open (`dm-games.ts`).
+      return answerDmGames({ userId: c.userId, phone: c.phone, lang: c.lang, now: c.now, env: c.env });
+    case "cant-help": {
+      if (!(await claimDmReplySlot("cant-help", c.userId, c.now))) return null;
+      await send(poolDmCantHelpText(c.lang, await manage()), null);
+      return "pool-dm-cant-help";
+    }
+    case "dm-profile-off": {
+      if (!(await claimDmReplySlot("profile-off", c.userId, c.now))) return null;
+      await send(poolReplyProfileOffText(c.lang, await manage()), null);
+      return "pool-dm-profile-off";
     }
   }
 }

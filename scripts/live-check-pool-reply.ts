@@ -27,6 +27,8 @@
  *   ONLY=existing runs every case but those (one pass of what it already did).
  *   ONLY=review   runs just the review cases of 2026-12-08 (a game's distance
  *                 is not his limit; a question beats details).
+ *   ONLY=own      runs just his own DMs with no offer, and a number picked
+ *                 from a numbered list of games (T606, 14 Dec 2026).
  */
 import { config as loadEnv } from "dotenv";
 import { spendDevApiKeyOrExit } from "../e2e/helpers/dev-api-key.ts";
@@ -37,6 +39,7 @@ import { readPoolReply, type PoolReplyContext } from "../src/lib/pool/reply-read
 import { POOL_REPLY_MIN_CONFIDENCE, type OfferReplyState, type PoolReplyIntent } from "../src/lib/pool/reply-rules.ts";
 import { applyDetails, detailsSummary, type DetailsFields } from "../src/lib/pool/details-rules.ts";
 import { poolDetailsQuestion, poolWelcomeText } from "../src/lib/pool/copy.ts";
+import { poolDmGamesText, type DmGameFacts } from "../src/lib/pool/dm-games-copy.ts";
 
 loadEnv();
 const MAX_USD = 1;
@@ -257,6 +260,60 @@ const DETAILS_CASES: DetailsCase[] = [
     why: "TR times, format and km (6.2 miles rounds down to 5)",
   },
 ];
+// ── His own DM with no offer, and a number from a list (T606, 14 Dec 2026) ──
+interface OwnCase {
+  text: string;
+  lang?: "en" | "tr";
+  want: PoolReplyIntent;
+  alt?: PoolReplyIntent[];
+  /** Read against the numbered list of three games; the pick wanted. */
+  list?: { pick: number };
+  why: string;
+}
+const listGame = (club: string, day: string, link: string): DmGameFacts => ({
+  club,
+  sport: "football",
+  format: 7,
+  kickoff: londonDateTimeToUtc(day, "20:30"),
+  venueName: "Goals North Cheam",
+  address: "Cheam Common Rd, Worcester Park KT4 8RH",
+  distanceMiles: 0.8,
+  places: 2,
+  firstGameFree: false,
+  tapLink: link,
+});
+const listText = (lang: "en" | "tr") =>
+  poolDmGamesText(
+    lang,
+    [listGame("Sutton FC", "2026-10-28", "https://matchtime.ai/r/a1"), listGame("FNF", "2026-10-30", "https://matchtime.ai/r/b2"), listGame("Vets", "2026-11-01", "https://matchtime.ai/r/c3")],
+    LINKS.manageLink,
+  );
+const OWN_CASES: OwnCase[] = [
+  // Wanting a game, no offer: "play" (the games near him).
+  { text: "Can you sign me up for this?", want: "play", why: "Adam, 12 Dec: a newsletter picture, sign me up" },
+  { text: "any games this week?", want: "play", why: "which games" },
+  { text: "when's the next game?", want: "play", why: "the next game" },
+  { text: "I'm free Tuesday, anything going?", want: "play", why: "free, anything going" },
+  { text: "sign me up, I'm free Tuesdays", want: "play", alt: ["details"], why: "wanting to play wins over details" },
+  { text: "bu hafta maç var mı?", lang: "tr", want: "play", why: "TR any game this week" },
+  { text: "beni bir maça yazar mısın?", lang: "tr", want: "play", why: "TR put me in a game" },
+  // Any other question, no offer: "question" (what MatchTime can help with).
+  { text: "Do you have a women's team?", want: "question", why: "a question MatchTime can't answer" },
+  { text: "can I bring my son along?", want: "question", why: "a question MatchTime can't answer" },
+  { text: "kadın takımınız var mı?", lang: "tr", want: "question", why: "TR women's team" },
+  // Neither, and stop, with no offer.
+  { text: "thanks", want: "neither", why: "thanks" },
+  { text: "teşekkürler", lang: "tr", want: "neither", why: "TR thanks" },
+  { text: "please stop messaging me", want: "stop", why: "stop" },
+  // A number picked from a numbered list of three games.
+  { text: "2", want: "accept", list: { pick: 2 }, why: "a bare number" },
+  { text: "the second one please", want: "accept", list: { pick: 2 }, why: "the second one" },
+  { text: "number 3", want: "accept", list: { pick: 3 }, why: "number 3" },
+  { text: "FNF one please", want: "accept", list: { pick: 2 }, alt: ["neither"], why: "named by club: the pick or unsure (asks which)" },
+  { text: "2 lütfen", lang: "tr", want: "accept", list: { pick: 2 }, why: "TR a number" },
+  { text: "yes", want: "accept", list: { pick: 0 }, alt: ["neither"], why: "a yes to a list: no pick, or unsure (either way it asks which)" },
+];
+
 const ONLY = process.env.ONLY ?? "";
 /** TEXT=a|b runs only the cases whose reply is one of these (a targeted re-run). */
 const TEXT = process.env.TEXT ? process.env.TEXT.split("|") : null;
@@ -275,8 +332,9 @@ async function main() {
   let pass = 0;
   let fail = 0;
   let harmful = 0;
-  const offerCases = CASES.filter(picked).filter((c) => (ONLY === "travel" ? false : ONLY === "review" ? c.review : ONLY === "existing" ? !c.review : true));
-  const detailsCases = DETAILS_CASES.filter(picked).filter((c) => (ONLY === "review" ? false : ONLY === "travel" ? c.travel : ONLY === "existing" ? !c.travel : true));
+  const ownCases = OWN_CASES.filter(picked).filter(() => ONLY === "own" || ONLY === "");
+  const offerCases = CASES.filter(picked).filter(() => ONLY !== "own").filter((c) => (ONLY === "travel" ? false : ONLY === "review" ? c.review : ONLY === "existing" ? !c.review : true));
+  const detailsCases = DETAILS_CASES.filter(picked).filter((c) => (ONLY === "review" || ONLY === "own" ? false : ONLY === "travel" ? c.travel : ONLY === "existing" ? !c.travel : true));
   console.log(`\n== Pool offer replies: ${offerCases.length} cases, each once (Haiku 5.5, floor ${POOL_REPLY_MIN_CONFIDENCE}) ==\n`);
   for (const c of offerCases) {
     const lang = c.lang ?? "en";
@@ -333,6 +391,30 @@ async function main() {
     ok ? pass++ : fail++;
     if (bad) harmful++;
     console.log(`${ok ? "PASS" : bad ? "FAIL (harmful)" : "FAIL"}  ${JSON.stringify(c.text)}  ${r.intent} ${r.confidence.toFixed(2)}${savedLine}  (${c.why})  ${r.reasoning}`);
+  }
+  console.log(`\n== His own DM with no offer, and a number from a list (T606): ${ownCases.length} cases, each once ==\n`);
+  for (const c of ownCases) {
+    const lang = c.lang ?? "en";
+    const ctx: PoolReplyContext = {
+      now: NOW,
+      ownClub: null,
+      quotedIndex: null,
+      offers: c.list ? [{ state: "open", sentAt: new Date(NOW.getTime() - 30 * 60_000), text: listText(lang) }] : [],
+      profile: profileOf({ ...SHORT_PROFILE, sports: [{ ...SHORT_PROFILE.sports[0], formats: [7] }] }),
+      detailsAsk: null,
+      quotedAsk: false,
+    };
+    const r = await readPoolReply(c.text, ctx, { model });
+    const sure = r.intent !== "neither" && r.confidence >= POOL_REPLY_MIN_CONFIDENCE;
+    const acted: PoolReplyIntent = sure ? r.intent : "neither";
+    let ok = acted === c.want || (c.alt ?? []).includes(acted);
+    if (ok && c.list && acted === "accept") ok = r.pick === c.list.pick;
+    const bad = !ok && sure && HARMFUL.has(r.intent);
+    ok ? pass++ : fail++;
+    if (bad) harmful++;
+    console.log(
+      `${ok ? "PASS" : bad ? "FAIL (harmful)" : "FAIL"}  ${JSON.stringify(c.text)}  ${r.intent} ${r.confidence.toFixed(2)}${c.list ? ` pick ${r.pick} (want ${c.list.pick})` : ""}  (${c.why}; want ${c.want}${c.alt ? ` or ${c.alt.join("/")}` : ""})  ${r.reasoning}`,
+    );
   }
   console.log(`\n${pass} passed, ${fail} failed (${harmful} harmful). Model calls: ${calls}. Cost: $${usd.toFixed(4)} (dev key).`);
   process.exit(fail > 0 ? 1 : 0);

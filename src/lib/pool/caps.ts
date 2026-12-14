@@ -106,11 +106,16 @@ export function playerCapRefusal(ledger: readonly OfferLedgerEntry[], orgId: str
     if (inWindow > POOL_CAPS.perPlayerPerWeek) return "week-cap";
   }
 
-  const cooldownFrom = t - POOL_CAPS.declineCooldownDays * DAY_MS;
-  if (ledger.some((e) => e.orgId === orgId && e.outcome === "declined" && !e.further && (e.resolvedAt ?? e.at).getTime() > cooldownFrom)) {
-    return "decline-cooldown";
-  }
-  return null;
+  return inDeclineCooldown(ledger, orgId, at) ? "decline-cooldown" : null;
+}
+
+/** Did he decline this club (not a further offer) within
+ *  `declineCooldownDays` before `at`? The one definition: the caps above,
+ *  and a player's own request for games by DM (`dm-games-rules.ts`), which
+ *  waives the day and week caps (he asked) but never this. */
+export function inDeclineCooldown(ledger: readonly OfferLedgerEntry[], orgId: string, at: Date): boolean {
+  const cooldownFrom = at.getTime() - POOL_CAPS.declineCooldownDays * DAY_MS;
+  return ledger.some((e) => e.orgId === orgId && e.outcome === "declined" && !e.further && (e.resolvedAt ?? e.at).getTime() > cooldownFrom);
 }
 
 /**

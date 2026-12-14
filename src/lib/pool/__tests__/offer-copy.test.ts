@@ -150,6 +150,12 @@ describe("after he says yes", () => {
     expect(poolPlacedText("tr", { ...placed, bench: true })).toMatch(/yedektesin/);
     expect(poolPlacedText("en", { ...placed, bench: true, fee: { kind: "free" } })).not.toMatch(/match fee/);
   });
+  it("his first game at a club that gives it free (T606): said, and no fee line", () => {
+    const text = poolPlacedText("en", { ...placed, bench: false, firstGameFree: true });
+    expect(text).toContain("🎁 It's your first game here, so it's free.");
+    expect(text).not.toMatch(/match fee/);
+    expect(poolPlacedText("tr", { ...placed, bench: false, firstGameFree: true })).toContain("Burada ilk maçın, bu yüzden ücretsiz.");
+  });
 });
 
 describe("one-line replies and the pause DM carry the manage link", () => {

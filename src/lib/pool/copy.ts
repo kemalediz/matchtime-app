@@ -64,8 +64,10 @@ export function poolDistanceAskText(lang: Lang, p: { displayName: string | null 
   return poolDetailsCopy(lang).distanceAsk({ name: poolFirstName(p.displayName) });
 }
 
-/** After his answer was saved: what his profile says now. */
-export function poolDetailsSavedText(lang: Lang, summary: DetailsSummary, manageLink: string): string {
+/** His saved days, formats and travel in words: the saved-details line's
+ *  pieces, also the "nothing near you" reply's settings line
+ *  (`dm-games-copy.ts`), so both say his settings the same way. */
+export function detailsSummaryWords(lang: Lang, summary: DetailsSummary): { days: string; formats: string; travel: string } {
   const c = poolDetailsCopy(lang);
   const names = poolPageCopy(lang).fields.dayNames;
   const days = joinList(
@@ -75,7 +77,12 @@ export function poolDetailsSavedText(lang: Lang, summary: DetailsSummary, manage
     ),
   );
   const formats = summary.formats && summary.formats.length ? c.formatsSaved(joinList(lang, summary.formats.map(String))) : c.anyFormat;
-  return c.saved({ days, formats, travel: c.travelSaved(summary.maxMiles), manageLink });
+  return { days, formats, travel: c.travelSaved(summary.maxMiles) };
+}
+
+/** After his answer was saved: what his profile says now. */
+export function poolDetailsSavedText(lang: Lang, summary: DetailsSummary, manageLink: string): string {
+  return poolDetailsCopy(lang).saved({ ...detailsSummaryWords(lang, summary), manageLink });
 }
 
 /** His answer could not be read for sure: once, what he meant. */

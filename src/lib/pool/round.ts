@@ -72,7 +72,7 @@ import { POOL_CAPS, POOL_ROUND } from "./rules";
 import { eachUnderSavepoint } from "./savepoint";
 import { firstWaveSize, furtherWave, offerEndsAt, secondWave } from "./waves";
 import { normaliseLang } from "../i18n/lang";
-import type { PoolAskVia } from "./vocab";
+import { PLAYER_ASK_VIA, type PoolAskVia } from "./vocab";
 
 type Env = Record<string, string | undefined>;
 const DAY_MS = 24 * 3600_000;
@@ -164,7 +164,12 @@ export async function requestPoolAsk(args: {
     isOrganiser(args.approvedByUserId, args.orgId),
     poolAskCutoffOf(args.orgId, match.date),
     requestPlacesOf(args.matchId).then((r) => r.room),
-    db.poolAsk.findMany({ where: { orgId: args.orgId, OR: [{ status: "open" }, { createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] }, select: { matchId: true, status: true, createdAt: true } }),
+    // A player's own approved request (via "player", T606) is not the
+    // club's round: it neither blocks this ask nor counts to the week's cap.
+    db.poolAsk.findMany({
+      where: { orgId: args.orgId, via: { not: PLAYER_ASK_VIA }, OR: [{ status: "open" }, { createdAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] },
+      select: { matchId: true, status: true, createdAt: true },
+    }),
   ]);
   const refusal = poolAskRefusal({
     poolOpen: poolOffersOpenForClub(match.activity.org, args.env),
@@ -278,7 +283,9 @@ async function sendWave(
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pool-ask:${askId}`}))`;
         const fresh = await tx.poolAsk.findUnique({ where: { id: askId }, select: { status: true } });
         if (fresh?.status !== "open") return 0;
-        const already = await tx.poolOffer.findMany({ where: { poolAskId: askId }, select: { wave: true } });
+        // The round's own offers only: one he asked for by DM (T606) on
+        // this ask is never one of its waves.
+        const already = await tx.poolOffer.findMany({ where: { poolAskId: askId, viaDm: false }, select: { wave: true } });
         if (already.some((o) => o.wave === wave)) return 0;
         const room = POOL_ROUND.maxOffers - already.length;
         if (room <= 0) return 0;
@@ -378,7 +385,7 @@ async function sendFurtherWaveIfDue(
   if (!isPoolNearMissEnabled(env)) return 0;
   if (a.placesOpen <= 0 || now.getTime() >= a.cutoff.getTime()) return 0;
   try {
-    const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id }, select: { wave: true, sentAt: true, outcome: true } });
+    const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id, viaDm: false }, select: { wave: true, sentAt: true, outcome: true } });
     const inRange = offers.filter((o) => !isFurtherOffer(o));
     const sentTimes = inRange.map((o) => o.sentAt?.getTime()).filter((t): t is number => typeof t === "number");
     const facts = {
@@ -417,23 +424,53 @@ async function sendFurtherWaveIfDue(
 
 /** Close one open ask for `reason`: compare-and-set, then its offers
  *  (`offerOutcomeOnClose`). At kickoff an offer that reached him and was
- *  never answered ends "ignored", and the pause rule looks at him. */
+ *  never answered ends "ignored", and the pause rule looks at him.
+ *  A club's own ask takes with it the players' own approved asks for the
+ *  same game (T606, review of 2087fa76): the club's round is over, so is
+ *  theirs. */
 export async function closePoolAsk(askId: string, reason: PoolAskCloseReason, now: Date = new Date(), env?: Env): Promise<boolean> {
   const done = await db.poolAsk.updateMany({ where: { id: askId, status: "open" }, data: { status: askStatusFor(reason), closeReason: reason, closedAt: now } });
   if (done.count === 0) return false;
-  const open = await db.poolOffer.findMany({ where: { poolAskId: askId, outcome: null }, select: { id: true, userId: true, sentAt: true } });
+  const open = await db.poolOffer.findMany({ where: { poolAskId: askId, outcome: null }, select: { id: true, userId: true, sentAt: true, platformJobId: true } });
   for (const o of open) {
     const outcome = offerOutcomeOnClose(o, reason);
     const ended = await db.poolOffer.updateMany({ where: { id: o.id, outcome: null }, data: { outcome, resolvedAt: now } });
     if (outcome === "ignored" && ended.count > 0) await pauseIfIgnoring(o.userId, now, env);
   }
-  const unsent = open.filter((o) => !o.sentAt).map((o) => o.id);
+  const unsent = open.filter((o) => !o.sentAt);
   if (unsent.length > 0) {
     const { cancelQueuedPlatformDms } = await import("../platform-jobs");
-    await cancelQueuedPlatformDms({ purposes: ["pool-offer"], refIds: unsent, reason: `pool ask ${reason}`, now });
+    await cancelQueuedPlatformDms({ purposes: ["pool-offer"], refIds: unsent.map((o) => o.id), reason: `pool ask ${reason}`, now });
+    await cancelDmGamesReplies(unsent, reason, now);
   }
   console.log(`[pool] ask ${askId}: closed (${reason}), ${open.length} open offer(s) ended`);
+  try {
+    const ask = await db.poolAsk.findUnique({ where: { id: askId }, select: { matchId: true, orgId: true, via: true } });
+    if (ask && ask.via !== PLAYER_ASK_VIA) {
+      const theirs = await db.poolAsk.findMany({ where: { matchId: ask.matchId, orgId: ask.orgId, status: "open", via: PLAYER_ASK_VIA }, select: { id: true } });
+      for (const t of theirs) await closePoolAsk(t.id, reason, now, env);
+    }
+  } catch (err) {
+    // The sweep closes any left open on its next poll (each ask is swept).
+    console.error(`[pool] ask ${askId}: players' own asks not closed with it:`, err instanceof Error ? err.message : "failed");
+  }
   return true;
+}
+
+/** His own DM about games (T606, a "pool-reply" job) not sent yet: cancelled
+ *  once no game it carries is still open (a list may carry several). */
+async function cancelDmGamesReplies(unsent: ReadonlyArray<{ platformJobId: string | null }>, reason: string, now: Date): Promise<void> {
+  const jobIds = [...new Set(unsent.map((o) => o.platformJobId).filter((id): id is string => !!id))];
+  if (jobIds.length === 0) return;
+  const jobs = await db.platformJob.findMany({ where: { id: { in: jobIds }, purpose: "pool-reply", status: { in: ["queued", "claimed"] } }, select: { id: true, refId: true } });
+  const refIds: string[] = [];
+  for (const j of jobs) {
+    if (!j.refId) continue;
+    if ((await db.poolOffer.count({ where: { platformJobId: j.id, outcome: null } })) === 0) refIds.push(j.refId);
+  }
+  if (refIds.length === 0) return;
+  const { cancelQueuedPlatformDms } = await import("../platform-jobs");
+  await cancelQueuedPlatformDms({ purposes: ["pool-reply"], refIds, reason: `pool ask ${reason}`, now });
 }
 
 /** The organiser cancels the round: the pool ask of this round key. */
@@ -465,11 +502,18 @@ async function pauseIfIgnoring(userId: string, now: Date, env?: Env): Promise<vo
   if (!profile || profile.status !== "active") return;
   const rows = await db.poolOffer.findMany({
     where: { userId, createdAt: { gte: new Date(now.getTime() - 60 * DAY_MS) } },
-    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, wave: true },
+    select: { userId: true, matchId: true, orgId: true, sentAt: true, createdAt: true, outcome: true, resolvedAt: true, wave: true, viaDm: true, platformJobId: true, ask: { select: { via: true } } },
   });
+  // An offer he asked for himself by DM (T606: carried by a "pool-reply"
+  // job, or a player's own ask) left unanswered is not ignoring offers
+  // MatchTime sent unasked: it never counts toward the pause.
+  const jobIds = rows.map((r) => r.platformJobId).filter((id): id is string => !!id);
+  const asked = new Set(
+    jobIds.length > 0 ? (await db.platformJob.findMany({ where: { id: { in: jobIds }, purpose: "pool-reply" }, select: { id: true } })).map((j) => j.id) : [],
+  );
   // A further offer (beyond his own limit, `near-miss.ts`) left unanswered
   // is not ignoring games he asked for: it never counts toward the pause.
-  const counted = rows.filter((r) => !isFurtherOffer(r));
+  const counted = rows.filter((r) => !isFurtherOffer(r) && !r.viaDm && r.ask?.via !== PLAYER_ASK_VIA && !(r.platformJobId && asked.has(r.platformJobId)));
   if (!pausesForIgnored(counted.map((r) => ledgerEntryOf({ ...r, jobSendAfter: null })), profile.lastActiveAt)) return;
   const done = await db.poolProfile.updateMany({ where: { userId, status: "active" }, data: { status: "paused", pausedReason: "ignored", pausedAt: now } });
   if (done.count === 0 || !profile.user?.phoneNumber) return;
@@ -540,10 +584,14 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
           if (await closePoolAsk(ask.id, reason, now, env)) closed++;
           continue;
         }
+        // A player's own approved request (T606) carries his one offer:
+        // it never sends a wave to anyone else.
+        if (ask.via === PLAYER_ASK_VIA) continue;
         // Past the club's cut-off nothing new goes (no first or second
         // wave); the ask just stays open for the offers already sent.
         if (now.getTime() >= cutoff.getTime()) continue;
-        const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id }, select: { wave: true, sentAt: true } });
+        // The round's own offers only (a DM offer is never one of its waves).
+        const offers = await db.poolOffer.findMany({ where: { poolAskId: ask.id, viaDm: false }, select: { wave: true, sentAt: true } });
         const wave1 = offers.filter((o) => o.wave === 1);
         const roundOpen = Math.min(placesOpen, fill.wanted - fill.placed);
         if (wave1.length === 0) {
@@ -572,6 +620,13 @@ export async function sweepPool(now: Date = new Date(), env?: Env): Promise<{ cl
     }
   } catch (err) {
     console.error("[pool] sweep failed:", err instanceof Error ? err.message : "failed");
+  }
+  // A player's own request no club answered by its cut-off (T606): he is told kindly.
+  try {
+    const { expirePlayerRequests } = await import("./player-request");
+    await expirePlayerRequests(now, env);
+  } catch (err) {
+    console.error("[pool] player requests not expired:", err instanceof Error ? err.message : "failed");
   }
   return { closed, queued };
 }

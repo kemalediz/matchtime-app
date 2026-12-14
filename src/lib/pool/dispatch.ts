@@ -197,14 +197,17 @@ export async function admitPoolOfferJobs(
  */
 export async function onPoolOfferJobSent(jobId: string, now: Date = new Date(), deliveredAt: Date = now): Promise<void> {
   try {
-    const offer = await db.poolOffer.findFirst({
+    // Usually one offer per job; a player's own DM answer (T606,
+    // `dm-games.ts`) carries up to three games in one message.
+    const offers = await db.poolOffer.findMany({
       where: { platformJobId: jobId, sentAt: null },
       select: { id: true, outcome: true, ask: { select: { match: { select: { date: true } } } } },
     });
-    if (!offer) return;
-    await db.poolOffer.updateMany({ where: { id: offer.id, sentAt: null }, data: { sentAt: deliveredAt, expiresAt: offerEndsAt(offer.ask.match.date) } });
-    if (offer.outcome === "cancelled") {
-      await db.poolOffer.updateMany({ where: { id: offer.id, outcome: "cancelled" }, data: { outcome: "expired" } });
+    for (const offer of offers) {
+      await db.poolOffer.updateMany({ where: { id: offer.id, sentAt: null }, data: { sentAt: deliveredAt, expiresAt: offerEndsAt(offer.ask.match.date) } });
+      if (offer.outcome === "cancelled") {
+        await db.poolOffer.updateMany({ where: { id: offer.id, outcome: "cancelled" }, data: { outcome: "expired" } });
+      }
     }
   } catch (err) {
     console.error(`[pool] job ${jobId}: marking its offer delivered failed:`, err instanceof Error ? err.message : "failed");
@@ -228,7 +231,8 @@ export async function stampUnreportedDeliveries(now: Date = new Date()): Promise
   try {
     const jobs = await db.platformJob.findMany({
       where: {
-        purpose: POOL_OFFER_PURPOSE,
+        // "pool-reply": a player's own DM answer carrying real offers (T606).
+        purpose: { in: [POOL_OFFER_PURPOSE, "pool-reply"] },
         createdAt: { gte: new Date(now.getTime() - 3 * DAY_MS) },
         OR: [{ status: "claimed", claimedAt: { lte: new Date(now.getTime() - UNREPORTED_AFTER_MS) } }, { status: { in: ["sent", "unconfirmed"] } }],
       },
@@ -237,8 +241,8 @@ export async function stampUnreportedDeliveries(now: Date = new Date()): Promise
     if (jobs.length === 0) return 0;
     const unstamped = await db.poolOffer.findMany({ where: { platformJobId: { in: jobs.map((j) => j.id) }, sentAt: null }, select: { platformJobId: true } });
     const byId = new Map(jobs.map((j) => [j.id, j]));
-    for (const o of unstamped) {
-      const j = byId.get(o.platformJobId as string)!;
+    for (const jobId of new Set(unstamped.map((o) => o.platformJobId as string))) {
+      const j = byId.get(jobId)!;
       await onPoolOfferJobSent(j.id, now, j.sentAt ?? j.claimedAt ?? now);
     }
     if (unstamped.length > 0) console.log(`[pool] ${unstamped.length} offer(s) taken as delivered: no report from the Pi`);

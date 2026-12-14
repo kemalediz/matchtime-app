@@ -1130,7 +1130,7 @@ export const tr: Strings = {
     const head = `🌍 *MatchTime oyuncu havuzu nasıl çalışır*`;
     const on = p.open;
     if (p.audience === "admin") {
-      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.`;
+      const body = `Yakınınızdaki oyuncular daha çok maç için havuza kaydolur. Kadronuz eksik kalınca bir organizatör, oyuncu havuzuna ve partner kulüplerinize birlikte ya da ayrı ayrı, WhatsApp'tan ya da maç sayfasından sorabilir. Havuz oyuncuları her seferinde kendileri karar verir ve misafir olarak oynar. Misafir grubunuzda olmadığı için MatchTime, kadrodaki her misafire saati, sahayı ve belirlenmişse ücreti bir hatırlatmayla özelden gönderir. Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra. Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır. Bir havuz oyuncusu maçlarınızdan birinde yer için bana özelden de sorabilir; o maç için havuza sormadıysanız önce size danışırım ve yeri yalnızca evet derseniz teklif ederim.`;
       const status = !p.platformOpen
         ? `⏳ Havuz henüz açılmadı. Açılınca kulübün için ayarlardan açabilirsin.`
         : !p.clubFlag
@@ -1138,7 +1138,7 @@ export const tr: Strings = {
           : `✅ Kulübünde açık. Kulübünün WhatsApp grubunda benden iste (örneğin *@Match Time havuzdan 2 oyuncu iste*) ya da maç sayfasında işaretle. Kapatmak için *${p.poolLabel}* ayarını kapat:\n${p.url}`;
       return `${head}\n${body}\n\n${status}`;
     }
-    const body = `Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.\nHavuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.`;
+    const body = `Havuzdaki oyunculara, yakınlarındaki bir takımın bir oyuncusu eksik olduğunda WhatsApp'tan yazılır; her seferinde kendileri karar verir. Teklif maç başlayana ya da yerler dolana kadar açık kalır. Daha çok maç mı istiyorsun? MatchTime profilinde *Başka yerlerde de oyna* bölümünü aç.\nHavuzdaysan, oynayabileceğin saatleri, oynadığın formatları ve ne kadar uzağa gideceğini bana özelden kendi cümlelerinle yaz (örneğin *salı akşam 7'den sonra, 5 ya da 7 kişilik, en fazla 5 mil*), ya da havuz sayfandan değiştir.\nŞimdi maç mı arıyorsun? Bana özelden sor (örneğin *sıradaki maç ne zaman?*), yakınında açık olanları söyleyeyim.`;
     const status = on
       ? `✅ Bu kulüp eksik kalınca havuza da sorar.`
       : !p.platformOpen

@@ -161,13 +161,23 @@ export function poolOfferText(lang: Lang, f: PoolOfferFacts, links: PoolLinks): 
 
 export function poolPlacedText(
   lang: Lang,
-  p: { club: string; kickoff: Date; venueName: string; bench: boolean; fee: PoolFee; offerLink: string; manageLink: string },
+  p: {
+    club: string;
+    kickoff: Date;
+    venueName: string;
+    bench: boolean;
+    fee: PoolFee;
+    offerLink: string;
+    manageLink: string;
+    /** His first game at a club that gives it free (T606): said instead of the fee. */
+    firstGameFree?: boolean;
+  },
 ): string {
   const c = poolCopy(lang);
   const game = { club: p.club, day: longDayTimeLabel(lang, p.kickoff), venue: p.venueName };
   const lines = [
     p.bench ? c.placed_bench(game) : c.placed_in(game),
-    p.fee?.kind === "amount" ? c.placed_fee({ amount: p.fee.amount }) : null,
+    p.firstGameFree ? c.placed_first_free : p.fee?.kind === "amount" ? c.placed_fee({ amount: p.fee.amount }) : null,
     c.placed_pull_out({ link: p.offerLink }),
   ].filter((x): x is string => !!x);
   return [lines.join("\n"), c.footer({ link: p.manageLink })].join("\n\n");

@@ -75,9 +75,19 @@ export type PoolAskStatus = (typeof POOL_ASK_STATUSES)[number];
 /** How the ask was approved: the match page, a YES to the short-squad
  *  notice, or an organiser's words. "auto" (the club's automatic ask) is
  *  kept only for old rows and the CHECK (prisma/sql/pool-check.sql):
- *  nothing asks by itself since 2026-11-08. */
-export const POOL_ASK_VIA = ["page", "notice", "auto", "words"] as const;
+ *  nothing asks by itself since 2026-11-08. "player" (T606, 14 Dec 2026):
+ *  an organiser approved ONE player-list member's own request by DM
+ *  (`player-request.ts`); it carries his one offer and sends no waves. */
+export const POOL_ASK_VIA = ["page", "notice", "auto", "words", "player"] as const;
 export type PoolAskVia = (typeof POOL_ASK_VIA)[number];
+/** The ask of one player's own request: no waves, and an organiser's own
+ *  ask for the match takes it over (`round.ts`). */
+export const PLAYER_ASK_VIA = "player" as const satisfies PoolAskVia;
+
+/** `PoolPlayerRequest.status` (T606): waiting for the club's organisers,
+ *  approved (his offer made), declined, or no answer by the cut-off. */
+export const POOL_PLAYER_REQUEST_STATUSES = ["pending", "approved", "declined", "expired"] as const;
+export type PoolPlayerRequestStatus = (typeof POOL_PLAYER_REQUEST_STATUSES)[number];
 
 /**
  * How one offer ended. NULL while it is open.

@@ -9,7 +9,7 @@
  * merge needs to see, and how those rows move.
  *
  * The rules (unchanged from the merge's own header):
- *   - PoolOffer and PoolBlock rows are re-keyed onto the target; where the
+ *   - PoolOffer, PoolBlock and PoolPlayerRequest (T606) rows are re-keyed onto the target; where the
  *     target already has one for the same key, the target's is kept and
  *     the source's deleted.
  *   - PoolProfile is one per user: it moves when the target has none;
@@ -31,9 +31,11 @@ export interface PoolMergeRows {
   poolProfiles: Array<U & { status: string }>;
   poolOffers: Array<U & { matchId: string }>;
   poolBlocks: Array<U & { orgId: string; by: string }>;
+  /** His own requests for a game (T606): one per match and player. */
+  poolPlayerRequests?: Array<U & { matchId: string }>;
 }
 
-export const emptyPoolMergeRows = (): PoolMergeRows => ({ poolProfiles: [], poolOffers: [], poolBlocks: [] });
+export const emptyPoolMergeRows = (): PoolMergeRows => ({ poolProfiles: [], poolOffers: [], poolBlocks: [], poolPlayerRequests: [] });
 
 /** Pool columns with no unique key involving the user: every value naming
  *  the source is rewritten to the target (the merge's USER_REF_COLUMNS). */
@@ -45,6 +47,7 @@ export const POOL_USER_REF_COLUMNS: RefColumn[] = [
   { model: "PoolReport", column: "userId", kind: "scalar" },
   { model: "PoolReport", column: "byUserId", kind: "scalar" },
   { model: "PoolReport", column: "reviewedBy", kind: "scalar" },
+  { model: "PoolPlayerRequest", column: "decidedByUserId", kind: "scalar" },
 ];
 
 // Same loose typing as user-merge.ts: the transaction client's type
@@ -69,7 +72,8 @@ export async function loadPoolMergeRows(tx: Tx, S: string, T: string, pair: Pair
   const poolProfiles = await tx.poolProfile.findMany({ where: { userId: { in: [S, T] } }, select: { id: true, userId: true, status: true } });
   const poolOffers = (await pair(tx, "poolOffer", S, T, "matchId", {})) as PoolMergeRows["poolOffers"];
   const poolBlocks = (await pair(tx, "poolBlock", S, T, "orgId", { by: true })) as PoolMergeRows["poolBlocks"];
-  return { poolProfiles, poolOffers, poolBlocks };
+  const poolPlayerRequests = (await pair(tx, "poolPlayerRequest", S, T, "matchId", {})) as NonNullable<PoolMergeRows["poolPlayerRequests"]>;
+  return { poolProfiles, poolOffers, poolBlocks, poolPlayerRequests };
 }
 
 /** The planner's generic re-key (see `planUserMerge`). */
@@ -85,6 +89,7 @@ export type Rekey = <R extends { id: string }>(
 export function planPoolRekeys(rows: PoolMergeRows, rekey: Rekey, keepTarget: string): void {
   rekey("poolOffer", rows.poolOffers, ["userId"], (r) => `${r.matchId}:${r.userId}`, { rule: keepTarget });
   rekey("poolBlock", rows.poolBlocks, ["userId"], (r) => `${r.orgId}:${r.userId}:${r.by}`, { rule: keepTarget });
+  rekey("poolPlayerRequest", rows.poolPlayerRequests ?? [], ["userId"], (r) => `${r.matchId}:${r.userId}`, { rule: keepTarget });
 }
 
 /** PoolProfile: one per user. */

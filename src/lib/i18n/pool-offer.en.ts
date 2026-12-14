@@ -39,6 +39,9 @@ export const poolOfferEn = {
     `📝 You're on the bench for *${p.club}*, ${p.day}, ${p.venue}. The organisers pick from the bench, and you'll hear if you play.`,
   placed_fee: (p: { amount: string }) => `The match fee is ${p.amount}. You'll get a pay link after the game.`,
   placed_pull_out: (p: { link: string }) => `Can't make it after all? Give the place back here: ${p.link}`,
+  /** In place of the fee line on a first game a club gives free
+   *  (`first-game-free-rules.ts`, Sutton FC only). Never a price. */
+  placed_first_free: "🎁 It's your first game here, so it's free.",
 
   // ── Replies in words (L6: the reader; one line each) ──────────────────
   reply_tap: (p: { link: string }) => `To answer the offer, tap the link: ${p.link}`,
