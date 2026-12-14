@@ -397,6 +397,81 @@ export async function openDueMonthLists(orgId: string, now: Date = new Date()): 
   const quiet = quietHoursOf(org);
   if (!isDaytime(now, quiet)) return [];
 
+  const opened: string[] = [];
+  for (const { monthStart, activity, prior, first } of await comingMonthPlans(orgId, org.seasonBreakMonths, now)) {
+    if (!listOpenDue({ now, opensAt: listOpensAt(first, org.monthListOpensDaysBefore), firstKickoff: first, quiet })) continue;
+    // THE FIRST MONTH IS THE ORGANISER'S (A1, 2026-10-29). With no month
+    // before it to carry regulars from, MatchTime has no list of its own:
+    // the group may well have one going already (Vets MNF joined with 11
+    // names pasted). It posts nothing for this month and tells the
+    // organisers, once, to start it from their list or open it empty.
+    if (!prior) {
+      await tellMonthHeld({ orgId, activityId: activity.id, monthStart, firstKickoff: first, lang: org.language, now });
+      continue;
+    }
+    try {
+      const id = await openMonthList({ orgId, activity, monthStart, previousMonthId: prior.id, now });
+      if (id) opened.push(id);
+    } catch (err) {
+      // One fixture's failure must not stop the others; the transaction
+      // rolled back, so the next poll retries.
+      console.error(`[month-signup] opening ${monthStart} for activity ${activity.id} failed:`, err);
+    }
+  }
+  return opened;
+}
+
+/**
+ * A club's FIRST month that will be held for its organiser (A1) but is not
+ * held yet: no month before it to carry regulars from, its first game
+ * still to come. The hold itself (`tellMonthHeld`, the organiser's notice)
+ * waits for the list to be due, 10:00 N days before that game, but the
+ * group announcement of the game is due from 09:00 (Vets sandbox A2, 14
+ * Dec 2026: Mon 4 Jan was announced at 09:00 on 28 Dec, an hour before
+ * January was held). The scheduler counts these months as held from the
+ * start (`bot-scheduler.ts`), so the group hears nothing of a month before
+ * its hold. The same plan as `openDueMonthLists`, so the two never differ.
+ * Read only; writes nothing and sends nothing.
+ */
+export async function firstMonthsAwaitingHold(
+  orgId: string,
+  now: Date = new Date(),
+): Promise<Array<{ monthStart: string; fixture: { orgId: string; venue: string; dayOfWeek: number } }>> {
+  const org = await db.organisation.findUnique({
+    where: { id: orgId },
+    select: { seasonBreakMonths: true, approvalStatus: true, dormantAt: true, billingStatus: true },
+  });
+  // A club MatchTime does not act for is never held (`openDueMonthLists`).
+  if (!org || !isClubOperational(org)) return [];
+  return (await comingMonthPlans(orgId, org.seasonBreakMonths, now))
+    .filter((p) => !p.prior && now.getTime() < p.first.getTime())
+    .map((p) => ({ monthStart: p.monthStart, fixture: { orgId, venue: p.activity.venue, dayOfWeek: p.activity.dayOfWeek } }));
+}
+
+type PlanActivity = {
+  id: string;
+  venue: string;
+  dayOfWeek: number;
+  time: string;
+  deadlineHours: number;
+  pausedUntil: Date | null;
+  sport: { playersPerTeam: number };
+};
+
+/**
+ * PLAN, read only: this London month's and the next's months a club does
+ * not have yet, one per recurring fixture, each with the Activity it runs
+ * on, the month it carries its regulars from (null: the club's first, held
+ * for its organiser) and its first game. Break months and months a pause
+ * covers whole are left out. `openDueMonthLists` acts on these when the
+ * list is due; `firstMonthsAwaitingHold` reads the first months from them.
+ */
+async function comingMonthPlans(
+  orgId: string,
+  seasonBreakMonths: string[] | null | undefined,
+  now: Date,
+): Promise<Array<{ monthStart: string; activity: PlanActivity; prior: { id: string } | null; first: Date }>> {
+  const org = { seasonBreakMonths };
   const current = londonMonthStart(now);
   const next = nextMonthStart(current);
   // The months a new month may carry its regulars from: the one before,
@@ -427,7 +502,7 @@ export async function openDueMonthLists(orgId: string, now: Date = new Date()): 
   const fixtureKey = (a: { venue: string; dayOfWeek: number }) => `${a.dayOfWeek}|${a.venue}`;
   const monthsOf = (monthStart: string) => months.filter((m) => m.monthStart.toISOString().slice(0, 10) === monthStart);
 
-  const opened: string[] = [];
+  const plans: Array<{ monthStart: string; activity: PlanActivity; prior: { id: string } | null; first: Date }> = [];
   // A season break (A3): no list, no month, no matches. The month after
   // opens as usual, carrying the regulars of the last month played.
   for (const monthStart of [current, next].filter((m) => !isBreakMonth(org.seasonBreakMonths, m))) {
@@ -446,27 +521,10 @@ export async function openDueMonthLists(orgId: string, now: Date = new Date()): 
       const pause = dateKeyOf(activity.pausedUntil);
       const first = pause === null ? firstKickoffOf(monthStart, activity.dayOfWeek, activity.time) : (monthKickoffs(monthStart, activity.dayOfWeek, activity.time).find((k) => !isPausedKickoff(k, pause)) ?? null);
       if (!first) continue;
-      if (!listOpenDue({ now, opensAt: listOpensAt(first, org.monthListOpensDaysBefore), firstKickoff: first, quiet })) continue;
-      // THE FIRST MONTH IS THE ORGANISER'S (A1, 2026-10-29). With no month
-      // before it to carry regulars from, MatchTime has no list of its own:
-      // the group may well have one going already (Vets MNF joined with 11
-      // names pasted). It posts nothing for this month and tells the
-      // organisers, once, to start it from their list or open it empty.
-      if (!prior) {
-        await tellMonthHeld({ orgId, activityId: activity.id, monthStart, firstKickoff: first, lang: org.language, now });
-        continue;
-      }
-      try {
-        const id = await openMonthList({ orgId, activity, monthStart, previousMonthId: prior?.id ?? null, now });
-        if (id) opened.push(id);
-      } catch (err) {
-        // One fixture's failure must not stop the others; the transaction
-        // rolled back, so the next poll retries.
-        console.error(`[month-signup] opening ${monthStart} for activity ${activity.id} failed:`, err);
-      }
+      plans.push({ monthStart, activity, prior: prior ? { id: prior.id } : null, first });
     }
   }
-  return opened;
+  return plans;
 }
 
 /**
