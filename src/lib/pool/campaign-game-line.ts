@@ -21,8 +21,9 @@
  * the post names, because nothing stored says "Sutton" for this club
  * (`Organisation.town` is null, and is a WhatsApp-number slug anyway).
  *
- * Nextdoor (`?src=nd`, 2026-11-13) and the Sutton News Group Facebook post
- * (`?src=sng`, 2026-12-01) sell the same game. Each club entry
+ * Nextdoor (`?src=nd`, 2026-11-13), the Sutton News Group Facebook post
+ * (`?src=sng`, 2026-12-01) and the Sutton Scene council newsletter listing
+ * (`?src=sc`, 2026-12-14) sell the same game. Each club entry
  * also says whether its first game is free for newcomers; Sutton FC's is
  * (permanent), so under its line /play says "First game free for new
  * players". The offer comes only with the line: no line, no offer.
@@ -57,8 +58,9 @@ const SUTTON_FC: CampaignGameClub = Object.freeze({
 });
 
 /** Campaign code to the club whose game its posts sell: the Facebook posts
- *  (fb, fb1, fb2), Nextdoor (nd, 2026-11-13) and the Sutton News Group post
- *  (sng, 2026-12-01). The one list: the /play line, the link preview card
+ *  (fb, fb1, fb2), Nextdoor (nd, 2026-11-13), the Sutton News Group post
+ *  (sng, 2026-12-01) and the Sutton Scene council newsletter listing
+ *  (sc, 2026-12-14). The one list: the /play line, the link preview card
  *  and the game picture all read it through {@link campaignGameClub}. */
 const CAMPAIGN_GAME_CLUBS: Readonly<Record<string, CampaignGameClub>> = Object.freeze({
   fb: SUTTON_FC,
@@ -66,6 +68,7 @@ const CAMPAIGN_GAME_CLUBS: Readonly<Record<string, CampaignGameClub>> = Object.f
   fb2: SUTTON_FC,
   nd: SUTTON_FC,
   sng: SUTTON_FC,
+  sc: SUTTON_FC,
 });
 
 /** How far ahead a game may be and still be named. */

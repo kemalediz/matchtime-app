@@ -123,7 +123,7 @@ describe("which clubs give a newcomer's first game free", () => {
   });
 
   it("is the same list the public offer reads: every campaign club that says 'first game free' gives it, and only those", () => {
-    for (const code of ["fb", "fb1", "fb2", "nd", "sng"]) {
+    for (const code of ["fb", "fb1", "fb2", "nd", "sng", "sc"]) {
       const club = campaignGameClub(code)!;
       expect(club.firstGameFree).toBe(clubGivesFirstGameFree(club.orgId));
     }
