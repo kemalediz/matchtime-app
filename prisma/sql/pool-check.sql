@@ -275,6 +275,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS "ClubInvitation_one_open_per_club_user"
   ON "ClubInvitation" ("orgId", "userId")
   WHERE "status" = 'open';
 
+-- PoolPlayerRequest (T606, 14 Dec 2026): needs migration 20261214120000_pool_player_request applied first.
+ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_status_check";
+ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_status_check"
+  CHECK ("status" IN ('pending', 'approved', 'declined', 'expired'));
+ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_wave_check";
+ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_wave_check"
+  CHECK ("wave" IN (1, 3));
+
 COMMIT;
 
 -- FriendLink (2026-10-31): used once, all three together.
@@ -282,10 +290,3 @@ ALTER TABLE "FriendLink" DROP CONSTRAINT IF EXISTS "FriendLink_used_check";
 ALTER TABLE "FriendLink" ADD CONSTRAINT "FriendLink_used_check"
   CHECK ((("usedAt" IS NULL) = ("usedMessageId" IS NULL)) AND (("usedAt" IS NULL) = ("outcome" IS NULL)));
 
--- PoolPlayerRequest (T606, 14 Dec 2026)
-ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_status_check";
-ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_status_check"
-  CHECK ("status" IN ('pending', 'approved', 'declined', 'expired'));
-ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_wave_check";
-ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_wave_check"
-  CHECK ("wave" IN (1, 3));

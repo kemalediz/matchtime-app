@@ -10,7 +10,7 @@ export function RequestAnswerButtons({
   labels,
 }: {
   requestId: string;
-  labels: { yes: string; no: string; doneYes: string; doneNo: string; closed: string };
+  labels: { yes: string; no: string; doneYes: string; doneNo: string; already: string; closed: string };
 }) {
   const [pending, start] = useTransition();
   const [done, setDone] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function RequestAnswerButtons({
     start(async () => {
       const r = await callAction(() => answerPoolPlayerRequest(requestId, decision), labels.closed);
       if (!r.ok) return setDone(r.message);
-      setDone(r.value === "offered" ? labels.doneYes : r.value === "declined" || r.value === "not-offered" ? labels.doneNo : labels.closed);
+      setDone(r.value === "offered" ? labels.doneYes : r.value === "already" ? labels.already : r.value === "declined" || r.value === "not-offered" ? labels.doneNo : labels.closed);
     });
   }
 

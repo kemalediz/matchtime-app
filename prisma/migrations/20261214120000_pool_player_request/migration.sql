@@ -19,7 +19,8 @@
 -- two CHECKs and three foreign keys (to "Organisation", "Match" and "User",
 -- ON DELETE CASCADE). "PoolAsk_via_check" is replaced by the same CHECK
 -- with one more allowed value, 'player'; every existing row passes it. No
--- existing row or column is touched. The one-open-ask-per-match index is
+-- existing row is touched. One new column, "PoolOffer"."viaDm" (BOOLEAN,
+-- default false: a constant default, no table rewrite). The one-open-ask-per-match index is
 -- re-made to leave out 'player' asks (built on a small table, inside the
 -- lock timeout).
 --
@@ -33,6 +34,7 @@
 --
 -- Rolling back (only once no ask has via 'player'):
 --   DROP TABLE IF EXISTS "PoolPlayerRequest";
+--   ALTER TABLE "PoolOffer" DROP COLUMN IF EXISTS "viaDm";
 --   DROP INDEX IF EXISTS "PoolAsk_one_open_per_match_club";
 --   CREATE UNIQUE INDEX "PoolAsk_one_open_per_match_club" ON "PoolAsk" ("matchId", "orgId") WHERE "status" = 'open';
 --   ALTER TABLE "PoolAsk" DROP CONSTRAINT IF EXISTS "PoolAsk_via_check";
@@ -78,6 +80,9 @@ ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_status_check"
 ALTER TABLE "PoolPlayerRequest" DROP CONSTRAINT IF EXISTS "PoolPlayerRequest_wave_check";
 ALTER TABLE "PoolPlayerRequest" ADD CONSTRAINT "PoolPlayerRequest_wave_check"
   CHECK ("wave" IN (1, 3));
+
+-- An offer he asked for himself by DM: never one of the round's waves.
+ALTER TABLE "PoolOffer" ADD COLUMN IF NOT EXISTS "viaDm" BOOLEAN NOT NULL DEFAULT false;
 
 ALTER TABLE "PoolAsk" DROP CONSTRAINT IF EXISTS "PoolAsk_via_check";
 ALTER TABLE "PoolAsk" ADD CONSTRAINT "PoolAsk_via_check"

@@ -16,13 +16,15 @@
  *     told (`answerPlayerRequest`). No, or no answer by the club's cut-off
  *     (`expirePlayerRequests`, every sweep): he is told kindly, no names.
  *
- * Every offer made here is a REAL `PoolOffer` on a pool ask of its own
- * ("via" = 'player', one place, no round), so his YES goes through
- * `accept.ts` with every check it has, and the club's own rounds (their
- * waves, caps and panel) never see it: `round.ts` sends no wave for it and
- * an organiser can still ask the pool for the same game beside it (the
- * one-open-ask index leaves 'player' asks out, migration
- * 20261214120000_pool_player_request).
+ * Every offer made here is a REAL `PoolOffer` marked `viaDm`, so his YES
+ * goes through `accept.ts` with every check it has. Where the club has an
+ * open pool ask for the game, his offer goes ON that ask (its places, its
+ * fill, its lock, its close), so the round's offers and his together never
+ * place more players than the club asked for (review of 2087fa76). Only an
+ * organiser's yes to his request, with no club ask open, makes a pool ask
+ * of its own ("via" = 'player', one place, no waves); closing or cancelling
+ * the club's ask closes those too (`round.ts` `closePoolAsk`). `viaDm`
+ * offers are never one of a round's waves and never pause him.
  *
  * The DMs to him go as purpose "pool-reply" (he asked: no day or week cap
  * holds it back, `dispatch.ts` admits only "pool-offer" jobs), at any hour
@@ -46,11 +48,12 @@ import {
   poolOrganiserAskText,
   type DmGameFacts,
 } from "./dm-games-copy";
-import { dmOfferWave, requestCutoffPassed, type PlannedDmGame } from "./dm-games-rules";
+import { dmGameReach, dmOfferWave, requestCutoffPassed, type PlannedDmGame } from "./dm-games-rules";
+import { findPoolCandidates } from "./candidates";
 import { isPoolOffersEnabled, poolOffersOpenForClub } from "./flags";
 import { buildPoolManageLink } from "./links";
 import { OPEN_MATCH_STATUSES } from "./matching-rules";
-import { POOL_FURTHER_WAVE } from "./near-miss";
+import { isPoolNearMissEnabled, POOL_FURTHER_WAVE } from "./near-miss";
 import { loadMatchOfferFacts } from "./offer-facts";
 import { poolOfferPath } from "./offer-token";
 import { offerEndsAt } from "./waves";
@@ -85,6 +88,8 @@ export interface GameToOffer {
   distanceMiles: number;
   reach: PlannedDmGame["reach"];
   approvedByUserId: string | null;
+  /** The club's own open pool ask for the game: his offer goes on it. */
+  clubAskId: string | null;
 }
 
 async function factsOf(g: GameToOffer, now: Date): Promise<(Omit<DmGameFacts, "tapLink"> & { kickoff: Date }) | null> {
@@ -136,6 +141,7 @@ export async function offerGamesToPlayer(p: Player, games: readonly GameToOffer[
           expiresAt: offerEndsAt(facts.kickoff),
           createdAt: now,
           staffTest: p.staffTest,
+          viaDm: true,
         };
         // One offer per match per person (the unique index): an earlier one
         // that never reached him is reset in place; any other blocks him.
@@ -148,10 +154,19 @@ export async function offerGamesToPlayer(p: Player, games: readonly GameToOffer[
           const job = await tx.platformJob.findUnique({ where: { id: earlier.platformJobId }, select: { status: true } });
           if (job && job.status !== "failed") continue;
         }
-        const ask = await tx.poolAsk.create({
-          data: { matchId: g.matchId, orgId: g.orgId, roundId: null, places: 1, via: PLAYER_ASK_VIA, approvedByUserId: g.approvedByUserId, createdAt: now },
-          select: { id: true },
-        });
+        let ask: { id: string };
+        if (g.clubAskId) {
+          // The club's round: under its lock, and only while it is open.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pool-ask:${g.clubAskId}`}))`;
+          const club = await tx.poolAsk.findUnique({ where: { id: g.clubAskId }, select: { status: true, matchId: true, orgId: true } });
+          if (club?.status !== "open" || club.matchId !== g.matchId || club.orgId !== g.orgId) continue;
+          ask = { id: g.clubAskId };
+        } else {
+          ask = await tx.poolAsk.create({
+            data: { matchId: g.matchId, orgId: g.orgId, roundId: null, places: 1, via: PLAYER_ASK_VIA, approvedByUserId: g.approvedByUserId, createdAt: now },
+            select: { id: true },
+          });
+        }
         let offerId: string;
         if (earlier) {
           const reset = await tx.poolOffer.updateMany({
@@ -194,7 +209,7 @@ export async function offerGamesToPlayer(p: Player, games: readonly GameToOffer[
  */
 export async function requestGameFromClub(p: Player, g: PlannedDmGame, now: Date): Promise<boolean> {
   const [facts, profile, org] = await Promise.all([
-    factsOf({ ...g, approvedByUserId: null }, now),
+    factsOf({ ...g, approvedByUserId: null, clubAskId: null }, now),
     db.poolProfile.findUnique({ where: { userId: p.userId }, select: { displayName: true, sports: { select: { sport: true, formats: true } } } }),
     db.organisation.findUnique({ where: { id: g.orgId }, select: { language: true } }),
   ]);
@@ -238,8 +253,20 @@ async function tellAskedClub(p: Player, g: PlannedDmGame, facts: Omit<DmGameFact
   });
 }
 
-/** He is told "no" (declined, or no answer by the cut-off). */
+/** Does he already have this game: a live offer for it, or a place (in or
+ *  on the bench)? Then a "no" about his own request would be false. */
+export async function holdsGame(userId: string, matchId: string): Promise<boolean> {
+  const [offer, place] = await Promise.all([
+    db.poolOffer.findFirst({ where: { userId, matchId, OR: [{ outcome: null, ask: { status: "open" } }, { outcome: "accepted" }] }, select: { id: true } }),
+    db.attendance.findFirst({ where: { userId, matchId, status: { in: ["CONFIRMED", "BENCH"] } }, select: { status: true } }),
+  ]);
+  return !!offer || !!place;
+}
+
+/** He is told "no" (declined, or no answer by the cut-off), unless he has
+ *  the game anyway (review of 2087fa76): then nothing is said. */
 async function tellClubNo(userId: string, matchId: string, now: Date): Promise<void> {
+  if (await holdsGame(userId, matchId)) return;
   const [profile, facts] = await Promise.all([
     db.poolProfile.findUnique({ where: { userId }, select: { language: true, user: { select: { phoneNumber: true } } } }),
     loadMatchOfferFacts(matchId, now),
@@ -280,10 +307,13 @@ export async function loadPlayerRequest(id: string, now: Date = new Date()): Pro
       distanceMiles: true,
       org: { select: { name: true, language: true } },
       match: { select: { date: true, status: true, isHistorical: true } },
-      user: { select: { poolProfile: { select: { displayName: true, sports: { select: { formats: true } } } } } },
+      matchId: true,
+      user: { select: { poolProfile: { select: { displayName: true, sports: { select: { sport: true, formats: true } } } } } },
     },
   });
   if (!r) return null;
+  // His formats for THIS game's sport.
+  const sport = (await loadMatchOfferFacts(r.matchId, now))?.sport ?? null;
   const cutoff = await poolAskCutoffOf(r.orgId, r.match.date);
   const live = (OPEN_MATCH_STATUSES as readonly string[]).includes(r.match.status) && !r.match.isHistorical;
   return {
@@ -295,12 +325,13 @@ export async function loadPlayerRequest(id: string, now: Date = new Date()): Pro
     club: r.org.name,
     kickoff: r.match.date,
     distanceMiles: r.distanceMiles,
-    formats: r.user.poolProfile?.sports[0]?.formats ?? [],
+    formats: r.user.poolProfile?.sports.find((x) => x.sport === sport)?.formats ?? [],
     lang: normaliseLang(r.org.language),
   };
 }
 
-export type PlayerRequestAnswer = "offered" | "declined" | "closed" | "not-offered";
+/** "already": he has the game anyway (an offer or a place): nothing made, nothing said. */
+export type PlayerRequestAnswer = "offered" | "declined" | "closed" | "not-offered" | "already";
 
 /**
  * An organiser's answer. Compare-and-set on "pending", so two organisers
@@ -322,10 +353,15 @@ export async function answerPlayerRequest(
   if (claimed.count === 0) return "closed";
   const r = (await db.poolPlayerRequest.findUnique({
     where: { id },
-    select: { userId: true, matchId: true, orgId: true, distanceMiles: true, wave: true, org: { select: { featurePlayerPool: true } } },
+    select: { userId: true, matchId: true, orgId: true, distanceMiles: true, wave: true, org: { select: { featurePlayerPool: true, dormantAt: true } } },
   }))!;
   if (decision === "no") {
-    await tellClubNo(r.userId, r.matchId, now);
+    // He has the game anyway (an offer or a place): the no changes nothing for him.
+    if (await holdsGame(r.userId, r.matchId)) {
+      console.log(`[pool] request ${id}: declined by the club, he already has the game`);
+      return "already";
+    }
+    if (isPoolOffersEnabled(env)) await tellClubNo(r.userId, r.matchId, now);
     console.log(`[pool] request ${id}: declined by the club`);
     return "declined";
   }
@@ -333,12 +369,23 @@ export async function answerPlayerRequest(
     where: { userId: r.userId },
     select: { status: true, language: true, maxMiles: true, staffTest: true, user: { select: { phoneNumber: true } } },
   });
+  // He has the game anyway: nothing to offer, nothing to say.
+  if (await holdsGame(r.userId, r.matchId)) {
+    console.log(`[pool] request ${id}: approved, he already has the game`);
+    return "already";
+  }
   const phone = profile?.user?.phoneNumber;
-  const canOffer = !!phone && profile?.status === "active" && poolOffersOpenForClub(r.org, env) && (await placesOpenOf(r.matchId)) > 0;
-  const offered = canOffer
+  const canOffer = !!phone && profile?.status === "active" && !r.org.dormantAt && poolOffersOpenForClub(r.org, env) && (await placesOpenOf(r.matchId)) > 0;
+  // Every matching rule again, as of now (blocked, a member now, busy, a
+  // cooldown, his travel): the yes is the club's, the rules are still ours.
+  const reach = canOffer ? await reachNow(r.userId, r.matchId, now, env) : null;
+  const clubAsk = reach
+    ? await db.poolAsk.findFirst({ where: { matchId: r.matchId, orgId: r.orgId, status: "open", via: { not: PLAYER_ASK_VIA } }, select: { id: true } })
+    : null;
+  const offered = reach
     ? await offerGamesToPlayer(
         { userId: r.userId, phone: phone!, lang: normaliseLang(profile!.language), maxMiles: profile!.maxMiles, staffTest: profile!.staffTest === true },
-        [{ matchId: r.matchId, orgId: r.orgId, distanceMiles: r.distanceMiles, reach: r.wave === POOL_FURTHER_WAVE ? "further" : "own", approvedByUserId: byUserId }],
+        [{ matchId: r.matchId, orgId: r.orgId, distanceMiles: r.distanceMiles, reach, approvedByUserId: byUserId, clubAskId: clubAsk?.id ?? null }],
         now,
         "club-yes",
       ).catch((err) => {
@@ -358,18 +405,38 @@ export async function answerPlayerRequest(
   return "offered";
 }
 
+/** His reach for the game now, through the rounds' own loader and rules; null: not offerable. */
+async function reachNow(userId: string, matchId: string, now: Date, env?: Env): Promise<PlannedDmGame["reach"] | null> {
+  const found = await findPoolCandidates(matchId, { now, env, userId });
+  const row = found.rows?.find((x) => x.userId === userId);
+  return found.ctx && row ? dmGameReach(found.ctx, row, now, isPoolNearMissEnabled(env)) : null;
+}
+
 /**
  * Every sweep: a request still pending at its club's cut-off, or whose
  * game is off, ends "expired", and he is told kindly. Never throws.
  */
+const EXPIRY_PAGE = 200;
+const EXPIRY_PAGES = 25;
+
 export async function expirePlayerRequests(now: Date = new Date(), env?: Env): Promise<number> {
   let n = 0;
   try {
-    const pending = await db.poolPlayerRequest.findMany({
-      where: { status: "pending" },
-      select: { id: true, orgId: true, userId: true, matchId: true, match: { select: { date: true, status: true, isHistorical: true } } },
-      take: 200,
-    });
+    // Soonest games first (their cut-offs come first), every page of them.
+    const pending: Array<{ id: string; orgId: string; userId: string; matchId: string; match: { date: Date; status: string; isHistorical: boolean } }> = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < EXPIRY_PAGES; page++) {
+      const rows: typeof pending = await db.poolPlayerRequest.findMany({
+        where: { status: "pending" },
+        orderBy: [{ match: { date: "asc" } }, { id: "asc" }],
+        select: { id: true, orgId: true, userId: true, matchId: true, match: { select: { date: true, status: true, isHistorical: true } } },
+        take: EXPIRY_PAGE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      pending.push(...rows);
+      if (rows.length < EXPIRY_PAGE) break;
+      cursor = rows[rows.length - 1].id;
+    }
     for (const r of pending) {
       try {
         const live = (OPEN_MATCH_STATUSES as readonly string[]).includes(r.match.status) && !r.match.isHistorical;

@@ -3830,6 +3830,10 @@ model PoolOffer {
   /// 1 or 2 (rules.ts POOL_ROUND); 3 for the further wave (pool/near-miss.ts,
   /// migration 20261208150000_pool_further_wave).
   wave          Int       @default(1)
+  /// He asked for this game himself by DM (T606, `player-request.ts`): it
+  /// is never one of the round's waves (`round.ts`), and leaving it
+  /// unanswered never pauses him. Migration 20261214120000_pool_player_request.
+  viaDm         Boolean   @default(false)
   /// The PlatformJob carrying the offer DM.
   platformJobId String?
   /// Made to a MatchTime staff test (#607): copied from his profile when the

@@ -83,6 +83,7 @@ import {
   type OfferReplyState,
   type ReplyAction,
   type ReplyOffer,
+  type ReplyScope,
 } from "./reply-rules";
 
 type Env = Record<string, string | undefined>;
@@ -135,6 +136,29 @@ interface LoadedReplyOffer extends ReplyOffer {
   jobRef?: string | null;
 }
 
+/**
+ * The numbered list of games this reply is about, its offers in the order
+ * shown: the one he quoted, or, unquoted, the newest message MatchTime sent
+ * him when that was a list. Null: no list.
+ */
+function listTouched(offers: readonly LoadedReplyOffer[], quotedId: string | null): LoadedReplyOffer[] | null {
+  const isList = (o: LoadedReplyOffer | undefined) => !!o?.jobRef?.startsWith(DM_GAMES_REF_PREFIX);
+  const quoted = quotedId ? offers.find((o) => o.quoted) : undefined;
+  const at = quotedId ? (isList(quoted) ? quoted : undefined) : isList(offers[0]) ? offers[0] : undefined;
+  if (!at) return null;
+  const list = listedOffersOf(at.jobRef)
+    .map((id) => offers.find((o) => o.id === id))
+    .filter((o): o is LoadedReplyOffer => !!o);
+  return list.length > 1 ? list : null;
+}
+
+/** A list's scope for the other rules: its live games, or the first if none is. */
+function listScopeOf(list: readonly LoadedReplyOffer[]): ReplyScope {
+  const live = list.filter((o) => o.state !== "ended");
+  if (live.length > 1) return { kind: "several", offers: live };
+  return { kind: "one", offer: live[0] ?? list[0], quoted: false };
+}
+
 /** Bare international digits too (`normalisePhone` takes bare digits only for UK numbers). */
 const digitsOf = (p: string | null | undefined) => (p ? (e164Digits(p) ?? "") : "");
 const LIVE_STATUSES = OPEN_MATCH_STATUSES as readonly string[];
@@ -169,7 +193,10 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     const newestLive = offers.find((o) => o.state !== "ended");
     const clubDmSince = async (at: Date) => (await db.botJob.count({ where: { kind: "dm", phone: his, sentAt: { gt: at } } })) > 0;
     const clubDmSinceOffer = inAClub && !!newestLive && (await clubDmSince(newestLive.sentAt));
-    const scope = replyScope({ offers, inAClub, clubDmSinceOffer });
+    // A numbered list of games (T606) is one message carrying several
+    // offers: a reply to it is about the list, and only his number picks.
+    const list = listTouched(offers, quotedId);
+    const scope: ReplyScope = list ? listScopeOf(list) : replyScope({ offers, inAClub, clubDmSinceOffer });
 
     // His times and formats (2026-11-04): MatchTime's question, and whether
     // this DM may be his answer (`details-rules.ts` `detailsInScope`).
@@ -193,9 +220,7 @@ export async function answerPoolOfferReply(args: PoolReplyInput): Promise<PoolRe
     });
     const proved = [args.phone, args.senderAltPhone].some((p) => digitsOf(p) === his);
     const canSave = profile.status === "active" || profile.status === "paused";
-    // A numbered list of games (T606): its offers in the order shown, so "2" is the second.
-    const listed = listedOffersOf(offers.find((o) => o.jobRef?.startsWith(DM_GAMES_REF_PREFIX))?.jobRef);
-    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, listed });
+    const action = replyAction({ scope, reading, inAClub, proved, profileActive: profile.status === "active", details: { inScope: detailsIn, canSave }, list: list ?? undefined });
     console.log(
       `[pool] ${args.userId}: reply read ${reading.intent} (${reading.confidence.toFixed(2)}) over ${inScope.length} offer(s)${ask ? " and the times question" : ""}: ${action.kind}${proved ? "" : " (not proved)"}`,
     );

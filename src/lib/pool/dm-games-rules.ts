@@ -97,6 +97,10 @@ export function listedPick(listed: readonly string[], pick: number): string | nu
 }
 
 /** The rate-limit keys for one kind of reply on `now`'s London day. */
+/** A club's "no" to him is remembered this long: no asking it again each
+ *  week for another game (review of 2087fa76). */
+export const POOL_CLUB_NO_MEMORY_DAYS = 14;
+
 export function dmReplySlotKeys(kind: PoolDmReplyKind, userId: string, now: Date): string[] {
   const day = londonDayKey(now);
   return Array.from({ length: POOL_DM_REPLIES_PER_DAY[kind] }, (_, i) => `pool-dm:${kind}:${userId}:${day}:${i + 1}`);
@@ -106,6 +110,8 @@ export function dmReplySlotKeys(kind: PoolDmReplyKind, userId: string, now: Date
  *  own request to that club, if any (`PoolPlayerRequest.status`). */
 export interface PlannedDmGame extends DmGame {
   clubAsked: boolean;
+  /** That open club ask: an offer goes ON it (review of 2087fa76). */
+  clubAskId?: string | null;
   request: "pending" | "approved" | "declined" | "expired" | null;
 }
 

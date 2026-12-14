@@ -164,9 +164,10 @@ export function replyAction(a: {
   /** His times and formats: may this DM be about them (`detailsInScope`),
    *  and may his profile be changed (active or paused). */
   details?: { inScope: boolean; canSave: boolean };
-  /** The offers of the newest numbered list MatchTime sent him, in its
-   *  order (T606), so "2" is the second. */
-  listed?: readonly string[];
+  /** The numbered list of games this reply is about (T606), its offers in
+   *  the order shown. They share one message, so a quote cannot tell them
+   *  apart: only the number he gave (`reading.pick`) chooses one. */
+  list?: readonly ReplyOffer[];
 }): ReplyAction {
   const details = detailsAction(a);
   if (details) return details;
@@ -174,9 +175,9 @@ export function replyAction(a: {
   if (own) return own;
   const { scope, reading } = a;
   if (scope.kind === "none") return { kind: "carry-on" };
-  // A number from a numbered list of games: that game, with every check below.
-  const picked = scope.kind === "several" && reading.intent === "accept" && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE ? pickedOffer(scope.offers, a.listed, reading.pick) : null;
-  if (picked) return replyAction({ ...a, scope: { kind: "one", offer: picked, quoted: false } });
+  // A yes or no to a numbered list of games: only the number chooses.
+  const listed = listAction(a);
+  if (listed) return listed;
   const target = scope.kind === "one" ? scope.offer : scope.offers[0];
   const memberPlain = a.inAClub && !(scope.kind === "one" && scope.quoted);
   const isSure = reading.intent !== "neither" && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE;
@@ -207,10 +208,24 @@ export function replyAction(a: {
   return reading.intent === "accept" ? { kind: "accept", offerId: target.id } : { kind: "facts", offerId: target.id };
 }
 
-/** The live offer his number picks from the newest list, or null. */
-function pickedOffer(offers: readonly ReplyOffer[], listed: readonly string[] | undefined, pick: number | undefined): ReplyOffer | null {
-  const id = listedPick(listed ?? [], pick ?? 0);
-  return (id && offers.find((o) => o.id === id && o.state !== "ended")) || null;
+/**
+ * A SURE YES OR NO TO A NUMBERED LIST (T606, review of 2087fa76). Its games
+ * share one message, so neither a quote nor "the newest" may choose: only
+ * the number he gave. The picked game: that one, with every check of a
+ * single offer; no longer open: the kind "gone" line about THAT game, never
+ * another. No number, or one outside the list: which one. Null: not a sure
+ * yes or no to a list, the other rules decide.
+ */
+function listAction(a: Parameters<typeof replyAction>[0]): ReplyAction | null {
+  const list = a.list ?? [];
+  const r = a.reading;
+  if (list.length === 0 || (r.intent !== "accept" && r.intent !== "decline") || r.confidence < POOL_REPLY_MIN_CONFIDENCE) return null;
+  const id = listedPick(list.map((o) => o.id), r.pick ?? 0);
+  const picked = id ? list.find((o) => o.id === id)! : null;
+  if (picked?.state === "ended") return { kind: "fallback", offerId: picked.id };
+  if (picked) return replyAction({ ...a, list: undefined, scope: { kind: "one", offer: picked, quoted: false } });
+  const live = list.filter((o) => o.state !== "ended");
+  return live.length > 0 ? { kind: "which", offerIds: live.map((o) => o.id) } : { kind: "fallback", offerId: list[0].id };
 }
 
 /**

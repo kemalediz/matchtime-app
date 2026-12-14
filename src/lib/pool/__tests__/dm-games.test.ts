@@ -12,7 +12,7 @@ const dbMock = vi.hoisted(() => ({
   poolProfile: { findUnique: vi.fn() },
   match: { findMany: vi.fn() },
   poolAsk: { findFirst: vi.fn() },
-  poolPlayerRequest: { findUnique: vi.fn() },
+  poolPlayerRequest: { findUnique: vi.fn(), findFirst: vi.fn() },
 }));
 vi.mock("../../db", () => ({ db: dbMock }));
 const queue = vi.hoisted(() => ({ queuePlatformDm: vi.fn() }));
@@ -77,6 +77,7 @@ beforeEach(() => {
   dbMock.match.findMany.mockResolvedValue([match("m1")]);
   dbMock.poolAsk.findFirst.mockResolvedValue(null);
   dbMock.poolPlayerRequest.findUnique.mockResolvedValue(null);
+  dbMock.poolPlayerRequest.findFirst.mockResolvedValue(null);
   cands.findPoolCandidates.mockImplementation(async (matchId: string) => ({ ctx: ctx(matchId), selection: { gate: null, eligible: [], excluded: {} }, rows: [row(0.5)] }));
   round.placesOpenOf.mockResolvedValue(2);
   round.poolAskCutoffOf.mockResolvedValue(new Date(KICKOFF.getTime() - 3 * 3600_000));
@@ -88,7 +89,8 @@ describe("answerDmGames", () => {
   it("the club asked the player list: offered at once", async () => {
     dbMock.poolAsk.findFirst.mockResolvedValue({ id: "club-ask" });
     expect(await answerDmGames(ask)).toBe("pool-dm-games");
-    expect(pr.offerGamesToPlayer.mock.calls[0][1]).toEqual([expect.objectContaining({ matchId: "m1", orgId: "sutton", reach: "own", approvedByUserId: null })]);
+    // ON the club's own ask, so its places cap his offer with the round's.
+    expect(pr.offerGamesToPlayer.mock.calls[0][1]).toEqual([expect.objectContaining({ matchId: "m1", orgId: "sutton", reach: "own", approvedByUserId: null, clubAskId: "club-ask" })]);
     expect(pr.requestGameFromClub).not.toHaveBeenCalled();
     // His row only, through the rounds' own loader; the club's own asks only.
     expect(cands.findPoolCandidates).toHaveBeenCalledWith("m1", { now: NOW, env: ON, userId: "adam" });
@@ -127,6 +129,20 @@ describe("answerDmGames", () => {
     dbMock.poolPlayerRequest.findUnique.mockResolvedValue({ status: "declined" });
     expect(await answerDmGames(ask)).toBe("pool-dm-nothing");
     expect(pr.requestGameFromClub).not.toHaveBeenCalled();
+  });
+
+  it("the club said no to him in the last 14 days, for another game: not asked again (no weekly re-asking)", async () => {
+    dbMock.poolPlayerRequest.findFirst.mockResolvedValue({ id: "old" });
+    expect(await answerDmGames(ask)).toBe("pool-dm-nothing");
+    expect(pr.requestGameFromClub).not.toHaveBeenCalled();
+    const where = dbMock.poolPlayerRequest.findFirst.mock.calls[0][0].where;
+    expect(where).toMatchObject({ userId: "adam", orgId: "sutton", status: "declined", decidedAt: { gte: new Date(NOW.getTime() - 14 * 86_400_000) } });
+  });
+
+  it("a club's old no does not stop an offer when that club asks the player list itself", async () => {
+    dbMock.poolPlayerRequest.findFirst.mockResolvedValue({ id: "old" });
+    dbMock.poolAsk.findFirst.mockResolvedValue({ id: "club-ask" });
+    expect(await answerDmGames(ask)).toBe("pool-dm-games");
   });
 
   it("rate-limited: past today's answers, nothing at all", async () => {

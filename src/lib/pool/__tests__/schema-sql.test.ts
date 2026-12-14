@@ -113,6 +113,18 @@ describe("the player's own request migration (T606, 14 Dec 2026)", () => {
     for (const d of dropped) expect(sql).toContain(`ADD CONSTRAINT "${d}"`);
     expect(dropped.filter((d) => !d.startsWith("PoolPlayerRequest_"))).toEqual(["PoolAsk_via_check"]);
   });
+  it("every statement runs inside its one transaction (nothing before BEGIN or after COMMIT)", () => {
+    const body = sql.trim();
+    expect(body.startsWith("BEGIN;")).toBe(true);
+    expect(body.endsWith("COMMIT;")).toBe(true);
+    expect(sql).toMatch(/BEGIN;[\s\S]*ADD COLUMN IF NOT EXISTS "viaDm" BOOLEAN NOT NULL DEFAULT false;[\s\S]*COMMIT;/);
+  });
+  it("in pool-check.sql the request's CHECKs sit inside the transaction", () => {
+    const checks = code(read(CHECKS));
+    const commit = checks.indexOf("COMMIT;");
+    expect(checks.indexOf('"PoolPlayerRequest_status_check"')).toBeGreaterThan(checks.indexOf("BEGIN;"));
+    expect(checks.indexOf('"PoolPlayerRequest_status_check"')).toBeLessThan(commit);
+  });
   it("one open CLUB ask per match and club; a player's own ask sits beside it", () => {
     for (const f of [sql, code(read(CHECKS))]) {
       expect(f).toMatch(/DROP INDEX IF EXISTS "PoolAsk_one_open_per_match_club";\s*CREATE UNIQUE INDEX "PoolAsk_one_open_per_match_club"\s*ON "PoolAsk" \("matchId", "orgId"\)\s*WHERE "status" = 'open' AND "via" <> 'player';/);

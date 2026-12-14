@@ -233,19 +233,33 @@ describe("replyAction: his own message with no live offer (T606, 14 Dec 2026)", 
   });
 });
 
-describe("replyAction: a number picked from a numbered list of games (T606)", () => {
-  const several: ReplyScope = { kind: "several", offers: [offer("a", "open", 1), offer("b", "open", 1), offer("c", "open", 1)] };
-  const picked = (pick: number) => ({ ...sure("accept"), pick });
-  it("'2' accepts the second game of the list", () => {
-    expect(replyAction({ scope: several, reading: picked(2), ...ok, listed: ["a", "b", "c"] })).toEqual({ kind: "accept", offerId: "b" });
+describe("replyAction: a reply to a numbered list of games (T606; review: never the wrong game)", () => {
+  // The list's offers, in the order shown. All three share ONE platform job,
+  // so a quote of the list quotes them all: only `pick` may choose.
+  const list = [offer("a", "open", 1, true), offer("b", "open", 1, true), offer("c", "open", 1, true)];
+  const scope: ReplyScope = { kind: "several", offers: list };
+  const picked = (pick: number, intent: "accept" | "decline" = "accept") => ({ ...sure(intent), pick });
+  it("'2' takes the second game, quoted or not", () => {
+    expect(replyAction({ scope, reading: picked(2), ...ok, list })).toEqual({ kind: "accept", offerId: "b" });
+    expect(replyAction({ scope: { kind: "one", offer: list[0], quoted: true }, reading: picked(2), ...ok, list })).toEqual({ kind: "accept", offerId: "b" });
   });
-  it("a number outside the list, no list, or a listed offer no longer live: asks which", () => {
-    expect(replyAction({ scope: several, reading: picked(4), ...ok, listed: ["a", "b", "c"] })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
-    expect(replyAction({ scope: several, reading: picked(2), ...ok })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
-    expect(replyAction({ scope: several, reading: picked(1), ...ok, listed: ["gone", "b"] })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  it("an unqualified yes to the list asks which one, even when quoted", () => {
+    expect(replyAction({ scope, reading: picked(0), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+    expect(replyAction({ scope: { kind: "one", offer: list[0], quoted: true }, reading: picked(0), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  });
+  it("a number outside the list asks which one", () => {
+    expect(replyAction({ scope, reading: picked(4), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
+  });
+  it("the picked game no longer open: the kind 'gone' line about THAT game, never another", () => {
+    const ended = [list[0], offer("b", "ended", 1, true), list[2]];
+    expect(replyAction({ scope, reading: picked(2), ...ok, list: ended })).toEqual({ kind: "fallback", offerId: "b" });
+  });
+  it("'no to 3' declines only the third; a plain no asks which", () => {
+    expect(replyAction({ scope, reading: picked(3, "decline"), ...ok, list })).toEqual({ kind: "decline", offerId: "c" });
+    expect(replyAction({ scope, reading: picked(0, "decline"), ...ok, list })).toEqual({ kind: "which", offerIds: ["a", "b", "c"] });
   });
   it("the usual checks still hold: not proved, or offers switched off", () => {
-    expect(replyAction({ scope: several, reading: picked(2), ...ok, proved: false, listed: ["a", "b", "c"] })).toEqual({ kind: "fallback", offerId: "b" });
-    expect(replyAction({ scope: several, reading: picked(2), ...ok, profileActive: false, listed: ["a", "b", "c"] })).toEqual({ kind: "profile-off", offerId: "b" });
+    expect(replyAction({ scope, reading: picked(2), ...ok, proved: false, list })).toEqual({ kind: "fallback", offerId: "b" });
+    expect(replyAction({ scope, reading: picked(2), ...ok, profileActive: false, list })).toEqual({ kind: "profile-off", offerId: "b" });
   });
 });

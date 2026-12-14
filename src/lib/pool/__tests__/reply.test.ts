@@ -409,6 +409,22 @@ describe("a number from a numbered list of games (T606)", () => {
     expect(reader.readPoolReply.mock.calls[0][1].offers).toHaveLength(1);
     expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, undefined, "words");
   });
+  it("QUOTING the list (every game shares its message): '2' still takes the second, never the first", async () => {
+    reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 2 });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "2", quotedId: "wa-list" })).toBe("pool-reply-accept");
+    expect(writers.acceptOffer).toHaveBeenCalledWith("b", NOW, undefined, "words");
+  });
+  it("QUOTING the list with a plain yes: asks which, books nothing", async () => {
+    reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 0 });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "yes", quotedId: "wa-list" })).toBe("pool-reply-which");
+    expect(writers.acceptOffer).not.toHaveBeenCalled();
+  });
+  it("the picked game has gone: the 'gone' line, no other game booked", async () => {
+    dbMock.poolOffer.findMany.mockResolvedValue([listOffer("a"), { ...listOffer("b"), outcome: "expired", ask: { ...newOffer.ask, status: "filled" } }, listOffer("c")]);
+    reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 2 });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "2", quotedId: "wa-list" })).toBe("pool-offer-gone");
+    expect(writers.acceptOffer).not.toHaveBeenCalled();
+  });
   it("a plain yes to the list asks which", async () => {
     reader.readPoolReply.mockResolvedValue({ intent: "accept", confidence: 0.95, reasoning: "t", pick: 0 });
     expect(await answerPoolOfferReply({ ...fromHim, text: "yes" })).toBe("pool-reply-which");

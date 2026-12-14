@@ -38,7 +38,7 @@ export default async function PoolPlayerRequestPage({ params }: { params: Promis
         {r.open ? (
           <RequestAnswerButtons
             requestId={r.id}
-            labels={{ yes: c.page_yes, no: c.page_no, doneYes: c.page_done_yes, doneNo: c.page_done_no, closed: c.page_closed }}
+            labels={{ yes: c.page_yes, no: c.page_no, doneYes: c.page_done_yes, doneNo: c.page_done_no, already: c.page_already, closed: c.page_closed }}
           />
         ) : (
           <p className="text-sm text-slate-500">{decided ?? c.page_closed}</p>

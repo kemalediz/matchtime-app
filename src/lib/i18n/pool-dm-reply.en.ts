@@ -60,6 +60,7 @@ export const poolDmReplyEn = {
   page_done_yes: "Done. MatchTime has offered them the place.",
   page_done_no: "Done. MatchTime will let them know, kindly.",
   page_closed: "This request has already been answered, or the game is no longer open.",
+  page_already: "Done. They already have a place or an offer for this game, so nothing more is needed.",
 };
 
 export type PoolDmReplyStrings = { readonly [K in keyof typeof poolDmReplyEn]: (typeof poolDmReplyEn)[K] };

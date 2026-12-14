@@ -20,7 +20,7 @@ import type { Lang } from "../i18n/lang";
 import { queuePlatformDm } from "../platform-jobs";
 import { findPoolCandidates } from "./candidates";
 import { poolDmNothingText } from "./dm-games-copy";
-import { dmGameOpen, dmGameReach, dmReplySlotKeys, planDmGames, POOL_DM_HORIZON_DAYS, type PlannedDmGame } from "./dm-games-rules";
+import { dmGameOpen, dmGameReach, dmReplySlotKeys, planDmGames, POOL_CLUB_NO_MEMORY_DAYS, POOL_DM_HORIZON_DAYS, type PlannedDmGame } from "./dm-games-rules";
 import { detailsFieldsOf } from "./details";
 import { detailsSummary } from "./details-rules";
 import { poolOffersOpenForClub } from "./flags";
@@ -75,7 +75,9 @@ export async function answerDmGames(a: { userId: string; phone: string; lang: La
   if (plan.kind === "offer") {
     const n = await offerGamesToPlayer(
       player,
-      plan.games.map((g) => ({ matchId: g.matchId, orgId: g.orgId, distanceMiles: g.distanceMiles, reach: g.reach, approvedByUserId: null })),
+      // Only games whose club asked the player list are offered, each ON
+      // that club's ask (its places, fill and lock cap his offer too).
+      plan.games.map((g) => ({ matchId: g.matchId, orgId: g.orgId, distanceMiles: g.distanceMiles, reach: g.reach, approvedByUserId: null, clubAskId: g.clubAskId ?? null })),
       a.now,
     );
     if (n > 0) return "pool-dm-games";
@@ -122,6 +124,19 @@ async function gamesNear(
     select: { id: true, date: true, activity: { select: { orgId: true, org: { select: { featurePlayerPool: true } } } } },
   });
   const out: PlannedDmGame[] = [];
+  // A club that said no to him lately is not asked again for another game.
+  const saidNo = new Map<string, Promise<boolean>>();
+  const clubSaidNo = (orgId: string) => {
+    if (!saidNo.has(orgId)) {
+      saidNo.set(
+        orgId,
+        db.poolPlayerRequest
+          .findFirst({ where: { userId, orgId, status: "declined", decidedAt: { gte: new Date(now.getTime() - POOL_CLUB_NO_MEMORY_DAYS * DAY_MS) } }, select: { id: true } })
+          .then((r) => !!r),
+      );
+    }
+    return saidNo.get(orgId)!;
+  };
   for (const m of matches) {
     try {
       if (!poolOffersOpenForClub(m.activity.org, env)) continue;
@@ -136,6 +151,7 @@ async function gamesNear(
         db.poolAsk.findFirst({ where: { matchId: m.id, orgId: m.activity.orgId, status: "open", via: { not: PLAYER_ASK_VIA } }, select: { id: true } }),
         db.poolPlayerRequest.findUnique({ where: { matchId_userId: { matchId: m.id, userId } }, select: { status: true } }),
       ]);
+      const own = request && isOneOf(POOL_PLAYER_REQUEST_STATUSES, request.status) ? request.status : null;
       out.push({
         matchId: m.id,
         orgId: m.activity.orgId,
@@ -143,7 +159,8 @@ async function gamesNear(
         distanceMiles: distanceToVenue(found.ctx.venue, area) ?? 0,
         reach,
         clubAsked: !!clubAsk,
-        request: request && isOneOf(POOL_PLAYER_REQUEST_STATUSES, request.status) ? request.status : null,
+        clubAskId: clubAsk?.id ?? null,
+        request: own ?? (!clubAsk && (await clubSaidNo(m.activity.orgId)) ? "declined" : null),
       });
     } catch (err) {
       console.error(`[pool] ${userId}: game ${m.id} not looked at:`, err instanceof Error ? err.message : "failed");

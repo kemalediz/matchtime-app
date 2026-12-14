@@ -33,4 +33,5 @@ export const poolDmReplyTr: PoolDmReplyStrings = {
   page_done_yes: "Tamam. MatchTime yeri ona teklif etti.",
   page_done_no: "Tamam. MatchTime ona nazikçe haber verecek.",
   page_closed: "Bu isteğe zaten cevap verilmiş ya da maç artık açık değil.",
+  page_already: "Tamam. Bu maç için zaten bir yeri ya da teklifi var, başka bir şey gerekmiyor.",
 };

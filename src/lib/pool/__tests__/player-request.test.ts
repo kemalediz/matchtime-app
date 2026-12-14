@@ -8,8 +8,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => {
   const m = {
-    poolOffer: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
-    poolAsk: { create: vi.fn() },
+    poolOffer: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    poolAsk: { create: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
+    attendance: { findFirst: vi.fn() },
+    $executeRaw: vi.fn(),
     platformJob: { findUnique: vi.fn() },
     poolProfile: { findUnique: vi.fn() },
     poolPlayerRequest: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
@@ -30,6 +32,8 @@ const free = vi.hoisted(() => ({ firstGameFreeUserIds: vi.fn() }));
 vi.mock("../../first-game-free", () => free);
 const round = vi.hoisted(() => ({ placesOpenOf: vi.fn(), poolAskCutoffOf: vi.fn() }));
 vi.mock("../round", () => round);
+const cands = vi.hoisted(() => ({ findPoolCandidates: vi.fn() }));
+vi.mock("../candidates", () => cands);
 const KICKOFF = new Date("2026-12-15T21:30:00Z");
 vi.mock("../offer-facts", () => ({
   loadMatchOfferFacts: async () => ({
@@ -60,6 +64,33 @@ import {
 } from "../player-request";
 
 const NOW = new Date("2026-12-14T11:00:00Z");
+// His row as the rounds' own loader would give it: a fit for the game.
+const VENUE = { lat: 51.3618, lng: -0.1945 };
+const fitFor = (matchId: string, miles: number, over: Record<string, unknown> = {}) => ({
+  ctx: { matchId, orgId: "sutton", kickoff: KICKOFF, durationMins: 60, matchStatus: "UPCOMING", isHistorical: false, venue: VENUE, sport: { sport: "football", format: 7 }, levels: null, poolOpen: true },
+  selection: { gate: null, eligible: [], excluded: {} },
+  rows: [
+    {
+      userId: "adam",
+      status: "active",
+      consentAt: NOW,
+      hasPhone: true,
+      maxMiles: 1,
+      area: { lat: VENUE.lat + (miles * 1.609344) / ((6371 * Math.PI) / 180), lng: VENUE.lng },
+      sports: [{ sport: "football", formats: [], level: null }],
+      availability: [{ day: 2, fromMin: 0, toMin: 24 * 60 }],
+      isClubMember: false,
+      onThisMatch: false,
+      blocked: false,
+      alreadyOffered: false,
+      busyGames: [],
+      record: { played: 0, missed: 0 },
+      lastGameAt: null,
+      ledger: [],
+      ...over,
+    },
+  ],
+});
 const ADAM = { userId: "adam", phone: "447700900111", lang: "en" as const, maxMiles: 1, staffTest: false };
 const texts = () => queue.queuePlatformDm.mock.calls.map((c) => c[0].text as string);
 const ON = { MT_POOL_OPEN: "1" };
@@ -77,6 +108,11 @@ beforeEach(() => {
   dbMock.poolOffer.updateMany.mockResolvedValue({ count: 1 });
   free.firstGameFreeUserIds.mockResolvedValue(new Set());
   round.placesOpenOf.mockResolvedValue(2);
+  dbMock.poolAsk.findUnique.mockResolvedValue({ status: "open", matchId: "m1", orgId: "sutton", via: "page" });
+  dbMock.poolAsk.findFirst.mockResolvedValue(null);
+  dbMock.poolOffer.findFirst.mockResolvedValue(null);
+  dbMock.attendance.findFirst.mockResolvedValue(null);
+  cands.findPoolCandidates.mockResolvedValue(fitFor("m1", 0.8));
   round.poolAskCutoffOf.mockResolvedValue(new Date(KICKOFF.getTime() - 3 * 3600_000));
   queue.queuePlatformDm.mockResolvedValue({ id: "job-1", channel: "baileys" });
   admin.sendAdminNotice.mockResolvedValue({ channel: "dm", queued: 1 });
@@ -91,7 +127,7 @@ describe("listedOffersOf", () => {
 });
 
 describe("offerGamesToPlayer: real offers on asks of their own, one DM", () => {
-  const game = (matchId: string, reach: "own" | "further" = "own") => ({ matchId, orgId: "sutton", distanceMiles: reach === "own" ? 0.8 : 1.3, reach, approvedByUserId: null });
+  const game = (matchId: string, reach: "own" | "further" = "own") => ({ matchId, orgId: "sutton", distanceMiles: reach === "own" ? 0.8 : 1.3, reach, approvedByUserId: null, clubAskId: null });
 
   it("one game in range: a 'player' ask of one place, a wave-1 offer, the card with its tap link", async () => {
     expect(await offerGamesToPlayer(ADAM, [game("m1")], NOW)).toBe(1);
@@ -185,7 +221,7 @@ describe("answerPlayerRequest: the organiser's answer", () => {
     match: { date: KICKOFF, status: "UPCOMING", isHistorical: false },
     user: { poolProfile: { displayName: "Adam Smith", sports: [{ formats: [7] }] } },
   };
-  const row = { userId: "adam", matchId: "m1", orgId: "sutton", distanceMiles: 0.8, wave: 1, org: { featurePlayerPool: true } };
+  const row = { userId: "adam", matchId: "m1", orgId: "sutton", distanceMiles: 0.8, wave: 1, org: { featurePlayerPool: true, dormantAt: null } };
   beforeEach(() => {
     dbMock.poolPlayerRequest.findUnique.mockImplementation(async (a: { select: Record<string, unknown> }) => ("user" in a.select ? pending : row));
     dbMock.poolPlayerRequest.updateMany.mockResolvedValue({ count: 1 });
@@ -258,6 +294,102 @@ describe("expirePlayerRequests: no answer by the club's cut-off", () => {
   it("with the pool switched off: expired, but no message", async () => {
     dbMock.poolPlayerRequest.findMany.mockResolvedValue([req({ match: { date: KICKOFF, status: "CANCELLED", isHistorical: false } })]);
     expect(await expirePlayerRequests(NOW, {})).toBe(1);
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+});
+
+describe("review of 2087fa76: no over-booking, the club's own round first (item 2)", () => {
+  const game = (matchId: string, clubAskId: string | null) => ({ matchId, orgId: "sutton", distanceMiles: 0.8, reach: "own" as const, approvedByUserId: null, clubAskId });
+
+  it("the club HAS an open ask: his offer goes ON it (its places, fill and lock), marked as his own DM; no ask of his own", async () => {
+    expect(await offerGamesToPlayer(ADAM, [game("m1", "club-ask")], NOW)).toBe(1);
+    expect(dbMock.poolAsk.create).not.toHaveBeenCalled();
+    expect(dbMock.$executeRaw).toHaveBeenCalled(); // the ask's lock
+    expect(dbMock.poolOffer.create.mock.calls[0][0].data).toMatchObject({ poolAskId: "club-ask", matchId: "m1", userId: "adam", viaDm: true });
+  });
+
+  it("1 place, the round's wave and 2 DM players: every offer on the ONE club ask, so its fill caps them all at 1", async () => {
+    await offerGamesToPlayer(ADAM, [game("m1", "club-ask")], NOW);
+    await offerGamesToPlayer({ ...ADAM, userId: "ben", phone: "447700900222" }, [game("m1", "club-ask")], NOW);
+    const asks = dbMock.poolOffer.create.mock.calls.map((c) => c[0].data.poolAskId);
+    expect(asks).toEqual(["club-ask", "club-ask"]);
+    expect(dbMock.poolAsk.create).not.toHaveBeenCalled();
+  });
+
+  it("the club ask closed meanwhile: nothing offered on a dead round", async () => {
+    dbMock.poolAsk.findUnique.mockResolvedValue({ status: "filled", matchId: "m1", orgId: "sutton", via: "page" });
+    expect(await offerGamesToPlayer(ADAM, [game("m1", "club-ask")], NOW)).toBe(0);
+    expect(dbMock.poolOffer.create).not.toHaveBeenCalled();
+  });
+
+  it("no club ask: a one-place 'player' ask, his offer marked as his own DM", async () => {
+    await offerGamesToPlayer(ADAM, [{ ...game("m1", null), approvedByUserId: "org-1" }], NOW);
+    expect(dbMock.poolAsk.create.mock.calls[0][0].data).toMatchObject({ via: "player", places: 1 });
+    expect(dbMock.poolOffer.create.mock.calls[0][0].data.viaDm).toBe(true);
+  });
+});
+
+describe("review of 2087fa76: the organiser's yes (items 2, 3, 8)", () => {
+  const pending = {
+    id: "req-1",
+    orgId: "sutton",
+    matchId: "m1",
+    status: "pending",
+    distanceMiles: 0.8,
+    org: { name: "Sutton Football Club", language: "en" },
+    match: { date: KICKOFF, status: "UPCOMING", isHistorical: false },
+    user: { poolProfile: { displayName: "Adam Smith", sports: [{ sport: "football", formats: [7] }] } },
+  };
+  const row = { userId: "adam", matchId: "m1", orgId: "sutton", distanceMiles: 0.8, wave: 1, org: { featurePlayerPool: true, dormantAt: null } };
+  beforeEach(() => {
+    dbMock.poolPlayerRequest.findUnique.mockImplementation(async (a: { select: Record<string, unknown> }) => ("user" in a.select ? pending : row));
+    dbMock.poolPlayerRequest.updateMany.mockResolvedValue({ count: 1 });
+    dbMock.poolProfile.findUnique.mockResolvedValue({ status: "active", language: "en", maxMiles: 1, staffTest: false, user: { phoneNumber: "+447700900111" } });
+  });
+
+  it("the club asked the pool meanwhile: the offer goes on the club's ask", async () => {
+    dbMock.poolAsk.findFirst.mockResolvedValue({ id: "club-ask" });
+    dbMock.poolOffer.findUnique.mockResolvedValueOnce(null).mockResolvedValue({ id: "offer-1" });
+    expect(await answerPlayerRequest("req-1", "yes", "org-1", NOW, ON)).toBe("offered");
+    expect(dbMock.poolAsk.create).not.toHaveBeenCalled();
+    expect(dbMock.poolOffer.create.mock.calls[0][0].data.poolAskId).toBe("club-ask");
+  });
+
+  it("he already holds an offer or a place for the game: nothing offered, nothing said, the page says so", async () => {
+    dbMock.attendance.findFirst.mockResolvedValue({ status: "CONFIRMED" });
+    expect(await answerPlayerRequest("req-1", "yes", "org-1", NOW, ON)).toBe("already");
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+    dbMock.attendance.findFirst.mockResolvedValue(null);
+    dbMock.poolOffer.findFirst.mockResolvedValue({ id: "live" });
+    expect(await answerPlayerRequest("req-1", "no", "org-1", NOW, ON)).toBe("already");
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+
+  it("every matching rule again before offering: blocked, now a member, busy, in a cooldown: no offer, the kind no", async () => {
+    for (const over of [{ blocked: true }, { isClubMember: true }, { busyGames: [{ kickoff: KICKOFF, durationMins: 60 }] }]) {
+      vi.clearAllMocks();
+      dbMock.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(dbMock));
+      dbMock.poolPlayerRequest.updateMany.mockResolvedValue({ count: 1 });
+      cands.findPoolCandidates.mockResolvedValue(fitFor("m1", 0.8, over));
+      expect(await answerPlayerRequest("req-1", "yes", "org-1", NOW, ON)).toBe("not-offered");
+      expect(dbMock.poolOffer.create).not.toHaveBeenCalled();
+      expect(texts()[0]).toContain("isn't available this time");
+    }
+  });
+
+  it("a club gone dormant: no offer", async () => {
+    dbMock.poolPlayerRequest.findUnique.mockImplementation(async (a: { select: Record<string, unknown> }) => ("user" in a.select ? pending : { ...row, org: { featurePlayerPool: true, dormantAt: NOW } }));
+    expect(await answerPlayerRequest("req-1", "yes", "org-1", NOW, ON)).toBe("not-offered");
+    expect(dbMock.poolOffer.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("review of 2087fa76: expiry stays quiet when he has the game anyway (item 3)", () => {
+  it("expired with no message when he holds a place", async () => {
+    dbMock.poolPlayerRequest.findMany.mockResolvedValueOnce([{ id: "req-1", orgId: "sutton", userId: "adam", matchId: "m1", match: { date: KICKOFF, status: "CANCELLED", isHistorical: false } }]).mockResolvedValue([]);
+    dbMock.poolPlayerRequest.updateMany.mockResolvedValue({ count: 1 });
+    dbMock.attendance.findFirst.mockResolvedValue({ status: "BENCH" });
+    expect(await expirePlayerRequests(NOW, ON)).toBe(1);
     expect(queue.queuePlatformDm).not.toHaveBeenCalled();
   });
 });
