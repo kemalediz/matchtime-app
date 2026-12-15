@@ -113,6 +113,10 @@ export type ReplyAction =
   | { kind: "stop" }
   /** The offer's facts again, and the link: nothing invented. */
   | { kind: "facts"; offerId: string }
+  /** He holds the place and said yes again, or nothing either way (T624):
+   *  one "you're in" line, no links. The give-back is said once, in the
+   *  confirmation, and never resent. */
+  | { kind: "booked"; offerId: string }
   | { kind: "reask"; offerId: string }
   | { kind: "which"; offerIds: string[] }
   | { kind: "profile-off"; offerId: string }
@@ -189,9 +193,15 @@ export function replyAction(a: {
   const memberPlain = a.inAClub && !(scope.kind === "one" && scope.quoted);
   const isSure = reading.intent !== "neither" && reading.confidence >= POOL_REPLY_MIN_CONFIDENCE;
   const fallback: ReplyAction = { kind: "fallback", offerId: target.id };
+  // He holds the place (T624): a yes, a "play" or a neither, sure or not,
+  // is answered with the one "you're in" line. A question keeps its
+  // details, a no its give-back, stop is stop.
+  const booked: ReplyAction | null =
+    target.state === "taken" && (reading.intent === "neither" || reading.intent === "accept" || reading.intent === "play") ? { kind: "booked", offerId: target.id } : null;
 
   if (!isSure) {
     if (memberPlain) return { kind: "carry-on" };
+    if (booked && (reading.intent === "neither" || scope.kind === "one")) return booked;
     if (reading.intent === "neither") return fallback;
     if (scope.kind === "several") return { kind: "which", offerIds: scope.offers.map((o) => o.id) };
     return target.state === "ended" ? fallback : { kind: "reask", offerId: target.id };
@@ -200,7 +210,8 @@ export function replyAction(a: {
   if (reading.intent === "stop") return a.proved ? { kind: "stop" } : fallback;
   if (scope.kind === "several") return { kind: "which", offerIds: scope.offers.map((o) => o.id) };
   if (target.state === "ended") return fallback;
-  // Wanting a game while he holds a live one: that one again, with its link.
+  if (booked) return booked;
+  // Wanting a game while he holds an open offer: that one again, with its link.
   if (reading.intent === "play") return { kind: "facts", offerId: target.id };
 
   const changes = reading.intent === "accept" || reading.intent === "decline";

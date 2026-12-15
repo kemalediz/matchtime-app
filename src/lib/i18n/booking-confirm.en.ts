@@ -20,7 +20,7 @@ export const bookingConfirmEn = {
    *  15 Dec 2026, T624): a plain reassurance, no links. `day` is the
    *  confirmation's own day and time label. */
   still_in: (p: { club: string; day: string }) => `👍 You're in for ${p.day} with ${p.club}. See you there!`,
-  still_bench: (p: { club: string; day: string }) => `👍 You're on the bench for ${p.day} with ${p.club}. I'll message you if a place opens up.`,
+  still_bench: (p: { club: string; day: string }) => `👍 You're on the bench for ${p.day} with ${p.club}.`,
   /** A partner club's guest's fee, as the ask post told it (plan 3.7). */
   guest_fee: (p: { fee: string; payLink: boolean }) => `${p.fee} a game${p.payLink ? ", pay link after the game" : ""}.`,
 };

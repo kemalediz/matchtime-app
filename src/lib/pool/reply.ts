@@ -469,12 +469,13 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
     case "fallback": {
       // Today's (L5a) line: "tap the link" while live, "gone" once ended.
       const o = offerOf(action.offerId);
-      if (bookedNeither(o, c)) return answerBooked(o, c);
       const kind = o.state === "ended" ? "pool-offer-gone" : "pool-offer-tap-link";
       if (!(await once(`pool-reply:${o.id}:${kind}`))) return null;
       await send(kind === "pool-offer-gone" ? poolReplyGoneText(c.lang, { club: o.club, manageLink: await manage() }) : poolReplyTapText(c.lang, { tapLink: tapLink(o.id), manageLink: await manage() }), o.id);
       return kind;
     }
+    case "booked":
+      return answerBooked(offerOf(action.offerId), c);
     case "accept": {
       const state = await acceptOffer(action.offerId, c.now, c.env, "words");
       // In or on the bench: the match details DM (queued by acceptOffer) says it.
@@ -578,7 +579,7 @@ async function actOnFriendPlace(action: ReplyAction, linkId: string, c: ActCtx):
     return "pool-reply-pull-out";
   }
   const place = c.offers.find((o) => o.id === `${FRIEND_PREFIX}${linkId}`);
-  if (action.kind === "fallback" && place && bookedNeither(place, c)) return answerBooked(place, c);
+  if (action.kind === "booked" && place) return answerBooked(place, c);
   if (!(await once(`pool-reply:friend:${linkId}:tap`))) return null;
   const link = await buildSignedPoolLink(c.userId, friendLinkPath(linkId));
   await queuePlatformDm({ phone: c.phone, text: [friendLinkCopy(c.lang).reply_tap({ link }), friendLinkCopy(c.lang).footer({ link: await buildPoolManageLink(c.userId) })].join("\n\n"), purpose: "pool-reply", refId: `friend:${linkId}` });
@@ -586,18 +587,14 @@ async function actOnFriendPlace(action: ReplyAction, linkId: string, c: ActCtx):
 }
 
 /**
- * BOOKED, AND HIS DM IS NEITHER YES NOR NO (Kemal, 15 Dec 2026, T624): he
- * holds the place (a pool offer he took, or a friend link's place), so the
- * fallback is one reassuring line with the club, day and time, and no
- * give-back or settings link. Erhan pasted his own confirmation back and
- * got a second give-back message. Only a "neither" reading: a "can't make
- * it" from a number not proved his still gets the link (its page proves
- * him), and an open or ended offer keeps today's line.
+ * HE HOLDS THE PLACE AND SAID YES AGAIN, OR NOTHING EITHER WAY (Kemal,
+ * 15 Dec 2026, T624; `reply-rules.ts` "booked"): a pool offer he took, or a
+ * friend link's place. One reassuring line with the club, day and time, no
+ * give-back or settings link: the give-back is said once, in the
+ * confirmation, and never resent (Erhan pasted his own confirmation back
+ * and got a second give-back message). Once per place; a repeat is left to
+ * the route.
  */
-function bookedNeither(o: LoadedReplyOffer, c: ActCtx): boolean {
-  return o.state === "taken" && c.reading.intent === "neither";
-}
-
 async function answerBooked(o: LoadedReplyOffer, c: ActCtx): Promise<PoolReplyAnswer> {
   const held = await db.attendance.findMany({ where: { userId: c.userId, matchId: o.matchId, status: { in: ["CONFIRMED", "BENCH"] } }, select: { status: true } });
   if (held.length === 0) return null;

@@ -303,7 +303,7 @@ describe("replies in words (slice L6): one short line each, the manage link last
   });
   it("a question about a place he holds ends with how to give it back", () => {
     const text = poolReplyFactsText("en", FACTS, { state: "taken", tapLink: LINKS.tapLink, manageLink: M });
-    expect(text).toContain("Can't make it after all? Give the place back here: https://matchtime.ai/play/offer/abc.def");
+    expect(text).toContain("Can't make it? You can give your place back here: https://matchtime.ai/play/offer/abc.def");
     expect(text).not.toContain("Would you like the place?");
     expect(poolReplyFactsText("tr", FACTS, { state: "open", tapLink: LINKS.tapLink, manageLink: M })).toMatch(/^Bu maç hakkında bildiklerim:\n⚽ \*FNF\*/);
   });

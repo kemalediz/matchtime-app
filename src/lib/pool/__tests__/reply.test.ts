@@ -239,19 +239,58 @@ describe("booked, and his DM is neither yes nor no (Kemal, 15 Dec 2026, T624)", 
   it("bench: the bench line", async () => {
     holds("BENCH");
     expect(await answerPoolOfferReply({ ...fromHim, text: "ok" })).toBe("pool-reply-booked");
-    expect(texts()).toEqual(["👍 You're on the bench for Tue 27 Oct, 20:00 with Newer FC. I'll message you if a place opens up."]);
+    expect(texts()).toEqual(["👍 You're on the bench for Tue 27 Oct, 20:00 with Newer FC."]);
   });
   it("Turkish: the Turkish line", async () => {
     holds("CONFIRMED");
     dbMock.poolProfile.findUnique.mockResolvedValue({ status: "active", language: "tr", user: { phoneNumber: `+${HIS}` } });
     await answerPoolOfferReply({ ...fromHim, text: "tamam" });
-    expect(texts()).toEqual(["👍 Maçtasın: Newer FC, 27 Ekim Salı 20:00. Görüşmek üzere!"]);
+    expect(texts()).toEqual(["👍 Kadrodasın: Newer FC, 27 Ekim Salı 20:00. Görüşmek üzere!"]);
   });
   it("once per place: a second neither is left to the route", async () => {
     holds("CONFIRMED");
     dbMock.sentNotification.create.mockRejectedValue(new Error("unique"));
     expect(await answerPoolOfferReply({ ...fromHim, text: "ok" })).toBeNull();
     expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+  it("a sure yes ('👍', 'great I'm in'): the same 'you're in' line, no details, no link, no settings footer", async () => {
+    holds("CONFIRMED");
+    reading("accept");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "👍" })).toBe("pool-reply-booked");
+    expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
+    expect(writers.acceptOffer).not.toHaveBeenCalled();
+    expect(dbMock.sentNotification.create).toHaveBeenCalledWith({ data: { key: "pool-reply:new:booked", kind: "pool-reply" } });
+  });
+  it("an unsure yes: the 'you're in' line, not a re-ask with links", async () => {
+    holds("CONFIRMED");
+    reading("accept", 0.5);
+    expect(await answerPoolOfferReply({ ...fromHim, text: "great I'm in" })).toBe("pool-reply-booked");
+    expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
+  });
+  it("a neither and then a yes share one key: the line goes once per place", async () => {
+    holds("CONFIRMED");
+    const keys = new Set<string>();
+    dbMock.sentNotification.create.mockImplementation(async ({ data }: { data: { key: string } }) => {
+      if (keys.has(data.key)) throw new Error("unique");
+      keys.add(data.key);
+      return {};
+    });
+    expect(await answerPoolOfferReply({ ...fromHim, text: "ok" })).toBe("pool-reply-booked");
+    reading("accept");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "👍" })).toBeNull();
+    expect(texts()).toHaveLength(1);
+  });
+  it("a question about the held place keeps its details answer", async () => {
+    holds("CONFIRMED");
+    reading("question");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "where is it?" })).toBe("pool-reply-facts");
+  });
+  it("a sure 'can't make it' from his number still gives the place back", async () => {
+    holds("CONFIRMED");
+    reading("decline");
+    writers.pullOutOfOffer.mockResolvedValue("declined");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "can't make it" })).toBe("pool-reply-pull-out");
+    expect(writers.pullOutOfOffer).toHaveBeenCalledWith("new", NOW);
   });
   it("an open offer (not booked) keeps the tap link line", async () => {
     dbMock.poolOffer.findMany.mockResolvedValue([newOffer]);
@@ -292,6 +331,12 @@ describe("booked, and his DM is neither yes nor no (Kemal, 15 Dec 2026, T624)", 
       expect(await answerPoolOfferReply({ ...fromHim, text: "✅ Your place is confirmed! You're playing with Newer FC" })).toBe("pool-reply-booked");
       expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
       expect(queue.queuePlatformDm.mock.calls[0][0].refId).toBe("friend:fl1");
+    });
+    it("a sure yes: the 'you're in' line, not the give-back link", async () => {
+      holds("CONFIRMED");
+      reading("accept");
+      expect(await answerPoolOfferReply({ ...fromHim, text: "👍" })).toBe("pool-reply-booked");
+      expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
     });
     it("bench: the bench line", async () => {
       holds("BENCH");

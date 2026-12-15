@@ -12,7 +12,7 @@ export const bookingConfirmTr: BookingConfirmStrings = {
   arrive: "Takım seni bekliyor, lütfen 10 dakika erken gel.",
   give_back_link: (p) => `Gelemeyecek misin? Yerini buradan geri bırakabilirsin: ${p.link}`,
   give_back_out: "Gelemeyecek misin? Buraya *YOKUM* yazabilirsin.",
-  still_in: (p) => `👍 Maçtasın: ${p.club}, ${p.day}. Görüşmek üzere!`,
-  still_bench: (p) => `👍 Yedektesin: ${p.club}, ${p.day}. Bir yer açılırsa sana yazarım.`,
+  still_in: (p) => `👍 Kadrodasın: ${p.club}, ${p.day}. Görüşmek üzere!`,
+  still_bench: (p) => `👍 Yedektesin: ${p.club}, ${p.day}.`,
   guest_fee: (p) => `Maç başı ${p.fee}${p.payLink ? ", ödeme bağlantısı maçtan sonra gelecek" : ""}.`,
 };

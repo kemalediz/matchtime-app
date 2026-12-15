@@ -144,13 +144,13 @@ describe("bookingMapUrl", () => {
 describe("bookedStillText: his DM was neither yes nor no while he holds the place (T624)", () => {
   it("in: one reassuring line, the confirmation's day and time, no link", () => {
     expect(bookedStillText("en", { club: "Sutton FC", kickoff: KICKOFF, bench: false })).toBe("👍 You're in for Tue 15 Dec, 21:30 with Sutton FC. See you there!");
-    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: false })).toBe("👍 Maçtasın: Sutton FC, 15 Aralık Salı 21:30. Görüşmek üzere!");
+    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: false })).toBe("👍 Kadrodasın: Sutton FC, 15 Aralık Salı 21:30. Görüşmek üzere!");
   });
   it("bench: says he is on the bench and will hear if a place opens", () => {
     expect(bookedStillText("en", { club: "Sutton FC", kickoff: KICKOFF, bench: true })).toBe(
-      "👍 You're on the bench for Tue 15 Dec, 21:30 with Sutton FC. I'll message you if a place opens up.",
+      "👍 You're on the bench for Tue 15 Dec, 21:30 with Sutton FC.",
     );
-    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: true })).toBe("👍 Yedektesin: Sutton FC, 15 Aralık Salı 21:30. Bir yer açılırsa sana yazarım.");
+    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: true })).toBe("👍 Yedektesin: Sutton FC, 15 Aralık Salı 21:30.");
   });
   it("no dashes, no links, no 'waiting list'", () => {
     for (const lang of ["en", "tr"] as const)
