@@ -61,8 +61,11 @@ beforeEach(() => {
 
 describe("inviteRecentPlayers — subMatchInviteDm gating", () => {
   it("EXCLUDES a candidate who opted out of match-invite DMs, DMs the subscribed one", async () => {
-    // p-optedout has subMatchInviteDm=false.
-    membershipFindMany.mockResolvedValue([{ userId: "p-optedout" }]);
+    // p-optedout has subMatchInviteDm=false; both are current members.
+    membershipFindMany.mockResolvedValue([
+      { userId: "p-optedout", subMatchInviteDm: false, leftAt: null, removedByOrganiserAt: null, guestMatchId: null },
+      { userId: "p-subbed", subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null },
+    ]);
 
     const res = await inviteRecentPlayers(ORG);
 
@@ -73,15 +76,19 @@ describe("inviteRecentPlayers — subMatchInviteDm gating", () => {
     expect(phones).toEqual(["447700900002"]); // p-subbed only
     expect(res.invitedNames).toEqual(["Sub Scribed"]);
 
-    // The opt-out query targeted the right flag.
+    // One membership read, scoped to this club and the recent players, with
+    // the columns the eligibility rule needs.
     expect(membershipFindMany).toHaveBeenCalledWith({
-      where: { orgId: ORG, OR: [{ subMatchInviteDm: false }, { guestMatchId: { not: null } }] },
-      select: { userId: true },
+      where: { orgId: ORG, userId: { in: ["p-optedout", "p-subbed"] } },
+      select: { userId: true, subMatchInviteDm: true, leftAt: true, removedByOrganiserAt: true, guestMatchId: true },
     });
   });
 
   it("DMs BOTH candidates when nobody opted out", async () => {
-    membershipFindMany.mockResolvedValue([]); // no opt-outs
+    membershipFindMany.mockResolvedValue([ // no opt-outs, both current members
+      { userId: "p-optedout", subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null },
+      { userId: "p-subbed", subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null },
+    ]);
 
     const res = await inviteRecentPlayers(ORG);
 

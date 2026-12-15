@@ -121,7 +121,10 @@ beforeEach(() => {
       ],
     },
   ]);
-  membershipFindMany.mockResolvedValue([]);
+  membershipFindMany.mockImplementation(async (args: { where: { userId: { in: string[] } } }) =>
+    // Every recent player is a current, ordinary, subscribed member here.
+    args.where.userId.in.map((userId) => ({ userId, subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null })),
+  );
   sentFindUnique.mockResolvedValue(null);
   sentCreate.mockResolvedValue({});
   botJobCreate.mockResolvedValue({ id: "job-1" });
@@ -205,7 +208,10 @@ describe("inviteRecentPlayers — a squad that is NOT full (the working path)", 
       botJobCreate.mockResolvedValue({ id: "job-1" });
       sentFindUnique.mockResolvedValue(null);
       sentCreate.mockResolvedValue({});
-      membershipFindMany.mockResolvedValue([]);
+      membershipFindMany.mockImplementation(async (args: { where: { userId: { in: string[] } } }) =>
+    // Every recent player is a current, ordinary, subscribed member here.
+    args.where.userId.in.map((userId) => ({ userId, subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null })),
+  );
       getOrgFeatures.mockResolvedValue({ attendance: true, bench });
       // 12 of 14 — two spots open.
       matchFindFirst.mockResolvedValue(upcoming(FULL_SQUAD.slice(0, 12)));

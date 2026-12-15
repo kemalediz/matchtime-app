@@ -205,6 +205,18 @@ test("stops chasing the moment the player answers", async ({ request, db }) => {
   await db.run(`DELETE FROM "Attendance" WHERE id = $1`, ["e2e-att-fresh-in"]);
 });
 
+test("never chases a player who has left the club since the invite (Selim, 2026-12-15)", async ({ request, db }) => {
+  // Ian was invited while a member, then left. The chase follows the
+  // blast's rule: only current members of this club are DM'd.
+  await db.run(`UPDATE "Membership" SET "leftAt" = now() WHERE "userId" = $1 AND "orgId" = $2`, [U.fresh, ORG_ID]);
+  try {
+    const keys = await chaseKeysAt(request, NOON);
+    expect(keys).toEqual([]);
+  } finally {
+    await db.run(`UPDATE "Membership" SET "leftAt" = NULL WHERE "userId" = $1 AND "orgId" = $2`, [U.fresh, ORG_ID]);
+  }
+});
+
 test("stops chasing when the squad has filled", async ({ request, db }) => {
   // A fifth player confirms, so there is nothing left to recruit for —
   // and Ian must not be asked to fill a spot that no longer exists.

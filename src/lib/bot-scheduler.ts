@@ -52,6 +52,7 @@ import {
   recruitChaseKey,
   shouldChaseRecruit,
 } from "./recruit-chase";
+import { recruitInvitableIds, RECRUIT_MEMBERSHIP_SELECT } from "./recruit-eligibility";
 import { composeChaseText, type ChaseKind } from "./message-analyzer";
 import { resolveTeamLabels } from "./team-labels";
 import { guestGearReminderDms, guestMatchdayDms, guestRatingContext } from "./guest-matchday";
@@ -2730,15 +2731,20 @@ async function computeForMatch(
           Math.min(...[...invitedAtByUser.values()].map((d) => d.getTime())),
         );
 
-        const [users, optedOutRows, attendanceRows, tentativeRows, analyzed] =
+        const [users, membershipRows, attendanceRows, tentativeRows, analyzed] =
           await Promise.all([
             db.user.findMany({
               where: { id: { in: userIds } },
               select: { id: true, name: true, phoneNumber: true },
             }),
+            // This club's memberships of the invitees: the chase follows
+            // the blast's own rule (recruit-eligibility.ts), so a player
+            // who opted out, left, was removed, is a guest or was never a
+            // member here is not chased, even if an earlier invite reached
+            // him (Selim, 2026-12-15).
             db.membership.findMany({
-              where: { orgId: activity.orgId, userId: { in: userIds }, subMatchInviteDm: false },
-              select: { userId: true },
+              where: { orgId: activity.orgId, userId: { in: userIds } },
+              select: RECRUIT_MEMBERSHIP_SELECT,
             }),
             // Signal 1 — any attendance row at all for this match.
             db.attendance.findMany({
@@ -2762,7 +2768,7 @@ async function computeForMatch(
             }),
           ]);
 
-        const optedOut = new Set(optedOutRows.map((r) => r.userId));
+        const invitable = recruitInvitableIds(membershipRows);
         const responded = new Set<string>([
           ...attendanceRows.map((r) => r.userId),
           ...tentativeRows.map((r) => r.userId),
@@ -2814,7 +2820,7 @@ async function computeForMatch(
             hasResponded: responded.has(u.id),
             squadShort,
             matchLive,
-            subscribed: !optedOut.has(u.id),
+            subscribed: invitable.has(u.id),
             alreadyChased: sentKeys.has(key),
             quiet: features.quietHours,
           });
