@@ -135,3 +135,34 @@ test("(f) 'keep Dan and Felix apart' before the teams exist: nothing stored, and
   expect((await sides(grp)).size).toBe(0);
   expect(r.reply ?? "").toContain("The teams aren't made yet.");
 });
+
+// T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone.
+test("(g) a player's 'regenerate the teams, keep Dan and Felix apart' on teams already out: the remake refused, the keep-apart applied, one reply", async ({ request, db }) => {
+  const grp = await world(request, db, APART_SEEDS);
+  await grp.post("alice", "@Match Time generate the teams", { tag: true, ...teamsFacts({}) });
+  const before = await sides(grp);
+  expect(before.get("dan")).toBe(before.get("felix"));
+
+  const res = await grp.postBatch([
+    { player: "pete", body: "@Match Time regenerate the teams, keep Dan and Felix apart", tag: true, ...teamsFacts({ apart: [["Dan", "Felix"]] }) },
+  ]);
+  const after = await sides(grp);
+  expect(after.get("dan")).not.toBe(after.get("felix"));
+  // Not rebuilt: the fewest swaps, so exactly two players changed side.
+  expect([...after].filter(([k, t]) => before.get(k) !== t)).toHaveLength(2);
+  expect(res.results).toHaveLength(1);
+  const reply = res.results[0].reply ?? "";
+  expect(reply.startsWith("Only an organiser can remake the teams.\n\n🔁 Swapped")).toBe(true);
+  expect(reply).toContain("Dan Drummer and Felix Fox are on different teams.");
+  expect(res.groupPosts).toEqual([]);
+});
+
+test("(h) an organiser's 'keep Dan and Felix apart' before the teams exist: told to say it when asking for the teams", async ({ request, db }) => {
+  const grp = await world(request, db, APART_SEEDS);
+  const r = await grp.post("alice", "@Match Time keep Dan and Felix apart", {
+    tag: true,
+    ...teamsFacts({ action: "swap", apart: [["Dan", "Felix"]] }),
+  });
+  expect((await sides(grp)).size).toBe(0);
+  expect(r.reply ?? "").toContain("When you ask for them, say who to keep together or apart");
+});

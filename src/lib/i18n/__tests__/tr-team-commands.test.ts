@@ -48,6 +48,8 @@ describe("TR_TEAM_COMMANDS: one form per action", () => {
 describe("the Turkish strings quote the chosen forms, tagged", () => {
   const cases: Array<[string, string, string]> = [
     ["match_day_locked_line", tr.match_day_locked_line, C.generate],
+    ["swap_deferred_organiser", tr.swap_deferred_organiser({ a: "Ali", b: "Can" }), C.generate],
+    ["swap_refused_teams_not_generated_organiser", tr.swap_refused_teams_not_generated_organiser, C.generate],
     ["teams_not_generated", tr.teams_not_generated, C.generate],
     ["bench_claim_team", tr.bench_claim_team({ claimer: "Erdal", dropped: "Sait", teamLabel: "Kırmızı" }), C.regenerate],
     ["intro_teams (swap)", tr.intro_teams, C.swapPlayersExample],
@@ -63,9 +65,12 @@ describe("the Turkish strings quote the chosen forms, tagged", () => {
     });
   }
 
-  it("the how-to block lists generate and show", () => {
+  // T629 (15 Dec 2026): making the teams is an organiser's alone, so the
+  // players' how-to offers show, and says the organisers make them.
+  it("the how-to block lists show, and says the organisers make the teams", () => {
     const block = buildHowToUseMe(ALL_ON, "tr");
-    expect(block).toContain(`${C.generate} / ${C.show}`);
+    expect(block).toContain(`${C.show} (takımları organizatörler kurar)`);
+    expect(block).not.toContain(`${C.generate} / ${C.show}`);
   });
 
   it("no other form of a team command is left in the Turkish table", () => {

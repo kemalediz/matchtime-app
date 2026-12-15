@@ -435,6 +435,7 @@ export const tr: Strings = {
   teams_not_generated: "Takımlar henüz kurulmadı. Beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), hallederim.",
   teams_not_out_yet: "Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak.",
   teams_generate_organisers_only: "Takımları yalnızca organizatör kurabilir, maçtan önce paylaşacak.",
+  teams_regenerate_organisers_only: "Takımları yalnızca organizatör yeniden kurabilir.",
   score_ack: (p) => `Tamam 👍 ${resultTr(p)}. Kaydettim.`,
   score_corrected: (p) =>
     `Düzelttim 👍 Önceki kayıt ${p.redLabel} ${p.oldRed} - ${p.oldYellow} ${p.yellowLabel} idi. Şimdi ${resultTr(p)}.`,
@@ -714,6 +715,8 @@ export const tr: Strings = {
   teams_keep_updated: "Güncel takımlar:",
   teams_keep_not_made:
     "Takımlar henüz kurulmadı. Takımlar çıkınca beni etiketleyip kimlerin aynı ya da farklı takımda olacağını söyleyin (örneğin *@Match Time Dan ile Craig'i ayır*).",
+  teams_keep_not_made_organiser:
+    "Takımlar henüz kurulmadı. Kurmamı isterken kimlerin aynı ya da farklı takımda olacağını aynı mesajda söyleyin (örneğin *@Match Time takımları kur, Dan ile Craig ayrı takımlarda olsun*).",
   teams_keep_refused: (p) => `Takımları değiştirmedim. ${p.why} Hiçbir şey değişmedi ve kimse çıkarılmadı.`,
 
   // ── row R170 (2026-09-29): teams only on request, on match day ─────
@@ -764,6 +767,9 @@ export const tr: Strings = {
   swap_deferred: (p) =>
     `*${p.a}* ve *${p.b}* zaten kadroda, kimse çıkarılmadı. ` +
     `Takımlar henüz çıkmadı, organizatör kurduktan sonra ikisini farklı takımlara koyabilirim.`,
+  swap_deferred_organiser: (p) =>
+    `*${p.a}* ve *${p.b}* zaten kadroda, kimse çıkarılmadı. ` +
+    `Takımlar henüz kurulmadı. Beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), sonra ikisini farklı takımlara koyabilirim.`,
   team_swap_done: (p) => `🔁 *${p.a}* ve *${p.b}* yer değiştirdi, kimse çıkarılmadı. Güncel takımlar:`,
   slot_transfer_done: (p) =>
     `🔁 *${p.to}*, *${p.teamLabel}* takımında *${p.from}* yerine oynuyor; ` +
@@ -776,6 +782,7 @@ export const tr: Strings = {
   swap_refused_ambiguous: (p) =>
     `*${p.name}* birden fazla oyuncu olabilir (${p.candidates.join(", ")}). Tam ismini yazın.`,
   swap_refused_teams_not_generated: "Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak.",
+  swap_refused_teams_not_generated_organiser: "Takımlar henüz kurulmadı. Önce beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*).",
   swap_refused_same_player: "İki isim de aynı oyuncuyu gösteriyor.",
   swap_refused_nobody_playing: "İkisi de kadroda değil.",
   swap_refused_not_in_squad: (p) => `*${p.name}* kadroda değil, o yüzden takımda yer veremem.`,
@@ -974,7 +981,7 @@ export const tr: Strings = {
     const organisers = f.organisersAnnounce === true;
     const caps: string[] = [];
     if (f.attendance && !organisers) caps.push(`kim var / kaç kişiyiz`);
-    if (f.teamBalancing && !organisers) caps.push(`takımları kur / takımları göster`);
+    if (f.teamBalancing && !organisers) caps.push(`takımları göster (takımları organizatörler kurar)`);
     if (f.statsQa) caps.push(`geçen hafta kim kazandı? / eski istatistikler`);
     if (organisers) {
       lines.push(

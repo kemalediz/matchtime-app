@@ -122,7 +122,12 @@ test.describe("(e) a player's IN with 'make the teams'", () => {
     expect(await grp.attendanceOf("ivan")).toMatchObject({ status: "CONFIRMED" });
     expect(await teamRows(grp)).toBe(0);
     expect(await matchStatus(grp)).toBe("UPCOMING");
+    // Exactly ONE reply for the message, carrying the refusal once; no
+    // separate group post beside it (review of 7b13f781).
+    expect(res.results).toHaveLength(1);
     const said = [res.results[0]?.reply ?? "", ...res.groupPosts].join("\n");
-    expect(said).toContain(PLAYER_GENERATE);
+    expect(said.split(PLAYER_GENERATE)).toHaveLength(2);
+    expect(res.groupPosts.filter((p) => p.includes(PLAYER_GENERATE))).toEqual([]);
+    expect(res.results[0].reply ?? "").toContain(PLAYER_GENERATE);
   });
 });

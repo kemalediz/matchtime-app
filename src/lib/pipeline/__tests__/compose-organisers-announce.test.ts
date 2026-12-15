@@ -189,6 +189,11 @@ describe("compose(): no teams yet, and a player asking to make them", () => {
     );
   });
 
+  it("teams already made: a player asking to remake them is told only an organiser can", () => {
+    const made = world({ confirmed: FOURTEEN, teams: { kemal: "RED", elvin: "YELLOW" } });
+    expect(say(made, { kind: "teams_organisers_only", messageId: "t1" })[0].text).toBe("Only an organiser can remake the teams.");
+  });
+
   it("where the organisers announce, both stay the organisers' line", () => {
     expect(say(organisers(), { kind: "teams_not_generated", messageId: "t1", byOrganiser: false })[0].text).toBe("The organisers will post the teams.");
     expect(say(organisers(), { kind: "teams_organisers_only", messageId: "t1" })[0].text).toBe("The organisers will post the teams.");

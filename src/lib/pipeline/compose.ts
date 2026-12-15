@@ -157,6 +157,22 @@ export function unassignedConfirmedIds(state: Pick<SquadState, "rows" | "teams">
     .map((r) => r.userId);
 }
 
+/**
+ * THE ONE LINE A PLAYER GETS FOR ASKING MATCHTIME TO MAKE THE TEAMS (T629,
+ * Kemal, 15 Dec 2026: making the teams is an organiser's alone). Said by
+ * `team-ops-engine-batch.ts`, which refuses before the engine runs, and by
+ * the `teams_organisers_only` intent below; one rule for both:
+ *
+ *   the organisers announce the list and teams  "The organisers will post the teams."
+ *   teams already made                          "Only an organiser can remake the teams."
+ *   no teams yet                                "Only an organiser can make the teams; ..."
+ */
+export function teamsOrganisersOnlyLine(state: Pick<SquadState, "features" | "teams">): string {
+  const s = t(state.features.language);
+  if (state.features.listAnnouncer === "organisers") return s.oa_teams_by_organisers;
+  return state.teams.length > 0 ? s.teams_regenerate_organisers_only : s.teams_generate_organisers_only;
+}
+
 export function compose(result: EngineResult): ComposedOutput {
   const state = result.nextState;
   const utterances: Utterance[] = [];
@@ -291,7 +307,7 @@ export function compose(result: EngineResult): ComposedOutput {
         utterances.push({ messageId: sp.messageId, text: s.oa_list_by_organisers });
         continue;
       }
-      if (sp.kind === "teams_post" || sp.kind === "teams_not_generated" || sp.kind === "teams_organisers_only") {
+      if (sp.kind === "teams_post" || sp.kind === "teams_not_generated") {
         utterances.push({ messageId: sp.messageId, text: s.oa_teams_by_organisers });
         continue;
       }
@@ -483,7 +499,7 @@ export function compose(result: EngineResult): ComposedOutput {
         break;
 
       case "teams_organisers_only":
-        utterances.push({ messageId: sp.messageId, text: s.teams_generate_organisers_only });
+        utterances.push({ messageId: sp.messageId, text: teamsOrganisersOnlyLine(state) });
         break;
 
       case "guest_name_ask":

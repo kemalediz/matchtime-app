@@ -483,6 +483,8 @@ export const en = {
   teams_not_out_yet: "Teams aren't out yet; the organiser will share them before the game.",
   /** A player asking MatchTime to make or remake the teams (T629). */
   teams_generate_organisers_only: "Only an organiser can make the teams; they'll share them before the game.",
+  /** A player asking MatchTime to remake teams that are already out (T629). */
+  teams_regenerate_organisers_only: "Only an organiser can remake the teams.",
   // THE SCORE REPLIES (rewritten 2026-10-07). The result is stated
   // WINNER FIRST, by name, so the group can check it at a glance: "Got it
   // 👍 Red 9 - 6 Yellow, recorded." was read as fine on 2026-10-06 when
@@ -842,6 +844,9 @@ export const en = {
   teams_keep_updated: "Updated teams:",
   teams_keep_not_made:
     "The teams aren't made yet. Once they're out, tag me and say who to keep together or apart (for example *@Match Time keep Dan and Craig apart*).",
+  /** The same, asked by an organiser, who can make the teams (T629). */
+  teams_keep_not_made_organiser:
+    "The teams aren't made yet. When you ask for them, say who to keep together or apart in the same message (for example *@Match Time generate the teams, keep Dan and Craig apart*).",
   teams_keep_refused: (p: { why: string }): string => `I haven't changed the teams. ${p.why} Nothing changed and nobody was dropped.`,
 
   // ── row R170 (2026-09-29): teams only on request, on match day, and
@@ -909,6 +914,10 @@ export const en = {
   swap_deferred: (p: { a: string; b: string }): string =>
     `Both *${p.a}* and *${p.b}* are already in, nobody's dropped. ` +
     `Teams aren't out yet; once the organiser has made them, I can put them on opposite sides.`,
+  /** The same, asked by an organiser, who can make the teams (T629). */
+  swap_deferred_organiser: (p: { a: string; b: string }): string =>
+    `Both *${p.a}* and *${p.b}* are already in, nobody's dropped. ` +
+    `Teams aren't generated yet. Tag me and ask for them in your own words (for example *@Match Time generate the teams*), then I can put them on opposite sides.`,
   team_swap_done: (p: { a: string; b: string }): string =>
     `🔁 Swapped *${p.a}* and *${p.b}*, nobody dropped. Updated teams:`,
   slot_transfer_done: (p: { to: string; from: string; teamLabel: string }): string =>
@@ -925,6 +934,9 @@ export const en = {
     `*${p.name}* could be more than one player (${p.candidates.join(", ")}). Use their full name.`,
   swap_refused_teams_not_generated:
     "The teams aren't out yet; the organiser will share them before the game.",
+  /** The same, asked by an organiser, who can make the teams (T629). */
+  swap_refused_teams_not_generated_organiser:
+    "The teams aren't generated yet. Tag me and ask for them first, in your own words (for example *@Match Time generate the teams*).",
   swap_refused_same_player: "Both names point to the same player.",
   swap_refused_nobody_playing: "Neither of them is in the squad.",
   swap_refused_not_in_squad: (p: { name: string }): string =>
@@ -1148,7 +1160,7 @@ export const en = {
     const organisers = f.organisersAnnounce === true;
     const caps: string[] = [];
     if (f.attendance && !organisers) caps.push(`see who's in / how many we've got`);
-    if (f.teamBalancing && !organisers) caps.push(`make / show the teams`);
+    if (f.teamBalancing && !organisers) caps.push(`show the teams (the organisers make them)`);
     if (f.statsQa) caps.push(`who won last week? / past stats`);
     if (organisers) {
       lines.push(

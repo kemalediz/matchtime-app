@@ -221,11 +221,10 @@
  *     silently guessed.
  */
 import { swapNotDoneWhy } from "./team-slot-swap";
-import { t } from "./i18n/t";
 import { type QuotedGroupMessage } from "./reply-context";
 import type { SilenceFacts } from "./tagged-silence";
 import type { OrgFeatures } from "./org-features";
-import { compose } from "./pipeline/compose";
+import { compose, teamsOrganisersOnlyLine } from "./pipeline/compose";
 import { decide as decideDefault } from "./pipeline/engine";
 import { identifyFacts, personPickerFor } from "./pipeline/identify-batch";
 import type { PersonPicker, WhoRosterMember } from "./pipeline/who-is-who";
@@ -673,6 +672,17 @@ export async function runTeamOpsBatch(args: {
   const refusedGenerateIds = new Set<string>();
   const isOrganiser = (m: TeamOpsBatchMessage) =>
     !!m.senderUserId && state.roster.find((x) => x.userId === m.senderUserId)?.isAdmin === true;
+  /** A player's refused remake that ALSO keeps people together or apart
+   *  ("regenerate the teams, keep Dan and Leo apart"), with teams already
+   *  made: the keep part is applied the way a player's keep request is
+   *  (`team-swap-apply.ts` "keep"), the remake refused, in one reply. The
+   *  build's own instructions (side pins, includes) are not carried over. */
+  const refuseGenerate = (m: TeamOpsBatchMessage, facts: Extract<Facts, { kind: "teams" }>) => {
+    refusedGenerateIds.add(m.waMessageId);
+    if (state.teams.length === 0) return;
+    const keep: Extract<Facts, { kind: "teams" }> = { ...facts, action: "swap", swaps: [], moves: [], includeRefs: [], swapSides: false };
+    if (playersSwapShape(keep).kind === "keep") swapFacts.set(m.waMessageId, keep);
+  };
   // Form notes (2026-11-10): owned and answered in one line; the amount is
   // stored for each player the sender may set it for (`form-note.ts`).
   const formFacts = new Map<string, Extract<Facts, { kind: "teams" }>>();
@@ -721,7 +731,7 @@ export async function runTeamOpsBatch(args: {
       else if (kind === "clear") clearIds.add(m.waMessageId);
       else if (kind === "generate" && alsoTeamsGenerate.has(m.waMessageId)) {
         if (isOrganiser(m)) alsoGenerateIds.add(m.waMessageId);
-        else refusedGenerateIds.add(m.waMessageId);
+        else refuseGenerate(m, facts);
       } else continue;
       alsoIds.add(m.waMessageId);
       continue;
@@ -730,7 +740,7 @@ export async function runTeamOpsBatch(args: {
     else if (kind === "clear") clearIds.add(m.waMessageId);
     else if (kind === "form") formFacts.set(m.waMessageId, facts);
     else if (kind !== "generate") declined.set(m.waMessageId, "unsupported");
-    else if (!isOrganiser(m)) refusedGenerateIds.add(m.waMessageId);
+    else if (!isOrganiser(m)) refuseGenerate(m, facts);
     ownedIds.add(m.waMessageId);
   }
   if (ownedIds.size === 0 && alsoIds.size === 0) return { ...empty(degradations), alsoShowIds };
@@ -1018,6 +1028,7 @@ export async function runTeamOpsBatch(args: {
           facts,
           sender: m.senderUserId ? { userId: m.senderUserId, name: m.senderName ?? m.authorName ?? "" } : null,
           people: swapPeople?.people.get(id),
+          organiser: isOrganiser(m),
         }),
       );
     } catch (err) {
@@ -1118,19 +1129,26 @@ export async function runTeamOpsBatch(args: {
     }
 
     if (refusedGenerateIds.has(m.waMessageId)) {
-      // A player asked to make the teams: one line, nothing written. NOT
+      // A player asked to make the teams: one line, nothing built. NOT
       // `generate_teams_request`, the cross-module label for a team POST.
+      // A keep-apart/together carried with a remake of teams already made
+      // was applied above (`refuseGenerate`); its line follows the refusal.
+      const keep = swapResults.get(m.waMessageId);
+      const keepSaid = keep && keep.kind !== "unsupported" ? keep.reply : null;
+      const refusal = teamsOrganisersOnlyLine(state);
       into.set(m.waMessageId, {
         waMessageId: m.waMessageId,
         route: routeOf(m),
-        reply: t(state.features.language).teams_generate_organisers_only,
-        react: null,
+        reply: keepSaid ? `${refusal}\n\n${keepSaid}` : refusal,
+        react: keep?.kind === "applied" ? "✅" : null,
+        ...(keep?.kind === "applied" ? { teamSheetPost: true } : {}),
         intent: "generate_teams_refused",
         action: "generate-teams-refused",
         reasoning:
           `${TEAM_OPS_HANDLED_BY} (${m.route}): asked to make the teams by ` +
           `${m.senderUserId ?? "a sender MatchTime could not place"}, who is not an organiser; ` +
-          "nothing written, said so in one line (T629)",
+          "nothing built, said so in one line (T629)" +
+          (keep ? `; the keep part: ${keep.logReason}` : ""),
         matchId: null,
         teamsGenerated: false,
         writeFailed: false,
