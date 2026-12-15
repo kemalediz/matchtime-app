@@ -1254,3 +1254,21 @@ Raffle coordination (CressoftPA): no MatchTime post today in the raffle's groups
 | ~10:20 | The Carshalton Circle (188916879092039; ad days Tue and Fri) | M8 | fb1&g=f269e883 | LIVE |
 
 Totals: 8 posted, 7 LIVE, 1 REMOVED. No Facebook warning, rate limit or checkpoint seen. Notifications seen, not acted on: Laurence Lowne tagged everyone (69K Tuesday thread, for the raffle batch); Banstead Talk and Small Businesses in Sutton memberships approved; South Of The Borough "can now post"; two Facebook login-security notices (~22h old, left alone for Kemal). $0.
+
+## Tue 15 Dec raffle batch (T547/T627, CS1)
+Kemal 15 Dec 09:46 via CressoftPA (T627); brief from GroveRoad. Browser 0e7d5144, Kemal Ediz avatar checked in every comment box; text read back from the box before each submit and from the published comment after. All as COMMENTS (under our own 9 Dec raffle post; 69K in the admin's Tuesday thread). None of today's three wordings had been used in these groups before (9 Dec used F1/F2/F3). No dashes.
+Tag mapping (CORRECTED 14 Dec line, g<n> = 9 Dec table order, live first then pending: 1 Chessington, 2 WHATS ON IN SUTTON CARSHALTON WALLINGTON, 3 Hackbridge, 4 Epsom Ewell Community Hub, 5 Sutton, Surrey - United Kingdom 6.9K, 6 Sutton and Surrey News, 7 Sutton Connected, 8 Support Cheam, 9 Cheam life, 10 What's on in Sutton (Surrey), 11 Wallington Surrey UK, 12 The Wallington News, 13 Wallington UK News, 14 Ewell Village, 15 Longmead, 16 Tadworth, 17 WCB, 18 Epsom and Ewell Notice Board, 19 Woodmansterne, 20 Banstead). The 69K group (1630132867312401) is not in that list, so it got the next free code g24 (21 to 23 are surreycc, rpm, swp). GroveRoad to confirm g24 = 69K.
+
+| Time | Group (brief list no.) | Comment or post | Wording | Tag | Status |
+|---|---|---|---|---|---|
+| 10:27 | Hackbridge Neighbourhood Community Forum (3) | comment on 9 Dec post | Countdown | /s/g3 | LIVE |
+| 10:30 | WHATS ON IN SUTTON CARSHALTON WALLINGTON (5) | comment on 9 Dec post | Total | /s/g2 | LIVE |
+| 10:34 | Epsom, Ewell and Surrounding Areas Community Hub (7) | comment on 9 Dec post | Prizes | /s/g4 | LIVE |
+| 10:37 | Sutton, Surrey, United Kingdom 69K (9), Laurence Lowne's "Tuesday Weekly Advertising" thread (posts/4756544064671250) | comment in thread | Countdown | /s/g24 | LIVE |
+| 10:39 | Sutton, Surrey - United Kingdom 6.9K (10; 1385271422481689) | comment on 9 Dec post | Total | /s/g5 | LIVE (only ~2 min after the previous one) |
+| 10:43 | Sutton Connected (12) | comment on 9 Dec post | Prizes | /s/g7 | LIVE |
+| ~10:47 | Nextdoor West Sutton (p/dzrNK2qchgKG) | comment on 9 Dec post | Total | /s/nextdoor | LIVE (comments 1 -> 2) |
+
+Pending approvals re-checked ~10:45: Wallington, Carshalton, Beddington and district; Epsom and Ewell Notice Board; Banstead Community Forum: all three still "Your review is still pending" (participant review), 2 pending posts each. None newly approved.
+Views and comments: Nextdoor 9 Dec post 1.2K views, 0 neighbour comments (only our own). Facebook (members cannot see view counts): 0 reactions and 0 comments on the 9 Dec raffle posts in Hackbridge, WOSCW, Epsom Hub, Sutton 6.9K, Sutton Connected, Chessington, Sutton and Surrey News, Support Cheam, Wallington Surrey UK, The Wallington News, Ewell Village, Longmead, Woodmansterne; Cheam life (14 Dec and 9 Dec posts) and Surrey & Hampshire community Chat (14 Dec) 0 and 0. Not opened: Wallington UK News, Tadworth (no notifications for either). Notifications: no comment or reaction notifications; rosehill community membership approved; the two login-security notices left alone.
+No Facebook warning, restriction or checkpoint. $0.
