@@ -10,7 +10,7 @@
  * Authorisation is the CALLER's job (org admin/owner). This lib just does
  * the work for a given orgId.
  */
-import { GUEST_MEMBER_WHERE } from "@/lib/guest-membership";
+import { recruitInvitableIds, RECRUIT_MEMBERSHIP_SELECT } from "./recruit-eligibility";
 import { db } from "./db";
 import { recruitNoMatchRefusal, buildRecruitFullSquadRefusal } from "./group-copy";
 import { buildFullSquadBenchInvite } from "./bench-offer-copy";
@@ -488,30 +488,35 @@ export async function inviteRecentPlayers(
     },
   });
 
-  // Respect per-category DM subscriptions: anyone who opted OUT of match
-  // invites (subMatchInviteDm=false on their membership for this org) is
-  // excluded from the recruit blast. Default is subscribed, so only
-  // explicit opt-outs are filtered.
-  const inviteOptedOut = new Set(
-    (
-      await db.membership.findMany({
-        // Opted out, or a guest (a partner club's or the player pool's),
-        // current or past (cross-club ask, S4; pool, L5a): never DM'd for
-        // this club's later games.
-        where: { orgId, OR: [{ subMatchInviteDm: false }, GUEST_MEMBER_WHERE] },
-        select: { userId: true },
-      })
-    ).map((mem) => mem.userId),
-  );
-
-  const candidates = new Map<string, { id: string; name: string | null; phone: string }>();
+  // Who has played lately and not yet answered this match.
+  const recentPeople = new Map<string, { id: string; name: string | null; phone: string }>();
   for (const m of recent) {
     for (const a of m.attendances) {
       if (responded.has(a.userId)) continue; // already responded to next match
-      if (inviteOptedOut.has(a.userId)) continue; // opted out of match-invite DMs
       if (!a.user.phoneNumber) continue; // can't DM without a number
-      candidates.set(a.user.id, { id: a.user.id, name: a.user.name, phone: a.user.phoneNumber });
+      recentPeople.set(a.user.id, { id: a.user.id, name: a.user.name, phone: a.user.phoneNumber });
     }
+  }
+
+  // ONLY CURRENT MEMBERS OF THIS CLUB (2026-12-15, recruit-eligibility.ts).
+  // Past attendance outlives membership: Selim left Sutton on 13 Dec and
+  // was DM'd an invite on 15 Dec. A person is invited only with a current
+  // (not left, not removed), ordinary (not a guest) membership of this club
+  // that has not opted out of match invites (subMatchInviteDm=false).
+  // Someone with no membership here at all is never invited.
+  const invitable =
+    recentPeople.size > 0
+      ? recruitInvitableIds(
+          await db.membership.findMany({
+            where: { orgId, userId: { in: [...recentPeople.keys()] } },
+            select: RECRUIT_MEMBERSHIP_SELECT,
+          }),
+        )
+      : new Set<string>();
+
+  const candidates = new Map<string, { id: string; name: string | null; phone: string }>();
+  for (const [id, person] of recentPeople) {
+    if (invitable.has(id)) candidates.set(id, person);
   }
 
   if (candidates.size === 0) {

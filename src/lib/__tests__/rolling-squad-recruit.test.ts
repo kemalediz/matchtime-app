@@ -54,7 +54,10 @@ beforeEach(() => {
       ],
     },
   ]);
-  membershipFindMany.mockResolvedValue([]);
+  membershipFindMany.mockImplementation(async (args: { where: { userId: { in: string[] } } }) =>
+    // Every recent player is a current, ordinary, subscribed member here.
+    args.where.userId.in.map((userId) => ({ userId, subMatchInviteDm: true, leftAt: null, removedByOrganiserAt: null, guestMatchId: null })),
+  );
   botJobCreate.mockResolvedValue({ id: "job-1" });
 });
 
