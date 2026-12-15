@@ -9,7 +9,7 @@
 
 @AGENTS.md
 
-Bus name: CS2/Pro - Matchtime
+Bus name: CS1/Pro - Matchtime
 
 ## Use subagents for long-running work — do simple things yourself (Kemal's rule, 2026-06-12; refined 2026-06-18)
 
