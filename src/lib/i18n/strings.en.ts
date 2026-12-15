@@ -442,7 +442,7 @@ export const en = {
     `⚽ *Tonight at ${p.timeLabel}*: *${p.activityName}* at ${p.venue}`,
   match_day_teams_signoff: "See you tonight 🙌",
   match_day_locked_line:
-    "Squad is locked. To lock in tonight's lineup, tag me and ask for the teams in your own words (for example *@Match Time generate the teams*) 👇",
+    "Squad is locked. Organisers: to lock in tonight's lineup, tag me and ask for the teams in your own words (for example *@Match Time generate the teams*) 👇",
 
   // ── row 72: buildDailyInListFallback (scheduler-copy.ts) ─────────
 
@@ -478,6 +478,11 @@ export const en = {
   // ── rows 32 to 42: the acks (compose.ts) ───────────────────────────
 
   teams_not_generated: "No teams generated yet. Tag me and ask for them in your own words (for example @Match Time generate the teams) and I'll sort them.",
+  /** A player asking to see teams that are not made yet (T629, 15 Dec 2026:
+   *  making the teams is an organiser's alone). */
+  teams_not_out_yet: "Teams aren't out yet; the organiser will share them before the game.",
+  /** A player asking MatchTime to make or remake the teams (T629). */
+  teams_generate_organisers_only: "Only an organiser can make the teams; they'll share them before the game.",
   // THE SCORE REPLIES (rewritten 2026-10-07). The result is stated
   // WINNER FIRST, by name, so the group can check it at a glance: "Got it
   // 👍 Red 9 - 6 Yellow, recorded." was read as fine on 2026-10-06 when
@@ -645,7 +650,7 @@ export const en = {
 
   bench_claim_team: (p: { claimer: string; dropped: string; teamLabel: string }): string =>
     `🎟 *${p.claimer}* grabbed the slot, taking *${p.dropped}*'s place on *${p.teamLabel}* 🙌\n\n` +
-    `_Want the teams rebalanced with the new line-up? Tag me and ask in your own words (for example "@Match Time regenerate the teams")._`,
+    `_Organisers: want the teams rebalanced with the new line-up? Tag me and ask in your own words (for example "@Match Time regenerate the teams")._`,
   bench_claim_replacing: (p: { claimer: string; dropped: string; confirmed: number; maxPlayers: number }): string =>
     `✅ *${p.claimer}* is in, replacing *${p.dropped}*. Squad *${p.confirmed}/${p.maxPlayers}* 🙌`,
   bench_claim_open: (p: { claimer: string; confirmed: number; maxPlayers: number }): string =>
@@ -665,7 +670,7 @@ export const en = {
     if (p.teamLabel && p.dropped && p.count === 1) {
       return (
         `⬆️ ${p.names} moves up from the bench and takes *${p.dropped}*'s place on *${p.teamLabel}* 🙌\n\n` +
-        `_Want the teams rebalanced with the new line-up? Tag me and ask in your own words (for example "@Match Time regenerate the teams")._`
+        `_Organisers: want the teams rebalanced with the new line-up? Tag me and ask in your own words (for example "@Match Time regenerate the teams")._`
       );
     }
     const verb = p.count === 1 ? "moves" : "move";
@@ -836,7 +841,7 @@ export const en = {
   teams_keep_nothing_to_change: "Nothing needed changing.",
   teams_keep_updated: "Updated teams:",
   teams_keep_not_made:
-    "The teams aren't made yet. When you ask for them, say who to keep together or apart in the same message (for example *@Match Time generate the teams, keep Dan and Craig apart*).",
+    "The teams aren't made yet. Once they're out, tag me and say who to keep together or apart (for example *@Match Time keep Dan and Craig apart*).",
   teams_keep_refused: (p: { why: string }): string => `I haven't changed the teams. ${p.why} Nothing changed and nobody was dropped.`,
 
   // ── row R170 (2026-09-29): teams only on request, on match day, and
@@ -903,7 +908,7 @@ export const en = {
   },
   swap_deferred: (p: { a: string; b: string }): string =>
     `Both *${p.a}* and *${p.b}* are already in, nobody's dropped. ` +
-    `Teams aren't generated yet. Tag me and ask for them in your own words (for example *@Match Time generate the teams*), then I can put them on opposite sides.`,
+    `Teams aren't out yet; once the organiser has made them, I can put them on opposite sides.`,
   team_swap_done: (p: { a: string; b: string }): string =>
     `🔁 Swapped *${p.a}* and *${p.b}*, nobody dropped. Updated teams:`,
   slot_transfer_done: (p: { to: string; from: string; teamLabel: string }): string =>
@@ -919,7 +924,7 @@ export const en = {
   swap_refused_ambiguous: (p: { name: string; candidates: string[] }): string =>
     `*${p.name}* could be more than one player (${p.candidates.join(", ")}). Use their full name.`,
   swap_refused_teams_not_generated:
-    "The teams aren't generated yet. Tag me and ask for them first, in your own words (for example *@Match Time generate the teams*).",
+    "The teams aren't out yet; the organiser will share them before the game.",
   swap_refused_same_player: "Both names point to the same player.",
   swap_refused_nobody_playing: "Neither of them is in the squad.",
   swap_refused_not_in_squad: (p: { name: string }): string =>
@@ -938,7 +943,7 @@ export const en = {
    *  the post goes out while places are open or the bench has fewer than
    *  `BENCH_THIN_BELOW` (3), and stops once both are covered. */
   intro_daily: `🗒  *Daily reminders*: Every day at 5pm, while there are places to fill or fewer than 3 on the bench, I'll repost the list so we all see what's needed.`,
-  intro_teams: `⚽  *Teams*: Tag me and ask for the teams in your own words (for example "@Match Time generate the teams") and I post auto-balanced sides. Objections? Tell me what to change the same way (for example "@Match Time swap Sam with Alex") and an admin will apply it.`,
+  intro_teams: `⚽  *Teams*: an organiser asks me for the teams and I post auto-balanced sides. Want to see them again? Tag me and ask (for example "@Match Time show the teams"). Objections? Tell me what to change the same way (for example "@Match Time swap Sam with Alex") and an admin will apply it.`,
   intro_rating_bit: "I DM everyone a rating link after each match (no sign-up, just tap)",
   intro_mom_bit: "pick Man of the Match on your rating link, winner announced in the group once everyone's voted (or 5 days after the match at the latest)",
   intro_ratings_line: (p: { bits: string[] }): string => `🏆  *Ratings & MoM*: ${p.bits.join("; ")}.`,
@@ -1427,14 +1432,14 @@ export const en = {
         `You'll get the link the morning after the game. Ask me for yours any time, in your own words (for example *@Match Time my stats*).`,
       teams:
         `🟥🟦 *Fair teams: how it works*\n` +
-        `On match day, anyone in the group can tag me and ask for the teams (for example *@Match Time generate the teams*) and I'll split everyone into two balanced sides using their form ratings, so games stay even.\n` +
+        `On match day, an organiser tags me and asks for the teams (for example *@Match Time generate the teams*) and I split everyone into two balanced sides using their form ratings, so games stay even. Only an organiser can make or remake the teams.\n` +
         `I post the line-ups straight into the chat. Not happy with a pairing? Tag me and say what to change, in your own words (e.g. _"@Match Time swap Sam and Alex"_), or ask me to show the teams again any time.\n` +
-        `Want two players kept apart, or together? Say so when you ask for the teams (e.g. _"@Match Time generate the teams, keep Sam and Alex apart"_), or once they're out (e.g. _"@Match Time keep Sam and Alex apart"_) and I'll make the fewest swaps. If I can't do it, I'll tell you why.\n` +
+        `Want two players kept apart, or together? Once the teams are out, tag me and say so (e.g. _"@Match Time keep Sam and Alex apart"_) and I'll make the fewest swaps; an organiser can also say it when asking for the teams (e.g. _"@Match Time generate the teams, keep Sam and Alex apart"_). If I can't do it, I'll tell you why.\n` +
         `Tired, ill, injured or flying? Tag me and say so (e.g. _"@Match Time I'm tired, go easy on my rating for this match"_). I'll tell you the adjustment I'll make, for that match only, and you can change it (e.g. _"@Match Time make it -1"_).\n` +
         `One short of two full sides? If the club has set the fewest it plays with, I make the teams from that number up, for example 7 against 6, balanced so the side a player down gets the stronger players.\n` +
         `Someone who joins after the teams are out takes the place of a player who dropped, on the same team; with no place to take, I list them as not on a team yet, and an organiser can tag me to remake the teams.\n` +
         `After the game, tag me with the score in your own words, whatever you call the teams (e.g. _"@Match Time bibs 9, no bibs 4"_ or _"@Match Time Dan's team won 5-3"_). If I can't tell which team you mean, I ask once for that game and say what it was last time. To skip the question, an admin can name the teams in the settings (for example Bibs and No bibs).\n` +
-        `Want a bit of fun? Ask me to give the teams names and I'll sort it. Just tag me and ask when you're ready.`,
+        `Want a bit of fun? An organiser can ask me to give the teams names when making them.`,
       mom:
         `🏆 *Man of the Match: how it works*\n` +
         `The morning after the game, everyone who played gets a private link by DM to rate the others and pick the standout player. (If your organisers choose Man of the Match themselves, they pick and there is no vote.)\n` +
@@ -2915,7 +2920,7 @@ export const en = {
     `👥 *Bringing a friend:* say a friend is coming and I'll DM you a link to send them. Organisers can just say the friend's name (for example *Sam Jones is in*) and I'll add them.\n` +
     `⏰ *Remind me:* tag me and say when, in your own words (for example *"@Match Time remind me Thursday"*), and I'll DM you then.\n\n` +
     `⭐ *Ratings:* the morning after each game I DM everyone who played a private link to rate the others out of 10. Your scores stay private and you can't rate yourself. I combine them into a form rating for each player, updated as the ratings come in.\n` +
-    `⚖️ *Fair teams:* on match day tag me and ask, in your own words (for example *@Match Time make the teams*), and I'll pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.\n` +
+    `⚖️ *Fair teams:* on match day the organiser asks me and I pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.\n` +
     `🏆 *Man of the Match:* on the same private link, pick the standout player and I'll announce the winner in the group. Wins add up over the season.\n` +
     `📊 *Your profile:* everyone gets their own page with their games, ratings and MoM awards. Ask me any stats question too, for example *@Match Time my stats*.\n` +
     `🤝 *More games (optional, ${p.organiser ?? "the organiser"} can switch this on):* if you fancy playing on other nights, you can join the local MatchTime player pool and get offered spare places in nearby games. It's up to you whether to join. Here's the link to register: matchtime.ai/play\n` +
@@ -3009,7 +3014,7 @@ export const en = {
    *  rating is computed from the ratings as they arrive (player-rating.ts). */
   sj_hello_ratings: `⭐ *Ratings:* the morning after each game I DM everyone who played a private link to rate the others out of 10. Your scores stay private and you can't rate yourself. I combine them into a form rating for each player, updated as the ratings come in.`,
   /** Teams are built only on a tagged ask on match day (team-ops-engine-batch.ts). */
-  sj_hello_teams: `⚖️ *Fair teams:* on match day tag me and ask, in your own words (for example *@Match Time make the teams*), and I'll pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.`,
+  sj_hello_teams: `⚖️ *Fair teams:* on match day the organiser asks me and I pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.`,
   /** Organisers mode: the teams go to the organisers (team-proposal.ts), who share them. */
   sj_hello_teams_organisers: `⚖️ *Fair teams:* I pick two balanced sides from those ratings for the organisers, who share them with you. The more people rate, the fairer the teams.`,
   /** The players vote on their rating link (actions/ratings.ts); the scheduler announces the winner (bot-scheduler.ts 6e). */

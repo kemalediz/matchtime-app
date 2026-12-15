@@ -401,7 +401,7 @@ export const tr: Strings = {
   match_day_header: (p) => `⚽ *Bu akşam ${p.timeLabel}*, *${p.activityName}*, ${p.venue}`,
   match_day_teams_signoff: "Akşam görüşürüz 🙌",
   match_day_locked_line:
-    "Kadro kilitlendi. Bu akşamın takımları için beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*) 👇",
+    "Kadro kilitlendi. Organizatörler: bu akşamın takımları için beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*) 👇",
 
   // ── row 72: buildDailyInListFallback ─────────────────────────────
 
@@ -433,6 +433,8 @@ export const tr: Strings = {
   // ── rows 32 to 42: the acks ────────────────────────────────────────
 
   teams_not_generated: "Takımlar henüz kurulmadı. Beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), hallederim.",
+  teams_not_out_yet: "Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak.",
+  teams_generate_organisers_only: "Takımları yalnızca organizatör kurabilir, maçtan önce paylaşacak.",
   score_ack: (p) => `Tamam 👍 ${resultTr(p)}. Kaydettim.`,
   score_corrected: (p) =>
     `Düzelttim 👍 Önceki kayıt ${p.redLabel} ${p.oldRed} - ${p.oldYellow} ${p.yellowLabel} idi. Şimdi ${resultTr(p)}.`,
@@ -554,7 +556,7 @@ export const tr: Strings = {
 
   bench_claim_team: (p) =>
     `🎟 *${p.claimer}* yeri aldı, *${p.teamLabel}* takımında *${p.dropped}* yerine oynuyor 🙌\n\n` +
-    `_Yeni kadroyla takımların yeniden dengelenmesini isterseniz beni etiketleyip kendi cümlelerinizle isteyin (örneğin "@Match Time takımları yeniden kur")._`,
+    `_Organizatörler: yeni kadroyla takımların yeniden dengelenmesini isterseniz beni etiketleyip kendi cümlelerinizle isteyin (örneğin "@Match Time takımları yeniden kur")._`,
   bench_claim_replacing: (p) =>
     `✅ *${p.claimer}* kadroda, *${p.dropped}* yerine geliyor, kadro *${p.confirmed}/${p.maxPlayers}* 🙌`,
   bench_claim_open: (p) => `✅ *${p.claimer}* açık yeri aldı, kadro *${p.confirmed}/${p.maxPlayers}* 🙌`,
@@ -563,7 +565,7 @@ export const tr: Strings = {
     if (p.teamLabel && p.dropped && p.count === 1) {
       return (
         `⬆️ ${p.names} yedekten kadroya geçti, *${p.teamLabel}* takımında *${p.dropped}* yerine oynuyor 🙌\n\n` +
-        `_Yeni kadroyla takımların yeniden dengelenmesini isterseniz beni etiketleyip kendi cümlelerinizle isteyin (örneğin "@Match Time takımları yeniden kur")._`
+        `_Organizatörler: yeni kadroyla takımların yeniden dengelenmesini isterseniz beni etiketleyip kendi cümlelerinizle isteyin (örneğin "@Match Time takımları yeniden kur")._`
       );
     }
     const head = `⬆️ ${p.names} yedekten kadroya geçti${p.dropped && p.count === 1 ? `, *${p.dropped}* yerine oynuyor` : ""}`;
@@ -711,7 +713,7 @@ export const tr: Strings = {
   teams_keep_nothing_to_change: "Değiştirmem gereken bir şey yoktu.",
   teams_keep_updated: "Güncel takımlar:",
   teams_keep_not_made:
-    "Takımlar henüz kurulmadı. Kurmamı isterken kimlerin aynı ya da farklı takımda olacağını aynı mesajda söyleyin (örneğin *@Match Time takımları kur, Dan ile Craig ayrı takımlarda olsun*).",
+    "Takımlar henüz kurulmadı. Takımlar çıkınca beni etiketleyip kimlerin aynı ya da farklı takımda olacağını söyleyin (örneğin *@Match Time Dan ile Craig'i ayır*).",
   teams_keep_refused: (p) => `Takımları değiştirmedim. ${p.why} Hiçbir şey değişmedi ve kimse çıkarılmadı.`,
 
   // ── row R170 (2026-09-29): teams only on request, on match day ─────
@@ -761,7 +763,7 @@ export const tr: Strings = {
   },
   swap_deferred: (p) =>
     `*${p.a}* ve *${p.b}* zaten kadroda, kimse çıkarılmadı. ` +
-    `Takımlar henüz kurulmadı. Beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), sonra ikisini farklı takımlara koyabilirim.`,
+    `Takımlar henüz çıkmadı, organizatör kurduktan sonra ikisini farklı takımlara koyabilirim.`,
   team_swap_done: (p) => `🔁 *${p.a}* ve *${p.b}* yer değiştirdi, kimse çıkarılmadı. Güncel takımlar:`,
   slot_transfer_done: (p) =>
     `🔁 *${p.to}*, *${p.teamLabel}* takımında *${p.from}* yerine oynuyor; ` +
@@ -773,7 +775,7 @@ export const tr: Strings = {
     `Bu maç için *${p.name}* adında bir oyuncu bulamadım. Kayıtlı olduğu ismi yazın.`,
   swap_refused_ambiguous: (p) =>
     `*${p.name}* birden fazla oyuncu olabilir (${p.candidates.join(", ")}). Tam ismini yazın.`,
-  swap_refused_teams_not_generated: "Takımlar henüz kurulmadı. Önce beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*).",
+  swap_refused_teams_not_generated: "Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak.",
   swap_refused_same_player: "İki isim de aynı oyuncuyu gösteriyor.",
   swap_refused_nobody_playing: "İkisi de kadroda değil.",
   swap_refused_not_in_squad: (p) => `*${p.name}* kadroda değil, o yüzden takımda yer veremem.`,
@@ -790,7 +792,7 @@ export const tr: Strings = {
   intro_what_i_do: "Yaptıklarım:",
   intro_attendance: `🗓  *Katılım*, buraya "VARIM" / "YOKUM" yazın (ya da uygulamadan işaretleyin), sizi kadroya ekler ya da çıkarırım. Onay için mesajınıza ✅ koyarım, ayrıca mesaj atmam.`,
   intro_daily: `🗒  *Günlük hatırlatma*, boş yer oldukça ya da yedekte 3 kişiden az varken her gün 17:00'de listeyi yeniden paylaşırım, ne eksik hep birlikte görürüz.`,
-  intro_teams: `⚽  *Takımlar*, beni etiketleyip kendi cümlelerinizle isteyin (örneğin "@Match Time takımları kur"), dengeli takımları paylaşırım. İtirazı olan neyin değişeceğini aynı şekilde yazsın (örneğin "@Match Time Ali ile Can'ı değiştir"), admin onaylar.`,
+  intro_teams: `⚽  *Takımlar*, bir organizatör benden istediğinde dengeli takımları paylaşırım. Yeniden görmek isterseniz beni etiketleyip isteyin (örneğin "@Match Time takımları göster"). İtirazı olan neyin değişeceğini aynı şekilde yazsın (örneğin "@Match Time Ali ile Can'ı değiştir"), admin onaylar.`,
   intro_rating_bit: "her maçtan sonra herkese puanlama linkini DM'den gönderirim (kayıt yok, tıklamanız yeterli)",
   intro_mom_bit: "maçın adamını puanlama bağlantınızdan seçin, herkes oy verince (en geç maçtan 5 gün sonra) kazananı gruba açıklarım",
   intro_ratings_line: (p) => `🏆  *Puanlama ve maçın adamı*, ${p.bits.join("; ")}.`,
@@ -1179,14 +1181,14 @@ export const tr: Strings = {
         `Bağlantı maçın ertesi günü gelir. Puanlarınızı istediğiniz zaman bana kendi cümlelerinizle sorun (örneğin *@Match Time istatistiklerim*).`,
       teams:
         `🟥🟦 *Dengeli takımlar nasıl çalışır*\n` +
-        `Maç günü gruptaki herkes beni etiketleyip takımları isteyebilir (örneğin *@Match Time takımları kur*), ben de form puanlarına göre herkesi iki dengeli takıma bölerim.\n` +
+        `Maç günü bir organizatör beni etiketleyip takımları ister (örneğin *@Match Time takımları kur*), ben de form puanlarına göre herkesi iki dengeli takıma bölerim. Takımları yalnızca organizatör kurabilir ya da yeniden kurabilir.\n` +
         `Kadroları doğrudan gruba yazarım. Bir eşleşmeyi beğenmediniz mi? Beni etiketleyip neyin değişeceğini kendi cümlelerinizle yazın (örn. _"@Match Time Ali ile Can'ı değiştir"_). Takımları yeniden göstermemi (örn. *"@Match Time takımları göster"*) ya da takımlar aynı kalıp renkleri değiştirmemi (örn. *@Match Time renkleri değiştir*) istediğiniz zaman isteyebilirsiniz.\n` +
-        `İki oyuncu ayrı takımlarda ya da aynı takımda mı olsun? Takımları isterken söyleyin (örn. _"@Match Time takımları kur, Sam ile Alex ayrı takımlarda olsun"_) ya da takımlar çıktıktan sonra (örn. _"@Match Time Sam ile Alex'i ayır"_), en az değişiklikle ayarlarım. Yapamazsam nedenini söylerim.\n` +
+        `İki oyuncu ayrı takımlarda ya da aynı takımda mı olsun? Takımlar çıktıktan sonra beni etiketleyip söyleyin (örn. _"@Match Time Sam ile Alex'i ayır"_), en az değişiklikle ayarlarım; bir organizatör bunu takımları isterken de söyleyebilir (örn. _"@Match Time takımları kur, Sam ile Alex ayrı takımlarda olsun"_). Yapamazsam nedenini söylerim.\n` +
         `Yorgun, hasta, sakat ya da formda mısınız? Beni etiketleyip söyleyin (örn. _"@Match Time yorgunum, bu maç için puanımı düşür"_). Sadece o maç için yapacağım puan ayarını size söylerim, isterseniz değiştirebilirsiniz (örn. _"@Match Time -1 yap"_).\n` +
         `İki tam takıma bir kişi mi eksik? Kulüp oynadığı en az kişi sayısını ayarladıysa takımları o sayıdan itibaren kurarım, örneğin 7'ye karşı 6, bir kişi eksik takıma daha güçlü oyuncular düşecek şekilde dengelerim.\n` +
         `Takımlar çıktıktan sonra katılan biri, çıkan bir oyuncunun yerini aynı takımda alır; alacak yer yoksa onu henüz bir takımda değil diye yazarım, bir organizatör de beni etiketleyip takımları yeniden kurmamı isteyebilir.\n` +
         `Maçtan sonra skoru, takımlara ne derseniz deyin, kendi cümlelerinizle yazıp beni etiketleyin (örn. _"@Match Time yelekliler 9, yeleksizler 4"_ ya da _"@Match Time Can'ın takımı 5-3 kazandı"_). Hangi takımı kastettiğinizi anlayamazsam o maç için bir kez sorarım ve geçen sefer hangisi olduğunu söylerim. Bu soruyu atlamak için bir yönetici ayarlardan takımlara ad verebilir (örneğin Yelekliler ve Yeleksizler).\n` +
-        `Hazır olunca beni etiketleyip istemeniz yeter.`,
+        `Biraz eğlence mi? Bir organizatör takımları kurarken onlara isim vermemi de isteyebilir.`,
       mom:
         `🏆 *Maçın adamı nasıl çalışır*\n` +
         `Maçın ertesi sabahı oynayan herkese, diğerlerini puanlayıp öne çıkan oyuncuyu seçmesi için özelden bir bağlantı gönderirim. (Maçın adamını organizatörleriniz seçiyorsa oylama olmaz, onlar seçer.)\n` +
@@ -2180,7 +2182,7 @@ export const tr: Strings = {
     `👥 *Arkadaş getirmek:* bir arkadaşınızın geleceğini yazın, ona göndermeniz için size özelden bir bağlantı yollarım. Organizatörlerin arkadaşın adını yazması yeter (örneğin *Sam Jones geliyor*), onu ben eklerim.\n` +
     `⏰ *Hatırlatma:* beni etiketleyip ne zaman istediğinizi kendi cümlelerinizle yazın (örneğin *"@Match Time perşembe hatırlat"*), o zaman size özelden yazarım.\n\n` +
     `⭐ *Puanlar:* her maçın ertesi sabahı oynayan herkese, diğerlerini 10 üzerinden puanlaması için özelden bir bağlantı gönderirim. Puanlarınız gizli kalır ve kendinizi puanlayamazsınız. Bunları her oyuncu için, puanlar geldikçe güncellenen bir form puanında birleştiririm.\n` +
-    `⚖️ *Dengeli takımlar:* maç günü beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), bu puanlarla iki dengeli takım kurarım, böylece maçlar çekişmeli geçer. Ne kadar çok kişi puan verirse takımlar o kadar dengeli olur.\n` +
+    `⚖️ *Dengeli takımlar:* maç günü organizatör benden ister, bu puanlarla iki dengeli takım kurarım, böylece maçlar çekişmeli geçer. Ne kadar çok kişi puan verirse takımlar o kadar dengeli olur.\n` +
     `🏆 *Maçın oyuncusu:* aynı özel bağlantıda en iyi oynayanı seçin, kazananı gruba ben duyururum. Kazanılanlar sezon boyunca birikir.\n` +
     `📊 *Profiliniz:* herkesin maçlarını, puanlarını ve maçın oyuncusu ödüllerini gösteren kendi sayfası olur. İstatistik sorularınızı da bana sorun, örneğin *@Match Time istatistiklerim*.\n` +
     `🤝 *Daha çok maç (isteğe bağlı, ${p.organiser ?? "organizatör"} açabilir):* başka akşamlarda da oynamak isterseniz yerel MatchTime oyuncu havuzuna katılıp yakındaki maçlarda boş yer teklifleri alabilirsiniz. Katılıp katılmamak size kalmış. Kayıt bağlantısı: matchtime.ai/play\n` +
@@ -2236,7 +2238,7 @@ export const tr: Strings = {
   sj_hello_friend: `👥 *Arkadaş getirmek:* bir arkadaşınızın geleceğini yazın, ona göndermeniz için size özelden bir bağlantı yollarım. Organizatörlerin arkadaşın adını yazması yeter (örneğin *Sam Jones geliyor*), onu ben eklerim.`,
   sj_hello_optional: (p) => ` (isteğe bağlı, ${p.organiser ?? "organizatör"} açabilir)`,
   sj_hello_ratings: `⭐ *Puanlar:* her maçın ertesi sabahı oynayan herkese, diğerlerini 10 üzerinden puanlaması için özelden bir bağlantı gönderirim. Puanlarınız gizli kalır ve kendinizi puanlayamazsınız. Bunları her oyuncu için, puanlar geldikçe güncellenen bir form puanında birleştiririm.`,
-  sj_hello_teams: `⚖️ *Dengeli takımlar:* maç günü beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*), bu puanlarla iki dengeli takım kurarım, böylece maçlar çekişmeli geçer. Ne kadar çok kişi puan verirse takımlar o kadar dengeli olur.`,
+  sj_hello_teams: `⚖️ *Dengeli takımlar:* maç günü organizatör benden ister, bu puanlarla iki dengeli takım kurarım, böylece maçlar çekişmeli geçer. Ne kadar çok kişi puan verirse takımlar o kadar dengeli olur.`,
   sj_hello_teams_organisers: `⚖️ *Dengeli takımlar:* bu puanlarla organizatörler için iki dengeli takım kurarım, takımları size onlar paylaşır. Ne kadar çok kişi puan verirse takımlar o kadar dengeli olur.`,
   sj_hello_mom: `🏆 *Maçın oyuncusu:* aynı özel bağlantıda en iyi oynayanı seçin, kazananı gruba ben duyururum. Kazanılanlar sezon boyunca birikir.`,
   sj_hello_mom_organisers: `🏆 *Maçın oyuncusu:* her maçtan sonra en iyi oynayanı organizatörler seçer, kazananı gruba ben duyururum. Kazanılanlar sezon boyunca birikir.`,

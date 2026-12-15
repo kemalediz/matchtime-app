@@ -49,10 +49,7 @@ describe("the Turkish strings quote the chosen forms, tagged", () => {
   const cases: Array<[string, string, string]> = [
     ["match_day_locked_line", tr.match_day_locked_line, C.generate],
     ["teams_not_generated", tr.teams_not_generated, C.generate],
-    ["swap_deferred", tr.swap_deferred({ a: "Kemal Ediz", b: "Sait Demir" }), C.generate],
-    ["swap_refused_teams_not_generated", tr.swap_refused_teams_not_generated, C.generate],
     ["bench_claim_team", tr.bench_claim_team({ claimer: "Erdal", dropped: "Sait", teamLabel: "Kırmızı" }), C.regenerate],
-    ["intro_teams (generate)", tr.intro_teams, C.generate],
     ["intro_teams (swap)", tr.intro_teams, C.swapPlayersExample],
     ["teams_post_footer", tr.teams_post_footer, C.swapPlayersExample],
     ["help: teams (generate)", tr.onbHelpExplainer({ topic: "teams" }), C.generate],

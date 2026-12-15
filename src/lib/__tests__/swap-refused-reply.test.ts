@@ -37,8 +37,8 @@ describe("buildSwapRefusedReply", () => {
     expect(
       buildSwapRefusedReply({ a: "David", b: "Sait Demir", why: { reason: "teams-not-generated" }, lang: "tr" }),
     ).toBe(
-      "*David* ve *Sait Demir* için değişiklik yapmadım. Takımlar henüz kurulmadı. " +
-        "Önce beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*). Hiçbir şey değişmedi, kimse çıkarılmadı.",
+      "*David* ve *Sait Demir* için değişiklik yapmadım. Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak. " +
+        "Hiçbir şey değişmedi, kimse çıkarılmadı.",
     );
   });
 

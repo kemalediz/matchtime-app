@@ -514,14 +514,29 @@ describe("S19 · `generate` is owned; `rename` and `swap` are not", () => {
     expect(teams().speech).toHaveLength(0);
   });
 
+  // T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone,
+  // in every club. A player's tagged request writes nothing and is told so.
+  it("refuses a player's request: no write, one organisers-only line", () => {
+    const r = teams({}, { from: "sait" });
+    expect(r.writes).toHaveLength(0);
+    expect(r.speech.map((s) => s.kind)).toEqual(["teams_organisers_only"]);
+    expect(r.outcomes[0].disposition).toBe("acted");
+  });
+
+  it("refuses a sender MatchTime could not place (no member id)", () => {
+    const r = teams({}, { from: null });
+    expect(r.writes).toHaveLength(0);
+    expect(r.speech.map((s) => s.kind)).toEqual(["teams_organisers_only"]);
+  });
+
+  it("an organiser (an ADMIN, not only the owner) still makes them", () => {
+    expect(genWrite(teams({}, { from: "elvin" }))).toBeTruthy();
+  });
+
   it("refuses an untagged request (both team intents are ACTIONY_INTENTS)", () => {
     const r = teams({}, { tagged: false });
     expect(r.writes).toHaveLength(0);
     expect(r.outcomes[0].reasons.join(" ")).toMatch(/@Match Time tag/);
-  });
-
-  it("does NOT require an admin — the shipped path does not either", () => {
-    expect(genWrite(teams({}, { from: "zair" }))).toBeTruthy();
   });
 
   it("resolves an include against ANY attendance row, not just CONFIRMED ones", () => {

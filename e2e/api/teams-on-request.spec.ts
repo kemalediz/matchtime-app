@@ -122,7 +122,7 @@ test.describe("teams are built only on a clear ask, only on match day", () => {
     const r = resultFor(res, id);
     // Since 2026-11-16 people put together are a change to the teams as
     // they stand ("keep"); with no teams it says how to ask, and stores nothing.
-    expect(r.reply).toMatch(/^The teams aren't made yet\. When you ask for them, say who to keep together or apart/);
+    expect(r.reply).toMatch(/^The teams aren't made yet\. Once they're out, tag me and say who to keep together or apart/);
     expect(r.intent).not.toBe("generate_teams_request");
   });
 

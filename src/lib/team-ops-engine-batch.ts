@@ -221,6 +221,7 @@
  *     silently guessed.
  */
 import { swapNotDoneWhy } from "./team-slot-swap";
+import { t } from "./i18n/t";
 import { type QuotedGroupMessage } from "./reply-context";
 import type { SilenceFacts } from "./tagged-silence";
 import type { OrgFeatures } from "./org-features";
@@ -662,6 +663,16 @@ export async function runTeamOpsBatch(args: {
   const declined = new Map<string, "unsupported">();
   const swapFacts = new Map<string, Extract<Facts, { kind: "teams" }>>();
   const clearIds = new Set<string>();
+  // A generate asked by somebody who is not an organiser (T629, Kemal,
+  // 15 Dec 2026: making the teams is admin-only, in every club). Owned and
+  // refused in one line BEFORE the engine: no name lookup, no balancer,
+  // nothing written. An organiser is an OWNER or ADMIN of the club, the
+  // roster's `isAdmin` (`load-state.ts`): the notion the clear
+  // (`team-clear.ts`) and the form note below use. `engine.ts` refuses the
+  // same way, for any other caller of `decide()`.
+  const refusedGenerateIds = new Set<string>();
+  const isOrganiser = (m: TeamOpsBatchMessage) =>
+    !!m.senderUserId && state.roster.find((x) => x.userId === m.senderUserId)?.isAdmin === true;
   // Form notes (2026-11-10): owned and answered in one line; the amount is
   // stored for each player the sender may set it for (`form-note.ts`).
   const formFacts = new Map<string, Extract<Facts, { kind: "teams" }>>();
@@ -708,8 +719,10 @@ export async function runTeamOpsBatch(args: {
       // message's instructions (`alsoTeamsGenerate`).
       if (kind === "swap") swapFacts.set(m.waMessageId, facts);
       else if (kind === "clear") clearIds.add(m.waMessageId);
-      else if (kind === "generate" && alsoTeamsGenerate.has(m.waMessageId)) alsoGenerateIds.add(m.waMessageId);
-      else continue;
+      else if (kind === "generate" && alsoTeamsGenerate.has(m.waMessageId)) {
+        if (isOrganiser(m)) alsoGenerateIds.add(m.waMessageId);
+        else refusedGenerateIds.add(m.waMessageId);
+      } else continue;
       alsoIds.add(m.waMessageId);
       continue;
     }
@@ -717,6 +730,7 @@ export async function runTeamOpsBatch(args: {
     else if (kind === "clear") clearIds.add(m.waMessageId);
     else if (kind === "form") formFacts.set(m.waMessageId, facts);
     else if (kind !== "generate") declined.set(m.waMessageId, "unsupported");
+    else if (!isOrganiser(m)) refusedGenerateIds.add(m.waMessageId);
     ownedIds.add(m.waMessageId);
   }
   if (ownedIds.size === 0 && alsoIds.size === 0) return { ...empty(degradations), alsoShowIds };
@@ -736,7 +750,8 @@ export async function runTeamOpsBatch(args: {
       !declined.has(m.waMessageId) &&
       !swapFacts.has(m.waMessageId) &&
       !clearIds.has(m.waMessageId) &&
-      !formFacts.has(m.waMessageId),
+      !formFacts.has(m.waMessageId) &&
+      !refusedGenerateIds.has(m.waMessageId),
   );
   const firingId = orderedOwned[orderedOwned.length - 1]?.waMessageId ?? null;
   const supersededIds = new Set(
@@ -1095,6 +1110,27 @@ export async function runTeamOpsBatch(args: {
         intent: "form_note",
         action: noted.stored.length > 0 ? "form-note-stored" : "reply",
         reasoning: `${TEAM_OPS_HANDLED_BY} (${m.route}): a form note read by the teams extractor; ${noted.logReason}`,
+        matchId: null,
+        teamsGenerated: false,
+        writeFailed: false,
+      });
+      continue;
+    }
+
+    if (refusedGenerateIds.has(m.waMessageId)) {
+      // A player asked to make the teams: one line, nothing written. NOT
+      // `generate_teams_request`, the cross-module label for a team POST.
+      into.set(m.waMessageId, {
+        waMessageId: m.waMessageId,
+        route: routeOf(m),
+        reply: t(state.features.language).teams_generate_organisers_only,
+        react: null,
+        intent: "generate_teams_refused",
+        action: "generate-teams-refused",
+        reasoning:
+          `${TEAM_OPS_HANDLED_BY} (${m.route}): asked to make the teams by ` +
+          `${m.senderUserId ?? "a sender MatchTime could not place"}, who is not an organiser; ` +
+          "nothing written, said so in one line (T629)",
         matchId: null,
         teamsGenerated: false,
         writeFailed: false,

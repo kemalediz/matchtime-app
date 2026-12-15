@@ -381,12 +381,12 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
     en: {
       title: "Team generation",
       what: [
-        "Players and organisers can ask MatchTime in the group for the teams, for example \"@Match Time generate the teams\". It splits the squad into two even sides using club ratings and positions, and posts them.",
+        "Organisers can ask MatchTime in the group for the teams, for example \"@Match Time generate the teams\". It splits the squad into two even sides using club ratings and positions, and posts them. Only organisers can make or remake the teams; players can ask to see them.",
         "After the match it asks the group for the final score, which it uses to keep future teams balanced.",
       ],
       example: "🏁 *Tuesday 7-a-side*: hope it was a good one. What was the final score? I'll use it to keep next week's teams balanced.",
       choices: [
-        { name: ON.en, text: "MatchTime makes teams when asked in the group and asks for the score after the match." },
+        { name: ON.en, text: "MatchTime makes teams when an organiser asks in the group and asks for the score after the match." },
         {
           name: OFF.en,
           text: "MatchTime ignores requests for teams in the group and does not ask for the score. The Generate teams button on a match page on the website still works.",
@@ -401,12 +401,12 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
     tr: {
       title: "Takım kurma",
       what: [
-        "Oyuncular ve organizatörler grupta MatchTime'dan takımları isteyebilir, örneğin \"@Match Time takımları kur\". MatchTime kadroyu kulüp puanlarına ve mevkilere göre iki dengeli takıma böler ve paylaşır.",
+        "Organizatörler grupta MatchTime'dan takımları isteyebilir, örneğin \"@Match Time takımları kur\". MatchTime kadroyu kulüp puanlarına ve mevkilere göre iki dengeli takıma böler ve paylaşır. Takımları yalnızca organizatörler kurabilir ya da yeniden kurabilir; oyuncular takımları görmek isteyebilir.",
         "Maçtan sonra gruba skoru sorar ve bunu gelecek takımları dengeli kurmak için kullanır.",
       ],
       example: "🏁 *Salı 7'li maç*, umarım iyi geçmiştir. Skor ne oldu? Gelecek haftaki takımları dengeli kurmak için kullanacağım.",
       choices: [
-        { name: ON.tr, text: "MatchTime grupta istenince takım kurar ve maçtan sonra skoru sorar." },
+        { name: ON.tr, text: "MatchTime grupta bir organizatör isteyince takım kurar ve maçtan sonra skoru sorar." },
         {
           name: OFF.tr,
           text: "MatchTime gruptaki takım isteklerine cevap vermez ve skoru sormaz. Web sitesindeki maç sayfasında Generate teams düğmesi yine çalışır.",

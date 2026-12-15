@@ -14,7 +14,7 @@ export default function HelpLandingPage() {
         MatchTime runs your group&apos;s weekly match from WhatsApp. It
         tracks who&apos;s in, runs the bench and, when you&apos;re short, asks
         your group, then can ask your partner clubs and the local player pool. Then it
-        balances the teams when you ask, collects player ratings and Man of the
+        balances the teams when an organiser asks, collects player ratings and Man of the
         Match votes after the game, and can collect match fees.
         It costs up to {STANDARD_PRICE_LABEL}{" "}a month for the whole group, not per player, and
         you only pay for the weeks you play. {firstMonthsFree("en")}. Add it
@@ -70,9 +70,10 @@ export default function HelpLandingPage() {
           the squad is full.
         </li>
         <li>
-          <strong>Balances the teams when asked.</strong> Tag it with{" "}
-          <code>@Match Time generate the teams</code> and it splits the squad
-          using ratings and positions.
+          <strong>Balances the teams when an organiser asks.</strong> An
+          organiser tags it with <code>@Match Time generate the teams</code>{" "}
+          and it splits the squad using ratings and positions. Only organisers
+          can make the teams.
         </li>
         <li>
           <strong>Collects ratings after.</strong> Everyone gets a personal

@@ -291,7 +291,7 @@ export function compose(result: EngineResult): ComposedOutput {
         utterances.push({ messageId: sp.messageId, text: s.oa_list_by_organisers });
         continue;
       }
-      if (sp.kind === "teams_post" || sp.kind === "teams_not_generated") {
+      if (sp.kind === "teams_post" || sp.kind === "teams_not_generated" || sp.kind === "teams_organisers_only") {
         utterances.push({ messageId: sp.messageId, text: s.oa_teams_by_organisers });
         continue;
       }
@@ -477,7 +477,13 @@ export function compose(result: EngineResult): ComposedOutput {
         // `3731-3732`). Keeping the words the same is the point: this is
         // a like-for-like move, and the group should not be able to tell
         // which code path answered it.
-        utterances.push({ messageId: sp.messageId, text: s.teams_not_generated });
+        // An organiser is told how to make them; a player that the
+        // organiser will share them (T629, 15 Dec 2026).
+        utterances.push({ messageId: sp.messageId, text: sp.byOrganiser ? s.teams_not_generated : s.teams_not_out_yet });
+        break;
+
+      case "teams_organisers_only":
+        utterances.push({ messageId: sp.messageId, text: s.teams_generate_organisers_only });
         break;
 
       case "guest_name_ask":

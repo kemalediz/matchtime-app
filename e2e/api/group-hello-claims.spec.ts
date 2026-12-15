@@ -234,7 +234,7 @@ test.describe("the fixture club", () => {
     }
   }
 
-  test("Fair teams: a player (not an organiser) who tags MatchTime on match day gets two balanced sides; a day early nothing is built", async ({
+  test("Fair teams: an organiser who tags MatchTime on match day gets two balanced sides; a day early nothing is built; a player is refused (T629)", async ({
     request,
     db,
   }) => {
@@ -244,15 +244,23 @@ test.describe("the fixture club", () => {
     // The day before: a polite line, nothing built.
     await kickoffIn(db, 1);
     const early = msgId();
-    const r1 = await postAnalyze(request, [{ waMessageId: early, body: MAKE, authorPhone: PHONE.player, authorName: NAME.player, botMentioned: true }]);
+    const r1 = await postAnalyze(request, [{ waMessageId: early, body: MAKE, authorPhone: PHONE.admin, authorName: NAME.admin, botMentioned: true }]);
     expect(resultFor(r1, early).reply).toBe("I'll build the teams on match day, just ask me then.");
     expect(await teamRows(db)).toEqual([]);
     expect(await status(db)).toBe("UPCOMING");
 
-    // Match day: Pat (a PLAYER, not an admin) asks, and the teams are built.
+    // Match day: Pat (a PLAYER, not an organiser) asks: refused, nothing built
+    // (T629, Kemal, 15 Dec 2026: making the teams is admin-only).
     await kickoffIn(db, 0);
+    const byPlayer = msgId();
+    const rp = await postAnalyze(request, [{ waMessageId: byPlayer, body: MAKE, authorPhone: PHONE.player, authorName: NAME.player, botMentioned: true }]);
+    expect(resultFor(rp, byPlayer).reply).toBe("Only an organiser can make the teams; they'll share them before the game.");
+    expect(await teamRows(db)).toEqual([]);
+    expect(await status(db)).toBe("UPCOMING");
+
+    // The organiser asks, and the teams are built.
     const id = msgId();
-    const r2 = await postAnalyze(request, [{ waMessageId: id, body: MAKE, authorPhone: PHONE.player, authorName: NAME.player, botMentioned: true }]);
+    const r2 = await postAnalyze(request, [{ waMessageId: id, body: MAKE, authorPhone: PHONE.admin, authorName: NAME.admin, botMentioned: true }]);
     const r = resultFor(r2, id);
     const rows = await teamRows(db);
     expect(rows, JSON.stringify(r2.results)).toHaveLength(4);
