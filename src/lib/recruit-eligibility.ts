@@ -48,3 +48,20 @@ export function recruitInvitableIds(rows: readonly RecruitMembershipRow[]): Set<
   }
   return ids;
 }
+
+/**
+ * THE CHASE IS LOOSER THAN THE BLAST (review of e6c02f25, 2026-12-15).
+ *
+ * The 3h recruit chase follows up `recruit-dm` invites from BOTH senders:
+ * the blast above (current members only) and "DM these people"
+ * (`inviteNamedPeople`), which deliberately invites someone with NO
+ * membership here (the group-style invite). So the chase skips only the
+ * people whose membership HERE exists and says no: left, removed by an
+ * organiser, a guest, or opted out. Someone with no row here is not in
+ * this set and stays chaseable, exactly as `inviteNamedPeople` classifies
+ * him.
+ */
+export function recruitChaseSkippedIds(rows: readonly RecruitMembershipRow[]): Set<string> {
+  const allowed = recruitInvitableIds(rows);
+  return new Set(rows.map((m) => m.userId).filter((id) => !allowed.has(id)));
+}

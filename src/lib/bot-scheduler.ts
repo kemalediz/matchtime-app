@@ -52,7 +52,7 @@ import {
   recruitChaseKey,
   shouldChaseRecruit,
 } from "./recruit-chase";
-import { recruitInvitableIds, RECRUIT_MEMBERSHIP_SELECT } from "./recruit-eligibility";
+import { recruitChaseSkippedIds, RECRUIT_MEMBERSHIP_SELECT } from "./recruit-eligibility";
 import { composeChaseText, type ChaseKind } from "./message-analyzer";
 import { resolveTeamLabels } from "./team-labels";
 import { guestGearReminderDms, guestMatchdayDms, guestRatingContext } from "./guest-matchday";
@@ -2737,11 +2737,12 @@ async function computeForMatch(
               where: { id: { in: userIds } },
               select: { id: true, name: true, phoneNumber: true },
             }),
-            // This club's memberships of the invitees: the chase follows
-            // the blast's own rule (recruit-eligibility.ts), so a player
-            // who opted out, left, was removed, is a guest or was never a
-            // member here is not chased, even if an earlier invite reached
-            // him (Selim, 2026-12-15).
+            // This club's memberships of the invitees: a player who
+            // opted out, left, was removed or is a guest here is not
+            // chased, even if an earlier invite reached him (Selim,
+            // 2026-12-15). Someone with NO row here is still chased: "DM
+            // these people" invites outsiders on purpose
+            // (recruitChaseSkippedIds, recruit-eligibility.ts).
             db.membership.findMany({
               where: { orgId: activity.orgId, userId: { in: userIds } },
               select: RECRUIT_MEMBERSHIP_SELECT,
@@ -2768,7 +2769,7 @@ async function computeForMatch(
             }),
           ]);
 
-        const invitable = recruitInvitableIds(membershipRows);
+        const chaseSkipped = recruitChaseSkippedIds(membershipRows);
         const responded = new Set<string>([
           ...attendanceRows.map((r) => r.userId),
           ...tentativeRows.map((r) => r.userId),
@@ -2820,7 +2821,7 @@ async function computeForMatch(
             hasResponded: responded.has(u.id),
             squadShort,
             matchLive,
-            subscribed: invitable.has(u.id),
+            subscribed: !chaseSkipped.has(u.id),
             alreadyChased: sentKeys.has(key),
             quiet: features.quietHours,
           });
