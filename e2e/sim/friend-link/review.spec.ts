@@ -152,7 +152,7 @@ scenarios("review of #488: he pulls out himself", () => {
     const token = await linkFor(pool, fnf);
     const j = await friendJoins(pool, "ali", token);
     const uid = (await pool.userOf(j.person))!.id;
-    expect(j.sent.find((m) => m.purpose === "friend-booked")?.text).toMatch(/Can't make it after all\? Please give your place back here so someone else can play: https?:\/\/\S+/);
+    expect(j.sent.find((m) => m.purpose === "friend-booked")?.text).toMatch(/Can't make it\? You can give your place back here: https?:\/\/\S+/);
 
     await page.goto(`/play/f/${token}`);
     await expect(page.getByTestId("friend-link-closed")).toHaveAttribute("data-state", "used");

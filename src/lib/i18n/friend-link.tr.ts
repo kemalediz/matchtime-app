@@ -34,7 +34,7 @@ export const friendLinkTr: FriendLinkStrings = {
     `*${p.club}* ile ${p.day}${p.venue ? `, ${p.venue}` : ""} maçında yedektesin. Seni ${p.member} getirdi. Yedeklerden kimin oynayacağını organizatörler seçer.`,
   booked_fee: (p) => `Ücret: ${p.amount}, maçtan sonra senden istenecek.`,
   booked_fee_payg: (p) => `Ücret: maç başı ödeyen oyuncu olarak ${p.amount}, maçtan sonra senden istenecek.`,
-  booked_pull_out: (p) => `Gelemiyor musun? Yerini buradan geri ver: ${p.link}`,
+  booked_pull_out: (p) => `Gelemeyecek misin? Yerini buradan geri bırakabilirsin: ${p.link}`,
   booked_pool: "Artık MatchTime oyuncu havuzundasın, yakınındaki diğer maçlardan da haberin olacak.",
   not_booked_pool: "Artık MatchTime oyuncu havuzundasın, yakınındaki maçlardan haberin olacak.",
   not_used: "O bağlantıdaki yer zaten alındı, bu yüzden o maça kaydın yapılmadı.",

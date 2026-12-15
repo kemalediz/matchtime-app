@@ -164,7 +164,7 @@ describe("the picked guest's DM carries the fee only when one is known (7 Dec 20
     await pick();
     // The clear booking confirmation (T613).
     expect(dmText()).toMatch(
-      /^✅ Your place is confirmed!\nYou're playing with FNF on .+, at Powerleague\. Map: \S+\nThe team is expecting you, so please arrive 10 minutes early\.\n£8 a game, pay link after the game\.\nCan't make it after all\? Please reply \*OUT\* here so someone else can play\.$/,
+      /^✅ Your place is confirmed!\nYou're playing with FNF on .+, at Powerleague\. Map: \S+\nThe team is expecting you, so please arrive 10 minutes early\.\n£8 a game, pay link after the game\.\nCan't make it\? You can reply \*OUT\* here\.$/,
     );
     expect(outRoute.dmOutReachesGuestMatch).toHaveBeenCalledWith("ali", "m1", expect.any(Date));
   });
@@ -172,7 +172,7 @@ describe("the picked guest's DM carries the fee only when one is known (7 Dec 20
   it("review of af4b312f: the club does not collect through MatchTime: the fee, never a pay link", async () => {
     dbMock.match.findUnique.mockResolvedValue(match({ paymentCollectionEnabled: false, paymentHolderId: "kemal" }));
     await pick();
-    expect(dmText()).toContain("\n£8 a game.\nCan't make it after all?");
+    expect(dmText()).toContain("\n£8 a game.\nCan't make it?");
     expect(dmText()).not.toContain("pay link");
   });
 

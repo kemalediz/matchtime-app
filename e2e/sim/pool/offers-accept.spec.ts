@@ -9,8 +9,8 @@
  *   details to him, the round closed; EN and TR. Two say yes to the last
  *   place at once: one gets it. Yes after the offer ended. An
  *   organiser-pick club: the bench. A fee club: the club's own pay link
- *   later. A reply in words: one "tap the link" line. Giving the place
- *   back. The stop link signs him in to his manage page.
+ *   later. A reply in words: one "tap the link" line. Booked, a thumbs
+ *   up: one "you're in" line, no link. Giving the place back. The stop link signs him in to his manage page.
  */
 import { scenario, scenarios, expect } from "./fixtures";
 import { E2E } from "../../helpers/env";
@@ -34,7 +34,7 @@ scenarios("saying yes to a pool offer", () => {
     const sent = await pool.collect();
     pool.expectSent(sent, [
       { to: "fnf.hq", channel: "hq", text: /^🙋 Ali K from the MatchTime player pool took a place for \w{3} \d+ \w{3}, 20:00\. New to MatchTime\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on [\s\S]*\nCan't make it after all\? Please give your place back here so someone else can play: https?:\/\/\S+\/play\/offer\// },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on [\s\S]*\nCan't make it\? You can give your place back here: https?:\/\/\S+\/play\/offer\// },
     ]);
     pool.expectNoLeaks(ali.phoneVariants(), { to: ["fnf.hq"] });
     pool.expectNoLeaks(fnf.secrets(), { to: ["ali"] });
@@ -288,6 +288,24 @@ scenarios("saying yes to a pool offer", () => {
     const late = await ali.dm("still need someone?");
     pool.expectSent(late.sent, [{ to: "ali", purpose: "pool-reply", text: /That place with FNF has gone now/ }]);
     pool.expectSent((await ali.dm("ok")).sent, []);
+  });
+
+  scenario("booked, he sends a thumbs up: ONE 'you're in' line, no give-back or settings link; a second gets nothing (T624)", async ({ pool, page }) => {
+    const fnf = await openClub(pool, "fnf", { name: "FNF", hq: true });
+    const ali = await poolPlayer(pool, "ali", { name: "Ali Kaya", at: near(fnf) });
+    const ex = await organiserAsks(pool, page, fnf, { places: 1, now: at(fnf.kickoff, -8) });
+    await pollPlatform(pool, { now: at(fnf.kickoff, -8) });
+    expect(await tapOffer(pool, page, tapLinkIn(ex.sent.find((m) => m.to === "ali")!), "yes")).toBe("in");
+    await pool.collect();
+    // The reply rule reads the real clock: the offer reached him a minute ago.
+    await pool.db.run(`UPDATE "PoolOffer" SET "sentAt" = $2 WHERE "orgId" = $1`, [fnf.group.orgId, new Date(Date.now() - 60_000)]);
+
+    const thumbs = await ali.dm("👍");
+    expect(thumbs.json).toMatchObject({ handled: "pool-reply-booked" });
+    pool.expectSent(thumbs.sent, [{ to: "ali", purpose: "pool-reply", text: /^👍 You're in for \w{3} \d+ \w{3}, 20:00 with FNF\. See you there!$/ }]);
+    expect(thumbs.sent[0].text).not.toMatch(/https?:/);
+
+    pool.expectSent((await ali.dm("👍")).sent, []);
   });
 
   scenario("he gives the place back in time: the place is free, the organisers are told, his guest place says withdrawn", async ({ pool, page }) => {

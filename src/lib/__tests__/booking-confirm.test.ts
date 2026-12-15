@@ -8,14 +8,14 @@
  *   You're playing with <Club> on <Day DD Mon, HH:MM>, at <Venue> (<address>). Map: <link>
  *   The team is expecting you, so please arrive 10 minutes early.
  *   [the fee or first-game-free line, as the caller words it]
- *   Can't make it after all? Please give your place back here so someone else can play: <link>
+ *   Can't make it? You can give your place back here: <link>
  *
  * A missing fact drops only its own part: never "undefined", "null" or
  * empty brackets.
  */
 import { describe, expect, it } from "vitest";
 import { londonDateTimeToUtc } from "../london-time";
-import { bookingConfirmLines, bookingConfirmText, bookingMapUrl } from "../booking-confirm";
+import { bookedStillText, bookingConfirmLines, bookingConfirmText, bookingMapUrl } from "../booking-confirm";
 
 const KICKOFF = londonDateTimeToUtc("2026-12-15", "21:30");
 const FULL = {
@@ -36,7 +36,7 @@ describe("bookingConfirmText, EN", () => {
         "✅ Your place is confirmed!",
         "You're playing with Sutton FC on Tue 15 Dec, 21:30, at Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Map: https://www.google.com/maps/search/?api=1&query=51.37%2C-0.23",
         "The team is expecting you, so please arrive 10 minutes early.",
-        "Can't make it after all? Please give your place back here so someone else can play: https://matchtime.ai/play/offer/abc.def",
+        "Can't make it? You can give your place back here: https://matchtime.ai/play/offer/abc.def",
       ].join("\n"),
     );
   });
@@ -77,7 +77,7 @@ describe("bookingConfirmText, EN", () => {
     const fee = bookingConfirmLines("en", { ...FULL, extra: "The match fee is £6. You'll get a pay link after the game." });
     expect(fee[2]).toBe("The team is expecting you, so please arrive 10 minutes early.");
     expect(fee[3]).toBe("The match fee is £6. You'll get a pay link after the game.");
-    expect(fee[4]).toMatch(/^Can't make it after all\?/);
+    expect(fee[4]).toMatch(/^Can't make it\?/);
     const free = bookingConfirmLines("en", { ...FULL, extra: "🎁 It's your first game here, so it's free." });
     expect(free[3]).toBe("🎁 It's your first game here, so it's free.");
     expect(bookingConfirmLines("en", { ...FULL, extra: null })).toHaveLength(4);
@@ -85,7 +85,7 @@ describe("bookingConfirmText, EN", () => {
 
   it("give back by replying OUT, or no give-back line at all", () => {
     expect(bookingConfirmLines("en", { ...FULL, giveBack: { kind: "reply-out" } })[3]).toBe(
-      "Can't make it after all? Please reply *OUT* here so someone else can play.",
+      "Can't make it? You can reply *OUT* here.",
     );
     expect(bookingConfirmLines("en", { ...FULL, giveBack: null })).toHaveLength(3);
   });
@@ -100,11 +100,11 @@ describe("bookingConfirmText, TR", () => {
         "Sutton FC ile oynuyorsun: 15 Aralık Salı 21:30, Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Harita: https://www.google.com/maps/search/?api=1&query=51.37%2C-0.23",
         "Takım seni bekliyor, lütfen 10 dakika erken gel.",
         "🎁 Burada ilk maçın, bu yüzden ücretsiz.",
-        "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen yerini buradan geri bırak: https://matchtime.ai/play/offer/abc.def",
+        "Gelemeyecek misin? Yerini buradan geri bırakabilirsin: https://matchtime.ai/play/offer/abc.def",
       ].join("\n"),
     );
     expect(bookingConfirmLines("tr", { ...FULL, giveBack: { kind: "reply-out" } })[3]).toBe(
-      "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen buraya *YOKUM* yaz.",
+      "Gelemeyecek misin? Buraya *YOKUM* yazabilirsin.",
     );
     expect(bookingConfirmText("tr", { ...FULL, venue: null, address: null, mapUrl: null })).toContain("Sutton FC ile oynuyorsun: 15 Aralık Salı 21:30.\n");
   });
@@ -138,5 +138,26 @@ describe("bookingMapUrl", () => {
     );
     expect(bookingMapUrl({ mapUrl: null, address: null, venue: "Goals North Cheam" })).toBe("https://www.google.com/maps/search/?api=1&query=Goals+North+Cheam");
     expect(bookingMapUrl({ mapUrl: null, address: " ", venue: null })).toBeNull();
+  });
+});
+
+describe("bookedStillText: his DM was neither yes nor no while he holds the place (T624)", () => {
+  it("in: one reassuring line, the confirmation's day and time, no link", () => {
+    expect(bookedStillText("en", { club: "Sutton FC", kickoff: KICKOFF, bench: false })).toBe("👍 You're in for Tue 15 Dec, 21:30 with Sutton FC. See you there!");
+    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: false })).toBe("👍 Kadrodasın: Sutton FC, 15 Aralık Salı 21:30. Görüşmek üzere!");
+  });
+  it("bench: says he is on the bench and will hear if a place opens", () => {
+    expect(bookedStillText("en", { club: "Sutton FC", kickoff: KICKOFF, bench: true })).toBe(
+      "👍 You're on the bench for Tue 15 Dec, 21:30 with Sutton FC.",
+    );
+    expect(bookedStillText("tr", { club: "Sutton FC", kickoff: KICKOFF, bench: true })).toBe("👍 Yedektesin: Sutton FC, 15 Aralık Salı 21:30.");
+  });
+  it("no dashes, no links, no 'waiting list'", () => {
+    for (const lang of ["en", "tr"] as const)
+      for (const bench of [true, false]) {
+        const s = bookedStillText(lang, { club: "Sutton FC", kickoff: KICKOFF, bench });
+        expect(s).not.toMatch(DASHES);
+        expect(s).not.toMatch(/https?:|waiting list|bekleme listesi/i);
+      }
   });
 });

@@ -106,10 +106,22 @@ describe("replyAction: what is done with the reading", () => {
     expect(replyAction({ scope: { kind: "several", offers: [offer("a", "open"), offer("b", "open")] }, reading: sure("stop"), ...ok })).toEqual({ kind: "stop" });
   });
 
-  it("a place he took: a decline gives it back, a question or a yes gets its details", () => {
+  it("a place he took: a decline gives it back, a question gets its details, a yes the one 'you're in' line (T624)", () => {
     expect(replyAction({ scope: one("taken"), reading: sure("decline"), ...ok })).toEqual({ kind: "pull-out", offerId: "o" });
     expect(replyAction({ scope: one("taken"), reading: sure("question"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
-    expect(replyAction({ scope: one("taken"), reading: sure("accept"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: sure("accept"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
+  });
+
+  it("a place he took, and a neither, an unsure yes or an unsure 'play': the 'you're in' line, never a give-back link again (T624)", () => {
+    expect(replyAction({ scope: one("taken"), reading: sure("neither"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: unsure("neither"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: unsure("accept"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: unsure("play"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
+    // A plain DM from a club member is still left to his club.
+    expect(replyAction({ scope: one("taken"), reading: sure("neither"), ...ok, inAClub: true })).toEqual({ kind: "carry-on" });
+    // Unproved: a yes changes nothing, so the line is still fine; a no keeps the link (its page proves him).
+    expect(replyAction({ scope: one("taken"), reading: sure("accept"), ...ok, proved: false })).toEqual({ kind: "booked", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: sure("decline"), ...ok, proved: false })).toEqual({ kind: "fallback", offerId: "o" });
   });
 
   it("an ended offer: today's one line (that place has gone), whatever he says but stop", () => {
@@ -227,7 +239,7 @@ describe("replyAction: his own message with no live offer (T606, 14 Dec 2026)", 
   });
   it("with a live offer, 'play' shows that offer again (one) or asks which (several)", () => {
     expect(replyAction({ scope: one("open"), reading: sure("play"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
-    expect(replyAction({ scope: one("taken"), reading: sure("play"), ...ok })).toEqual({ kind: "facts", offerId: "o" });
+    expect(replyAction({ scope: one("taken"), reading: sure("play"), ...ok })).toEqual({ kind: "booked", offerId: "o" });
     const several: ReplyScope = { kind: "several", offers: [offer("a", "open", 1), offer("b", "open", 1)] };
     expect(replyAction({ scope: several, reading: sure("play"), ...ok })).toEqual({ kind: "which", offerIds: ["a", "b"] });
   });

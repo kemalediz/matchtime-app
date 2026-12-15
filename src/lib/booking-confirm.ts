@@ -7,7 +7,7 @@
  *   You're playing with <Club> on <Tue 15 Dec, 21:30>, at <Venue> (<address>). Map: <link>
  *   The team is expecting you, so please arrive 10 minutes early.
  *   [the caller's fee or first-game-free line, its words unchanged]
- *   Can't make it after all? Please give your place back here so someone else can play: <link>
+ *   Can't make it? You can give your place back here: <link>
  *
  * The caller adds its own footer (the manage link). A missing fact drops
  * only its own part: never "undefined" or empty brackets. Words:
@@ -56,6 +56,18 @@ export function bookingConfirmLines(lang: Lang, f: BookingConfirmFacts): string[
 
 export function bookingConfirmText(lang: Lang, f: BookingConfirmFacts): string {
   return bookingConfirmLines(lang, f).join("\n");
+}
+
+/**
+ * HE IS BOOKED, AND HIS DM WAS NEITHER YES NOR NO (Kemal, 15 Dec 2026,
+ * T624): one reassuring line with the confirmation's own day and time
+ * label, and no give-back or settings link (Erhan pasted his confirmation
+ * back and got a second give-back message).
+ */
+export function bookedStillText(lang: Lang, p: { club: string; kickoff: Date; bench: boolean }): string {
+  const c = bookingConfirmCopy(lang);
+  const words = { club: p.club, day: dayCommaTimeLabel(lang, p.kickoff) };
+  return p.bench ? c.still_bench(words) : c.still_in(words);
 }
 
 /** A Maps search for a place the club has not linked: its address, else its name. */
