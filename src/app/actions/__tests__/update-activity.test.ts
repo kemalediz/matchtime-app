@@ -77,6 +77,16 @@ vi.mock("@/lib/db", () => {
   return { db };
 });
 
+// The guests' change DM (T620) is its own module, tested there; here only
+// that the save calls it after the commit, with the games it moved.
+const hook = vi.hoisted(() => ({ calls: [] as Array<{ moved: Array<{ matchId: string; from: Date }>; inTx: boolean }> }));
+vi.mock("@/lib/guest-match-change", () => ({
+  tellGuestsGamesMoved: vi.fn(async (moved: Array<{ matchId: string; from: Date }>) => {
+    hook.calls.push({ moved, inTx: state.inTx });
+    return 0;
+  }),
+}));
+
 import { updateActivity } from "../activities";
 import { formatLondon, londonDateTimeToUtc, nextLondonKickoff } from "@/lib/london-time";
 
@@ -102,6 +112,7 @@ beforeEach(() => {
   state.games = [];
   state.matchUpdates = [];
   state.log = [];
+  hook.calls = [];
   auth.mockResolvedValue({ user: { id: "u-owner" } });
 });
 
@@ -187,6 +198,14 @@ describe("updateActivity: a new kickoff moves the games still to be played (Kema
     await updateActivity("a1", { ...EDIT, time: "21:15" });
     expect(state.matchUpdates.map((u) => [u.where.id, u.data.date])).toEqual(state.games.map((g) => [g.id, at2115(g.date)]));
     expect(state.log).toEqual(["activity (tx)", "match (tx)", "match (tx)"]);
+  });
+
+  it("the moved games' guests are told after the commit, each with the kickoff it had (T620)", async () => {
+    state.games = twoTuesdays();
+    await updateActivity("a1", { ...EDIT, time: "21:15" });
+    expect(hook.calls).toHaveLength(1);
+    expect(hook.calls[0].inTx).toBe(false);
+    expect(hook.calls[0].moved.map((m) => [m.matchId, m.from])).toEqual(state.games.map((g) => [g.id, g.date]));
   });
 
   it("the matches pages are refreshed, so they show the new time", async () => {

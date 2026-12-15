@@ -67,6 +67,7 @@ export type CancelResult =
 
 export { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
 import { NOT_PLAYED_KIND, notPlayedKey } from "./match-cancel-keys";
+import { GUEST_CHANGE_KIND } from "./guest-match-change-rules";
 import { AFTER_GAME_ORIGINS } from "./pool/club-invitation-rules";
 
 /**
@@ -236,6 +237,13 @@ export async function cancelMatchById(
  */
 async function stopAfterGame(matchId: string, now: Date): Promise<{ droppedJobs: number; ratingLinksSent: boolean; paidCount: number }> {
   const dropped = await db.botJob.deleteMany({ where: { matchId, sentAt: null } });
+  // A guest's change DMs not gone yet (T620): the partner guests' are
+  // BotJobs, deleted above; the others are platform jobs, cancelled here.
+  // (The send-time check drops them too; this tidies them now.)
+  const changeClaims = await db.sentNotification.findMany({ where: { matchId, kind: GUEST_CHANGE_KIND }, select: { key: true } });
+  if (changeClaims.length > 0) {
+    await cancelQueuedPlatformDms({ purposes: ["guest-match-change"], refIds: changeClaims.map((c) => c.key), reason: "the game did not happen", now });
+  }
   const invitations = await db.clubInvitation.findMany({
     // The pool's question and the guest's (review of 2c0fab5a, 5).
     where: { matchId, origin: { in: [...AFTER_GAME_ORIGINS] }, status: "open", playerYesAt: null, clubYesAt: null },

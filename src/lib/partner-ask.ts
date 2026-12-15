@@ -850,19 +850,29 @@ type MoveTx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
  * the sweep's. Returns how many followed.
  */
 export async function asksFollowMovedKickoff(tx: MoveTx, p: { matchId: string; askerOrgId: string; kickoff: Date }): Promise<number> {
+  return (await followMovedKickoffAsks(tx, p)).length;
+}
+
+/**
+ * The same, returning the ids of the asks that followed: a format switch
+ * that moves the kickoff (activity-format-switch.ts, T620) tells their
+ * guests the change DM does not cover the moved-game DM the sweep would
+ * have sent (`tellGuestsMoved`), since the sweep now finds nothing moved.
+ */
+export async function followMovedKickoffAsks(tx: MoveTx, p: { matchId: string; askerOrgId: string; kickoff: Date }): Promise<string[]> {
   const asks = await tx.partnerAsk.findMany({
     where: { matchId: p.matchId, status: { in: [...OPEN_ASK_STATUSES] } },
     select: { id: true, status: true, closesAt: true },
   });
-  if (asks.length === 0) return 0;
+  if (asks.length === 0) return [];
   const cutoff = (await loadPartnerAskSettings(p.askerOrgId))?.cutoffHours ?? PARTNER_ASK_CUTOFF_DEFAULT_HOURS;
-  let followed = 0;
+  const followed: string[] = [];
   for (const ask of asks) {
     const done = await tx.partnerAsk.updateMany({
       where: { id: ask.id, status: ask.status, closesAt: ask.closesAt },
       data: askWindows(p.kickoff, cutoff),
     });
-    followed += done.count;
+    if (done.count > 0) followed.push(ask.id);
   }
   return followed;
 }

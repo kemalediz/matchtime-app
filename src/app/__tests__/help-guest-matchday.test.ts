@@ -18,11 +18,11 @@ const DASHES = /[–—]/;
 
 const WHEN_EN = "It goes at 17:00 on match day (the evening before for a game before 18:00), or later if the club has quiet hours then.";
 const WHEN_TR = "Hatırlatma maç günü saat 17:00'de (18:00'den önceki maçlarda bir önceki akşam) gider; kulübün o saatte sessiz saatleri varsa daha sonra.";
-/** The updates after the reminder (8 Dec 2026): the team sheet, the kit reminder, the rating request. */
-const MORE_EN_A = " He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when your club sends one, and the rating request after the game.";
-const MORE_EN_P = " You also get the team sheet by DM when the teams are made and whenever they change before kickoff, the kit reminder when the club sends one, and the rating request after the game.";
-const MORE_TR_A = " Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.";
-const MORE_TR_P = " Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, kulüp gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alırsın.";
+/** The updates after the reminder (8 Dec 2026): the team sheet, the change DM (T620), the kit reminder, the rating request. */
+const MORE_EN_A = " He also gets the team sheet by DM when the teams are made and whenever they change before kickoff, a DM if the kickoff time or the format changes, the kit reminder when your club sends one, and the rating request after the game.";
+const MORE_EN_P = " You also get the team sheet by DM when the teams are made and whenever they change before kickoff, a DM if the kickoff time or the format changes, the kit reminder when the club sends one, and the rating request after the game.";
+const MORE_TR_A = " Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, maçın saati ya da formatı değişirse bunu, kulübünüz gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alır.";
+const MORE_TR_P = " Takımlar kurulunca ve maçtan önce her değiştiğinde takım listesini, maçın saati ya da formatı değişirse bunu, kulüp gönderiyorsa malzeme hatırlatmasını ve maçtan sonra puanlama isteğini de özelden alırsın.";
 
 describe("the web guides", () => {
   it("organiser guide: a guest is DMd a reminder with the fee when one is set, at 17:00 or later in quiet hours", () => {

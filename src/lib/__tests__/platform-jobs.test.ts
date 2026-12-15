@@ -38,6 +38,9 @@ vi.mock("../pool/dispatch", async (orig) => ({ ...(await orig<typeof import("../
 // The Cloud dispatcher's after() kick (Cloud API C4): only a cloud job rings it.
 const kick = vi.hoisted(() => ({ scheduleCloudDispatch: vi.fn() }));
 vi.mock("../cloud-api/kick", () => kick);
+// A guest's change DM is checked at send time (T620, review of 2dd9f081, 3).
+const guestChange = vi.hoisted(() => ({ guestChangePlatformJobVerdicts: vi.fn(async () => new Map<string, string>()) }));
+vi.mock("../guest-match-change", () => guestChange);
 
 import {
   BRIDGE_DMS_PER_POLL,
@@ -275,6 +278,26 @@ describe("planPlatformDispatch (pure)", () => {
 });
 
 describe("claimDuePlatformJobs: claim-on-dispatch", () => {
+  it("a guest's change DM no longer true is failed, never handed out; one held stays queued; one still true goes (T620)", async () => {
+    dbMock.platformJob.findMany.mockResolvedValue([
+      job({ id: "stale", purpose: "guest-match-change", refId: "k-stale" }),
+      job({ id: "held", purpose: "guest-match-change", refId: "k-held" }),
+      job({ id: "fresh", purpose: "guest-match-change", refId: "k-fresh" }),
+    ]);
+    guestChange.guestChangePlatformJobVerdicts.mockResolvedValueOnce(new Map([["stale", "drop"], ["held", "hold"], ["fresh", "send"]]));
+    dbMock.platformJob.updateMany.mockResolvedValue({ count: 1 });
+    const out = await claimDuePlatformJobs({ now: NOW });
+    expect(guestChange.guestChangePlatformJobVerdicts).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: "stale", refId: "k-stale" }), expect.objectContaining({ id: "held", refId: "k-held" }), expect.objectContaining({ id: "fresh", refId: "k-fresh" })],
+      { now: NOW },
+    );
+    expect(out.map((o) => o.id)).toEqual(["fresh"]);
+    expect(dbMock.platformJob.updateMany).toHaveBeenCalledWith({
+      where: { id: "stale", status: "queued", channel: "baileys" },
+      data: { status: "failed", failedAt: NOW, failReason: "cancelled: no longer true at send time" },
+    });
+  });
+
   it("claims each job with a compare-and-set on status queued, and returns only what it won", async () => {
     dbMock.platformJob.findMany.mockResolvedValue([job({ id: "a" }), job({ id: "b" })]);
     dbMock.platformJob.updateMany

@@ -185,6 +185,10 @@ export const PLATFORM_DM_PURPOSES = [
   "friend-not-booked",
   "friend-removed",
   "friend-out",
+  // A guest's game changed format or kickoff (T620, 14 Dec 2026): a pool,
+  // friend or organiser's guest, told once per change. Queued only by
+  // src/lib/guest-match-change.ts.
+  "guest-match-change",
 ] as const;
 export type PlatformDmPurpose = (typeof PLATFORM_DM_PURPOSES)[number];
 
@@ -447,6 +451,9 @@ export async function queuePlatformDm(args: {
   return { id: row.id, channel };
 }
 
+/** A guest's change DM (T620): checked again at send time. */
+const GUEST_CHANGE_PURPOSE = "guest-match-change";
+
 /** Codes, and the one template that may carry them (decision 4). */
 const CODE_PURPOSE = "otp";
 const CODE_TEMPLATE = "mt_code";
@@ -491,6 +498,9 @@ export const CANCELLABLE_DM_PURPOSES = [
   "club-invite-reply",
   // His own DM about games (T606): the club's round closed before it went.
   "pool-reply",
+  // A guest's game changed (T620): a newer change, or the game called off
+  // after a game, before it went.
+  "guest-match-change",
 ] as const;
 export type CancellableDmPurpose = (typeof CANCELLABLE_DM_PURPOSES)[number];
 
@@ -650,6 +660,8 @@ export interface PlatformJobRow {
   groupId: string | null;
   text: string | null;
   purpose: string;
+  /** Read for the send-time check of a guest's change DM (T620). */
+  refId?: string | null;
   createdAt: Date;
 }
 
@@ -765,11 +777,28 @@ export async function claimDuePlatformJobs(
       where: { ...due, purpose },
       orderBy: { createdAt: "asc" },
       take: DUE_READ_LIMIT,
-      select: { id: true, kind: true, phone: true, groupId: true, text: true, purpose: true, createdAt: true },
+      select: { id: true, kind: true, phone: true, groupId: true, text: true, purpose: true, refId: true, createdAt: true },
     }) as Promise<PlatformJobRow[]>;
   const [codes, others] = await Promise.all([read("otp"), read({ not: "otp" })]);
   const seen = new Set<string>();
-  const read0 = [...(codes ?? []), ...(others ?? [])].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  const readAll = [...(codes ?? []), ...(others ?? [])].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  if (readAll.length === 0) return [];
+  // A guest's change DM goes only while still true (T620, review of
+  // 2dd9f081, 3: held through quiet hours, the game may be off, he may have
+  // said OUT, or a newer change may have replaced it): dropped ones are
+  // failed here and never handed out; held ones (a failed check) wait.
+  const changeRows = readAll.filter((r) => r.purpose === GUEST_CHANGE_PURPOSE && r.kind === "dm");
+  const changeVerdicts = changeRows.length
+    ? await (await import("./guest-match-change")).guestChangePlatformJobVerdicts(changeRows, { now })
+    : new Map<string, string>();
+  for (const r of changeRows) {
+    if (changeVerdicts.get(r.id) !== "drop") continue;
+    await db.platformJob.updateMany({
+      where: { id: r.id, status: "queued", channel },
+      data: { status: "failed", failedAt: now, failReason: `${CANCELLED_REASON_PREFIX}no longer true at send time` },
+    });
+  }
+  const read0 = readAll.filter((r) => !(r.purpose === GUEST_CHANGE_PURPOSE && r.kind === "dm") || changeVerdicts.get(r.id) === "send");
   if (read0.length === 0) return [];
   // Pool offers (local player pool L5a, `pool/dispatch.ts`) are not
   // planned here: they take the poll's room LEFT after everything else,

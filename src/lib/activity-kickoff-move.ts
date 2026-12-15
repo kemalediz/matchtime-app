@@ -47,8 +47,12 @@
  * game by its slot and kickoff (match-slot.ts), and the moved game sits
  * exactly where they would put it, so no second game is made.
  *
- * NOTHING IS POSTED OR SENT. No BotJob, no SentNotification, no
- * PlatformJob is written here.
+ * NOTHING IS POSTED TO A GROUP. The one message: after the change commits,
+ * the guests of each moved game (not in the club's group) are told the new
+ * kickoff by DM (`guest-match-change.ts`, T620), by `moveOneGame` and
+ * `changeActivityKickoff` here and by the activity edit form
+ * (`tellGuestsGamesMoved`). `moveGamesWithActivity` itself, inside the
+ * caller's transaction, writes no message.
  */
 import { db } from "./db";
 import { activityUpdateData } from "./activity-update";
@@ -62,6 +66,7 @@ import {
 import { asksFollowMovedKickoff } from "./partner-ask";
 import { offersFollowMovedKickoff } from "./pool/round";
 import { computeFollowupDueAt } from "./tentative-followup";
+import { tellGuestsGamesMoved } from "./guest-match-change";
 
 type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
 
@@ -146,7 +151,7 @@ export async function moveOneGame(p: {
   toTime: string;
   now: Date;
 }): Promise<OneGameMoved> {
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx): Promise<OneGameMoved> => {
     const game = await tx.match.findFirst({
       where: { id: p.matchId, activity: { orgId: p.orgId }, status: { in: [...NOT_PLAYED_STATUSES] }, isHistorical: false },
       select: { id: true, date: true, attendanceDeadline: true, status: true },
@@ -159,6 +164,9 @@ export async function moveOneGame(p: {
     }
     return { moved: true, matchId: game.id, from: game.date, to: plan.kickoff };
   });
+  // Committed: its guests hear the new kickoff (T620). Never throws.
+  if (r.moved) await tellGuestsGamesMoved([r], p.now);
+  return r;
 }
 
 export type ActivityKickoffChanged =
@@ -181,7 +189,7 @@ export async function changeActivityKickoff(p: {
   time?: string;
   now: Date;
 }): Promise<ActivityKickoffChanged> {
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx): Promise<ActivityKickoffChanged> => {
     const activity = await tx.activity.findFirst({
       where: { id: p.activityId, orgId: p.orgId },
       select: { id: true, name: true, dayOfWeek: true, time: true, feeSplitTotal: true, venue: true },
@@ -203,4 +211,7 @@ export async function changeActivityKickoff(p: {
     const games = await moveGamesWithActivity(tx, { activityId: activity.id, orgId: p.orgId, before, after, now: p.now });
     return { ok: true, activityName: activity.name, before, after, ...games };
   });
+  // Committed: the moved games' guests hear the new kickoff (T620).
+  if (r.ok) await tellGuestsGamesMoved(r.moved, p.now);
+  return r;
 }

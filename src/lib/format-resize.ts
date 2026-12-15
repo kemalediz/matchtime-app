@@ -245,7 +245,16 @@ export async function resizeMatch(p: {
       const key = formatUpSettledKey(match.id, places);
       await tx.sentNotification.upsert({ where: { key }, create: { key, kind: "format-up-settled", matchId: match.id }, update: {} });
     }
-    return { kind: "switched" as const, ...done, teamsCleared: teamsCleared > 0, was, free, confirmedAfter };
+    return {
+      kind: "switched" as const,
+      ...done,
+      teamsCleared: teamsCleared > 0,
+      was,
+      free,
+      confirmedAfter,
+      // Where each player stood before, for the guests' change DM.
+      statusesBefore: new Map(rows.map((r) => [r.userId, r.status as string])),
+    };
   });
 
   if (moved.kind === "gone") return none("format-too-late", c.tooLate);
@@ -318,6 +327,12 @@ export async function resizeMatch(p: {
     loadMonthlyWeek,
     groupList: p.groupList !== false,
   });
+
+  // The guests are not in the group: each one whose place did not move
+  // hears the new size by DM (T620); a guest moved above has his DM.
+  // Never throws.
+  const { tellGuestsMatchChanged } = await import("./guest-match-change");
+  await tellGuestsMatchChanged({ matchId: match.id, before: { kickoff: match.date, maxPlayers: moved.was, statuses: moved.statusesBefore }, now });
 
   const said = (teamsCleared: boolean) =>
     c.switched({

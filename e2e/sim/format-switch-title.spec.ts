@@ -86,3 +86,26 @@ test("in Turkish: \"7'ye 7 futbol\" becomes \"8'e 8 futbol\"", async ({ request,
   for (const t of titled) expect(t).toContain("8'e 8 futbol");
   expect(posts.join("\n")).not.toContain("7'ye 7");
 });
+
+/**
+ * T620 (14 Dec 2026): a guest is not in the group, so the switch is told to
+ * him by DM. Noah plays as a pool guest and keeps his place (7 to 8 a side
+ * benches nobody); Quinn moves up from the bench (the switch's own DM is
+ * his); members hear the group post only.
+ */
+test("a guest still in hears the new size by DM; members and a guest the switch moved do not", async ({ request, db }) => {
+  const g = await sevenASide(request, db, "Football 7-a-side", "en");
+  const noah = g.player("noah");
+  const quinn = g.player("quinn");
+  await db.run(`UPDATE "Membership" SET "guestVia" = 'pool', "guestMatchId" = $3 WHERE "orgId" = $1 AND "userId" IN ($2, $4)`, [g.orgId, noah.userId, g.matchId, quinn.userId]);
+  const sw = await g.post("alice", SWITCH, { route: "admin_ops", facts: switchFacts, tag: true });
+  expect(sw.intent, JSON.stringify(sw.raw)).toBe("format-switched");
+
+  const dms = await db.all<{ phone: string; text: string }>(`SELECT phone, text FROM "PlatformJob" WHERE purpose = 'guest-match-change' AND "refId" LIKE $1`, [`${g.matchId}:%`]);
+  expect(dms.map((d) => d.phone)).toEqual([noah.phone!.replace(/^\+/, "")]);
+  expect(dms[0].text).toContain("is now *8-a-side* (was 7-a-side), still at");
+  expect(dms[0].text).toContain("You're still in ✅ The team is expecting you, so please arrive 10 minutes early.");
+  // The same switch again changes nothing, so nothing more is sent.
+  await g.post("alice", SWITCH, { route: "admin_ops", facts: switchFacts, tag: true });
+  expect((await db.all(`SELECT id FROM "PlatformJob" WHERE purpose = 'guest-match-change' AND "refId" LIKE $1`, [`${g.matchId}:%`])).length).toBe(1);
+});

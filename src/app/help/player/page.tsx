@@ -320,7 +320,8 @@ export default function PlayerGuidePage() {
         time, the venue and the fee, when one is set. It goes at 17:00 on match
         day (the evening before for a game before 18:00), or later if the club
         has quiet hours then. You also get the team sheet by DM when the teams
-        are made and whenever they change before kickoff, the kit reminder
+        are made and whenever they change before kickoff, a DM if the kickoff
+        time or the format changes, the kit reminder
         when the club sends one, and the rating request after the game.
       </p>
 
