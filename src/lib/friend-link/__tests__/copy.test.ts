@@ -56,7 +56,7 @@ describe("friendBookedDm", () => {
         "The team is expecting you, so please arrive 10 minutes early.\n" +
         "Shane brought you in.\n" +
         "Fee: £6, asked of you after the game.\n" +
-        "Can't make it after all? Please give your place back here so someone else can play: https://m.ai/p\n\n" +
+        "Can't make it? You can give your place back here: https://m.ai/p\n\n" +
         "You're now in the MatchTime player pool too, so you'll hear about other games near you.\n\nYour settings: https://m.ai/s",
     );
   });
@@ -67,7 +67,7 @@ describe("friendBookedDm", () => {
         "Takım seni bekliyor, lütfen 10 dakika erken gel.\n" +
         "Seni Shane getirdi.\n" +
         "Ücret: maç başı ödeyen oyuncu olarak £7, maçtan sonra senden istenecek.\n" +
-        "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen yerini buradan geri bırak: https://m.ai/p\n\nAyarların: https://m.ai/s",
+        "Gelemeyecek misin? Yerini buradan geri bırakabilirsin: https://m.ai/p\n\nAyarların: https://m.ai/s",
     );
   });
   it("in, no address and no linked place: a Maps search of the venue, no brackets", () => {

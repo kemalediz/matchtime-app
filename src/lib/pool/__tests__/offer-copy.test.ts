@@ -155,7 +155,7 @@ describe("after he says yes", () => {
           `You're playing with FNF on Fri 30 Oct, 20:30, at Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Map: ${FACTS.mapUrl}`,
           "The team is expecting you, so please arrive 10 minutes early.",
           "The match fee is £6. You'll get a pay link after the game.",
-          `Can't make it after all? Please give your place back here so someone else can play: ${LINKS.tapLink}`,
+          `Can't make it? You can give your place back here: ${LINKS.tapLink}`,
         ].join("\n"),
         `You get these because you joined the MatchTime player pool. Stop or change them: ${LINKS.manageLink}`,
       ].join("\n\n"),
@@ -165,7 +165,7 @@ describe("after he says yes", () => {
     const text = poolPlacedText("tr", { ...placed, bench: false });
     expect(text).toMatch(/^✅ Yerin kesinleşti!\nFNF ile oynuyorsun: 30 Ekim Cuma 20:30, Goals North Cheam \(Cheam Common Rd, Worcester Park KT4 8RH\)\. Harita: /);
     expect(text).toContain("Maç ücreti £6. Maçtan sonra ödeme bağlantısı gelecek.");
-    expect(text).toContain(`yerini buradan geri bırak: ${LINKS.tapLink}`);
+    expect(text).toContain(`Yerini buradan geri bırakabilirsin: ${LINKS.tapLink}`);
   });
   it("in, no address and no linked place: a Maps search of the venue; no brackets", () => {
     const text = poolPlacedText("en", { ...placed, bench: false, address: null, mapUrl: null });
@@ -180,7 +180,7 @@ describe("after he says yes", () => {
   });
   it("his first game at a club that gives it free (T606): said, and no fee line", () => {
     const text = poolPlacedText("en", { ...placed, bench: false, firstGameFree: true });
-    expect(text).toContain("arrive 10 minutes early.\n🎁 It's your first game here, so it's free.\nCan't make it after all?");
+    expect(text).toContain("arrive 10 minutes early.\n🎁 It's your first game here, so it's free.\nCan't make it?");
     expect(text).not.toMatch(/match fee/);
     expect(poolPlacedText("tr", { ...placed, bench: false, firstGameFree: true })).toContain("Burada ilk maçın, bu yüzden ücretsiz.");
   });

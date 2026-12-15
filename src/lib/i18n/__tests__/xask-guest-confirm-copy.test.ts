@@ -38,7 +38,7 @@ describe("guestBookingConfirmText (T613: first come, and picked)", () => {
         "You're playing with Sutton Football Club on Tue 8 Dec, 21:30, at Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Map: https://maps.example/gnc",
         "The team is expecting you, so please arrive 10 minutes early.",
         "£8 a game, pay link after the game.",
-        "Can't make it after all? Please reply *OUT* here so someone else can play.",
+        "Can't make it? You can reply *OUT* here.",
       ].join("\n"),
     );
   });
@@ -50,7 +50,7 @@ describe("guestBookingConfirmText (T613: first come, and picked)", () => {
   it("EN: no fee known: no price and no pay link, even when the club collects", () => {
     const s = guestBookingConfirmText("en", { ...GAME, fee: null, ...ALL });
     expect(s).not.toMatch(/£|pay link/);
-    expect(s).toContain("arrive 10 minutes early.\nCan't make it after all?");
+    expect(s).toContain("arrive 10 minutes early.\nCan't make it?");
   });
 
   it("EN: his DM OUT would not reach this match: no give-back line", () => {
@@ -75,7 +75,7 @@ describe("guestBookingConfirmText (T613: first come, and picked)", () => {
         "Sutton Football Club ile oynuyorsun: 8 Aralık Salı 21:30, Goals North Cheam (Cheam Common Rd, Worcester Park KT4 8RH). Harita: https://maps.example/gnc",
         "Takım seni bekliyor, lütfen 10 dakika erken gel.",
         "Maç başı £8, ödeme bağlantısı maçtan sonra gelecek.",
-        "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen buraya *YOKUM* yaz.",
+        "Gelemeyecek misin? Buraya *YOKUM* yazabilirsin.",
       ].join("\n"),
     );
     expect(guestBookingConfirmText("tr", { ...GAME, fee: "£8", ...NONE })).toContain("\nMaç başı £8.");

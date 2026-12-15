@@ -34,7 +34,7 @@ scenarios("saying yes to a pool offer", () => {
     const sent = await pool.collect();
     pool.expectSent(sent, [
       { to: "fnf.hq", channel: "hq", text: /^🙋 Ali K from the MatchTime player pool took a place for \w{3} \d+ \w{3}, 20:00\. New to MatchTime\.$/ },
-      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on [\s\S]*\nCan't make it after all\? Please give your place back here so someone else can play: https?:\/\/\S+\/play\/offer\// },
+      { to: "ali", channel: "dm", purpose: "pool-placed", text: /^✅ Your place is confirmed!\nYou're playing with FNF on [\s\S]*\nCan't make it\? You can give your place back here: https?:\/\/\S+\/play\/offer\// },
     ]);
     pool.expectNoLeaks(ali.phoneVariants(), { to: ["fnf.hq"] });
     pool.expectNoLeaks(fnf.secrets(), { to: ["ali"] });

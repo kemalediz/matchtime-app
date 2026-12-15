@@ -5,7 +5,7 @@
  * the reader is asked at all, and that each answer goes through the tap
  * link's own writers, with every line rate-limited.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMock = vi.hoisted(() => ({
   poolProfile: { findUnique: vi.fn(), updateMany: vi.fn() },
@@ -22,7 +22,7 @@ vi.mock("../../db", () => ({ db: dbMock }));
 vi.mock("../../ai-budget", () => ({ withOrgAiBudget: (_k: string, fn: () => Promise<unknown>) => fn(), onboardingUserKey: (id: string) => `onboarding-user:${id}` }));
 const queue = vi.hoisted(() => ({ queuePlatformDm: vi.fn() }));
 vi.mock("../../platform-jobs", () => queue);
-vi.mock("../links", () => ({ buildPoolManageLink: async () => "https://m/r/x" }));
+vi.mock("../links", () => ({ buildPoolManageLink: async () => "https://m/r/x", buildSignedPoolLink: async (_u: string, p: string) => `https://m${p}` }));
 const reader = vi.hoisted(() => ({ readPoolReply: vi.fn() }));
 vi.mock("../reply-reader", () => reader);
 const writers = vi.hoisted(() => ({ acceptOffer: vi.fn(), declineOffer: vi.fn(), pullOutOfOffer: vi.fn() }));
@@ -216,6 +216,99 @@ describe("each answer goes through the tap link's own writers", () => {
   it("never throws: a failed read is the route carrying on", async () => {
     dbMock.poolOffer.findMany.mockRejectedValue(new Error("db down"));
     expect(await answerPoolOfferReply({ ...fromHim, text: "yes" })).toBeNull();
+  });
+});
+
+describe("booked, and his DM is neither yes nor no (Kemal, 15 Dec 2026, T624)", () => {
+  // He took the offer and holds the place (CONFIRMED, or BENCH).
+  const takenOffer = { ...newOffer, outcome: "accepted" };
+  const holds = (status: "CONFIRMED" | "BENCH") => {
+    dbMock.attendance.findMany.mockResolvedValue([{ matchId: "m-new", status }]);
+  };
+  beforeEach(() => {
+    dbMock.poolOffer.findMany.mockResolvedValue([takenOffer]);
+    dbMock.membership.count.mockResolvedValue(1);
+  });
+
+  it("in: one 'you're in' line with the club and day, no give-back or settings link", async () => {
+    holds("CONFIRMED");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "👍 You're in for Tue 27 Oct, 20:00 with Newer FC" })).toBe("pool-reply-booked");
+    expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
+    expect(queue.queuePlatformDm.mock.calls[0][0].refId).toBe("new");
+  });
+  it("bench: the bench line", async () => {
+    holds("BENCH");
+    expect(await answerPoolOfferReply({ ...fromHim, text: "ok" })).toBe("pool-reply-booked");
+    expect(texts()).toEqual(["👍 You're on the bench for Tue 27 Oct, 20:00 with Newer FC. I'll message you if a place opens up."]);
+  });
+  it("Turkish: the Turkish line", async () => {
+    holds("CONFIRMED");
+    dbMock.poolProfile.findUnique.mockResolvedValue({ status: "active", language: "tr", user: { phoneNumber: `+${HIS}` } });
+    await answerPoolOfferReply({ ...fromHim, text: "tamam" });
+    expect(texts()).toEqual(["👍 Maçtasın: Newer FC, 27 Ekim Salı 20:00. Görüşmek üzere!"]);
+  });
+  it("once per place: a second neither is left to the route", async () => {
+    holds("CONFIRMED");
+    dbMock.sentNotification.create.mockRejectedValue(new Error("unique"));
+    expect(await answerPoolOfferReply({ ...fromHim, text: "ok" })).toBeNull();
+    expect(queue.queuePlatformDm).not.toHaveBeenCalled();
+  });
+  it("an open offer (not booked) keeps the tap link line", async () => {
+    dbMock.poolOffer.findMany.mockResolvedValue([newOffer]);
+    dbMock.membership.count.mockResolvedValue(0);
+    expect(await answerPoolOfferReply({ ...fromHim, text: "hmm" })).toBe("pool-offer-tap-link");
+    expect(texts()[0]).toMatch(/^To answer the offer, tap the link: /);
+  });
+  it("a 'can't make it' from a number not proved his keeps the link (nothing given back)", async () => {
+    holds("CONFIRMED");
+    reading("decline");
+    expect(await answerPoolOfferReply({ ...fromHim, phone: "447700900222", text: "can't make it" })).toBe("pool-offer-tap-link");
+    expect(writers.pullOutOfOffer).not.toHaveBeenCalled();
+  });
+
+  describe("a friend link's booked place", () => {
+    const link = {
+      id: "fl1",
+      orgId: "org-new",
+      matchId: "m-new",
+      org: { name: "Newer FC" },
+      match: { date: live.date, status: live.status, isHistorical: false },
+    };
+    beforeEach(() => {
+      dbMock.poolOffer.findMany.mockResolvedValue([]);
+      dbMock.friendLink.findMany.mockResolvedValue([link] as never);
+      dbMock.platformJob.findMany.mockImplementation(async ({ where }: { where: { purpose?: string } }) =>
+        where.purpose === "friend-booked"
+          ? [{ refId: "friend-booked:fl1", waMessageId: "wa-fl", text: "✅ Your place is confirmed!", phone: HIS, sentAt: new Date(NOW.getTime() - 3600_000), createdAt: NOW }]
+          : [],
+      );
+    });
+    afterEach(() => {
+      dbMock.friendLink.findMany.mockImplementation(async () => []);
+    });
+
+    it("in: the 'you're in' line, not the give-back link", async () => {
+      holds("CONFIRMED");
+      expect(await answerPoolOfferReply({ ...fromHim, text: "✅ Your place is confirmed! You're playing with Newer FC" })).toBe("pool-reply-booked");
+      expect(texts()).toEqual(["👍 You're in for Tue 27 Oct, 20:00 with Newer FC. See you there!"]);
+      expect(queue.queuePlatformDm.mock.calls[0][0].refId).toBe("friend:fl1");
+    });
+    it("bench: the bench line", async () => {
+      holds("BENCH");
+      expect(await answerPoolOfferReply({ ...fromHim, text: "cheers" })).toBe("pool-reply-booked");
+      expect(texts()[0]).toMatch(/^👍 You're on the bench for /);
+    });
+    it("a place no longer held: never the 'you're in' line (today's behaviour)", async () => {
+      dbMock.attendance.findMany.mockResolvedValue([]);
+      expect(await answerPoolOfferReply({ ...fromHim, text: "hmm", quotedId: "wa-fl" })).not.toBe("pool-reply-booked");
+      expect(texts().some((t) => t.startsWith("👍"))).toBe(false);
+    });
+    it("a sure question about a held place keeps the link line (only a neither changes)", async () => {
+      holds("CONFIRMED");
+      reading("question");
+      expect(await answerPoolOfferReply({ ...fromHim, text: "where is it?" })).toBe("pool-offer-tap-link");
+      expect(texts()[0]).toMatch(/^To give your place back, open your link: /);
+    });
   });
 });
 

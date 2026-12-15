@@ -10,7 +10,9 @@ export const bookingConfirmTr: BookingConfirmStrings = {
   head: "✅ Yerin kesinleşti!",
   playing: (p) => `${p.club} ile oynuyorsun: ${p.day}${p.where ? `, ${p.where}` : ""}.${p.map ? ` Harita: ${p.map}` : ""}`,
   arrive: "Takım seni bekliyor, lütfen 10 dakika erken gel.",
-  give_back_link: (p) => `Gelemeyecek misin? Başka biri oynayabilsin diye lütfen yerini buradan geri bırak: ${p.link}`,
-  give_back_out: "Gelemeyecek misin? Başka biri oynayabilsin diye lütfen buraya *YOKUM* yaz.",
+  give_back_link: (p) => `Gelemeyecek misin? Yerini buradan geri bırakabilirsin: ${p.link}`,
+  give_back_out: "Gelemeyecek misin? Buraya *YOKUM* yazabilirsin.",
+  still_in: (p) => `👍 Maçtasın: ${p.club}, ${p.day}. Görüşmek üzere!`,
+  still_bench: (p) => `👍 Yedektesin: ${p.club}, ${p.day}. Bir yer açılırsa sana yazarım.`,
   guest_fee: (p) => `Maç başı ${p.fee}${p.payLink ? ", ödeme bağlantısı maçtan sonra gelecek" : ""}.`,
 };

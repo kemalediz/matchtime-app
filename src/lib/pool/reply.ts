@@ -54,6 +54,7 @@ import { sameWhatsAppMessage } from "../quoted-message";
 import { acceptOffer, declineOffer, pullOutOfOffer } from "./accept";
 import { buildPoolManageLink, buildSignedPoolLink } from "./links";
 import { pullOutOfFriendPlace } from "../friend-link/withdraw";
+import { bookedStillText } from "../booking-confirm";
 import { friendLinkPath } from "../friend-link/token";
 import { friendLinkCopy } from "../i18n/friend-link";
 import { applyManageAction } from "./manage";
@@ -91,6 +92,9 @@ type Env = Record<string, string | undefined>;
 
 export type PoolReplyAnswer =
   | "pool-offer-tap-link"
+  /** Booked (in or on the bench) and his DM was neither yes nor no: one
+   *  "you're in" line, no links (T624). */
+  | "pool-reply-booked"
   | "pool-offer-gone"
   | "pool-reply-accept"
   | "pool-reply-decline"
@@ -465,6 +469,7 @@ async function act(action: ReplyAction, c: ActCtx): Promise<PoolReplyAnswer> {
     case "fallback": {
       // Today's (L5a) line: "tap the link" while live, "gone" once ended.
       const o = offerOf(action.offerId);
+      if (bookedNeither(o, c)) return answerBooked(o, c);
       const kind = o.state === "ended" ? "pool-offer-gone" : "pool-offer-tap-link";
       if (!(await once(`pool-reply:${o.id}:${kind}`))) return null;
       await send(kind === "pool-offer-gone" ? poolReplyGoneText(c.lang, { club: o.club, manageLink: await manage() }) : poolReplyTapText(c.lang, { tapLink: tapLink(o.id), manageLink: await manage() }), o.id);
@@ -572,8 +577,32 @@ async function actOnFriendPlace(action: ReplyAction, linkId: string, c: ActCtx):
     await pullOutOfFriendPlace({ linkId, userId: c.userId, now: c.now, via: "dm" });
     return "pool-reply-pull-out";
   }
+  const place = c.offers.find((o) => o.id === `${FRIEND_PREFIX}${linkId}`);
+  if (action.kind === "fallback" && place && bookedNeither(place, c)) return answerBooked(place, c);
   if (!(await once(`pool-reply:friend:${linkId}:tap`))) return null;
   const link = await buildSignedPoolLink(c.userId, friendLinkPath(linkId));
   await queuePlatformDm({ phone: c.phone, text: [friendLinkCopy(c.lang).reply_tap({ link }), friendLinkCopy(c.lang).footer({ link: await buildPoolManageLink(c.userId) })].join("\n\n"), purpose: "pool-reply", refId: `friend:${linkId}` });
   return "pool-offer-tap-link";
+}
+
+/**
+ * BOOKED, AND HIS DM IS NEITHER YES NOR NO (Kemal, 15 Dec 2026, T624): he
+ * holds the place (a pool offer he took, or a friend link's place), so the
+ * fallback is one reassuring line with the club, day and time, and no
+ * give-back or settings link. Erhan pasted his own confirmation back and
+ * got a second give-back message. Only a "neither" reading: a "can't make
+ * it" from a number not proved his still gets the link (its page proves
+ * him), and an open or ended offer keeps today's line.
+ */
+function bookedNeither(o: LoadedReplyOffer, c: ActCtx): boolean {
+  return o.state === "taken" && c.reading.intent === "neither";
+}
+
+async function answerBooked(o: LoadedReplyOffer, c: ActCtx): Promise<PoolReplyAnswer> {
+  const held = await db.attendance.findMany({ where: { userId: c.userId, matchId: o.matchId, status: { in: ["CONFIRMED", "BENCH"] } }, select: { status: true } });
+  if (held.length === 0) return null;
+  if (!(await once(`pool-reply:${o.id}:booked`))) return null;
+  const bench = held.every((h) => h.status === "BENCH");
+  await queuePlatformDm({ phone: c.phone, text: bookedStillText(c.lang, { club: o.club, kickoff: o.kickoff, bench }), purpose: "pool-reply", refId: o.id });
+  return "pool-reply-booked";
 }
