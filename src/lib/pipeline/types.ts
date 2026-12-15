@@ -1791,8 +1791,19 @@ export type SpeechIntent =
    * shipped path already has the right answer for this
    * (`route.ts:3711-3714`, "do NOT auto-generate"); this is that answer,
    * as an intent, so the empty post cannot be composed at all.
+   *
+   * `byOrganiser` (T629, 15 Dec 2026): making the teams is an
+   * organiser's alone, so an organiser (OWNER or ADMIN) is told how to
+   * make them and a player that the organiser will share them.
    */
-  | { kind: "teams_not_generated"; messageId: string }
+  | { kind: "teams_not_generated"; messageId: string; byOrganiser: boolean }
+  /**
+   * A player (anyone who is not an OWNER or ADMIN of the club, or a sender
+   * MatchTime could not place) asked MatchTime to make or remake the
+   * teams. Nothing is written and the balancer does not run (T629, Kemal,
+   * 15 Dec 2026: making the teams is admin-only, in every club).
+   */
+  | { kind: "teams_organisers_only"; messageId: string }
   | { kind: "score_ack"; messageId: string; red: number; yellow: number }
   /** A recorded result was changed: says the old one and the new one. */
   | {

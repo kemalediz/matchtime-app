@@ -30,6 +30,8 @@ import type { EngineResult, Route, SquadState } from "../pipeline/types";
 import type { OrgFeatures } from "../org-features";
 import type { PersonPick, PersonPicker, WhoRequest } from "../pipeline/who-is-who";
 import { NOW, fullName, world, type WorldOpts } from "../pipeline/__tests__/helpers";
+import { en } from "../i18n/strings.en";
+import { tr } from "../i18n/strings.tr";
 import {
   runTeamOpsBatch,
   describeTeamOpsBatch,
@@ -294,17 +296,130 @@ describe("a tagged generate request builds and posts the teams", () => {
     expect([...res.outcomes.values()][0].action).toBe("generate_teams");
   });
 
-  it("does not require the sender to be an admin — any tagged member may ask", async () => {
-    // The shipped path has no admin check (`route.ts:3552`). Adding one
-    // here would be a regression dressed as caution.
-    const { model } = stubModel({ [GEN]: teamsFacts() });
-    const r = recorder(model, squadWorld());
+  // T629 (Kemal, 15 Dec 2026): making the teams is ADMIN-ONLY, in every
+  // club. The same notion of organiser the clear uses: OWNER or ADMIN of
+  // the club, the roster's `isAdmin` (load-state.ts).
+  it("refuses a player's generate: one line, no balancer, no name lookup, nothing written", async () => {
+    const { model, calls } = stubModel({ [GEN]: teamsFacts({ includeRefs: ["Zair"] }) });
+    const identify = vi.fn();
+    const r = recorder(model, squadWorld(), { identify: identify as unknown as PersonPicker });
     const res = await run({
       messages: [msg({ body: GEN, senderUserId: "u-zair", senderName: fullName("zair") })],
       deps: r.deps,
     });
     expect(res.ownedIds.size).toBe(1);
+    expect(r.generated).toEqual([]);
+    expect(r.confirmed).toEqual([]);
+    expect(identify).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1); // the extractor read it; nothing else ran
+    const out = [...res.outcomes.values()][0];
+    expect(out.reply).toBe(en.teams_generate_organisers_only);
+    expect(out.react).toBeNull();
+    expect(out.intent).toBe("generate_teams_refused");
+    expect(out.action).toBe("generate-teams-refused");
+    expect(out.teamsGenerated).toBe(false);
+    expect(res.generatedMatchId).toBeNull();
+  });
+
+  it("refuses a sender MatchTime could not place (no member id)", async () => {
+    const { model } = stubModel({ [GEN]: teamsFacts() });
+    const r = recorder(model, squadWorld());
+    const res = await run({ messages: [msg({ body: GEN, senderUserId: null })], deps: r.deps });
+    expect(r.generated).toEqual([]);
+    expect([...res.outcomes.values()][0].reply).toBe(en.teams_generate_organisers_only);
+  });
+
+  it("says the refusal in the club's language", async () => {
+    const { model } = stubModel({ [GEN]: teamsFacts() });
+    const state = squadWorld();
+    const r = recorder(model, { ...state, features: { ...state.features, language: "tr" } });
+    const res = await run({ messages: [msg({ body: GEN, senderUserId: "u-zair" })], deps: r.deps });
+    expect([...res.outcomes.values()][0].reply).toBe(tr.teams_generate_organisers_only);
+  });
+
+  it("in a club whose organisers post the list and teams, a player's refusal is their line (review of 7b13f781)", async () => {
+    const { model } = stubModel({ [GEN]: teamsFacts() });
+    const r = recorder(model, squadWorld({ features: { listAnnouncer: "organisers" } }));
+    const res = await run({ messages: [msg({ body: GEN, senderUserId: "u-zair" })], deps: r.deps });
+    expect(r.generated).toEqual([]);
+    expect([...res.outcomes.values()][0].reply).toBe("The organisers will post the teams.");
+  });
+
+  it("teams already made: a player's 'regenerate' is refused as a remake (review of 7b13f781)", async () => {
+    const { model } = stubModel({ [GEN]: teamsFacts() });
+    const r = recorder(model, squadWorld({ teams: { kemal: "RED", elvin: "YELLOW" } }));
+    const res = await run({ messages: [msg({ body: GEN, senderUserId: "u-zair" })], deps: r.deps });
+    expect(r.generated).toEqual([]);
+    expect([...res.outcomes.values()][0].reply).toBe(en.teams_regenerate_organisers_only);
+  });
+
+  it("teams made: a player's 'regenerate, keep Dan and Leo apart' refuses the remake and still applies the keep-apart, in one reply", async () => {
+    const BODY = "@Match Time regenerate the teams, keep Sait and Abid apart";
+    const { model } = stubModel({ [BODY]: teamsFacts({ apart: [["Sait", "Abid"]], swaps: [{ personRef: "Sait", team: "RED" }], includeRefs: ["Zair"] }) });
+    const applySwap = vi.fn(async () => ({ kind: "applied" as const, reply: "KEEP DONE", logReason: "keep applied" }));
+    const r = recorder(model, squadWorld({ teams: { sait: "RED", abid: "RED" } }), { applySwap });
+    const res = await run({ messages: [msg({ body: BODY, senderUserId: "u-zair", senderName: fullName("zair") })], deps: r.deps });
+    expect(r.generated).toEqual([]);
+    expect(r.confirmed).toEqual([]);
+    expect(applySwap).toHaveBeenCalledTimes(1);
+    const call = (applySwap.mock.calls[0] as unknown as [{ facts: { apart?: string[][]; swaps: unknown[]; moves?: unknown[] }; organiser?: boolean }])[0];
+    // Only the keep-apart is applied: the build's side pins and includes are not.
+    expect(call.facts.apart).toEqual([["Sait", "Abid"]]);
+    expect(call.facts.swaps).toEqual([]);
+    expect(call.organiser).toBe(false);
+    expect(res.outcomes.size).toBe(1);
+    const out = [...res.outcomes.values()][0];
+    expect(out.reply).toBe(`${en.teams_regenerate_organisers_only}\n\nKEEP DONE`);
+    expect(out.react).toBe("✅");
+    expect(out.teamsGenerated).toBe(false);
+  });
+
+  it("no teams yet: a player's 'make the teams, keep Dan and Leo apart' is refused and nothing else is tried", async () => {
+    const BODY = "@Match Time make the teams, keep Sait and Abid apart";
+    const { model } = stubModel({ [BODY]: teamsFacts({ apart: [["Sait", "Abid"]] }) });
+    const applySwap = vi.fn();
+    const r = recorder(model, squadWorld(), { applySwap });
+    const res = await run({ messages: [msg({ body: BODY, senderUserId: "u-zair" })], deps: r.deps });
+    expect(applySwap).not.toHaveBeenCalled();
+    expect([...res.outcomes.values()][0].reply).toBe(en.teams_generate_organisers_only);
+  });
+
+  it("a swap is told who asked: an organiser or a player (review of 7b13f781)", async () => {
+    const SWAP = "@Match Time swap Sait and Abid";
+    const { model } = stubModel({ [SWAP]: teamsFacts({ action: "swap", moves: ["Sait", "Abid"] }) });
+    const applySwap = vi.fn(async () => ({ kind: "refused" as const, reply: "no", logReason: "x" }));
+    const r = recorder(model, squadWorld(), { applySwap });
+    await run({ messages: [msg({ body: SWAP, senderUserId: "u-kemal" })], deps: r.deps });
+    await run({ messages: [msg({ body: SWAP, senderUserId: "u-zair" })], deps: r.deps });
+    const flags = applySwap.mock.calls.map((c) => (c as unknown as [{ organiser?: boolean }])[0].organiser);
+    expect(flags).toEqual([true, false]);
+  });
+
+  it("an ADMIN (not only the owner) still makes them", async () => {
+    const { model } = stubModel({ [GEN]: teamsFacts() });
+    const r = recorder(model, squadWorld());
+    const res = await run({
+      messages: [msg({ body: GEN, senderUserId: "u-elvin", senderName: fullName("elvin") })],
+      deps: r.deps,
+    });
     expect(r.generated).toHaveLength(1);
+    expect([...res.outcomes.values()][0].teamsGenerated).toBe(true);
+  });
+
+  it("a player's refused request does not stop an organiser's in the same batch", async () => {
+    const ADMIN_GEN = "@Match Time make the teams please";
+    const { model } = stubModel({ [GEN]: teamsFacts(), [ADMIN_GEN]: teamsFacts() });
+    const r = recorder(model, squadWorld());
+    const res = await run({
+      messages: [
+        msg({ body: ADMIN_GEN, senderUserId: "u-kemal" }),
+        msg({ body: GEN, senderUserId: "u-zair", senderName: fullName("zair") }),
+      ],
+      deps: r.deps,
+    });
+    expect(r.generated).toHaveLength(1);
+    expect(res.outcomes.get(`wa-${ADMIN_GEN.slice(0, 14)}`)?.teamsGenerated).toBe(true);
+    expect(res.outcomes.get(`wa-${GEN.slice(0, 14)}`)?.reply).toBe(en.teams_generate_organisers_only);
   });
 
   it("selects the match through the SHIPPED selector, not SquadState.matchId", async () => {
@@ -1218,6 +1333,25 @@ describe("a message whose other instructions, as the router listed them, include
     expect(r.generated.length).toBe(1);
     expect(res.alsoOutcomes.get(id)).toMatchObject({ intent: "generate_teams_request", action: "generate_teams", teamsGenerated: true });
     expect(res.outcomes.size).toBe(0);
+  });
+
+  it("from a player, the teams half is refused in one line beside the owner's reply; nothing is made", async () => {
+    const { model } = stubModel({ [BODY]: teamsFacts() });
+    const r = recorder(model, squadWorld());
+    const res = await runTeamOpsBatch({
+      orgId: "org-1", now: NOW, messages: [msg({ body: BODY, route: "other_att", senderUserId: "u-sait", senderName: fullName("sait") })], history: [],
+      enabled: new Set<Route>(["balancer"]), deps: r.deps,
+      alsoTeams: new Set([id]),
+      alsoTeamsGenerate: new Set([id]),
+    });
+    expect(res.ownedIds.size).toBe(0);
+    expect(r.generated).toEqual([]);
+    expect(res.alsoOutcomes.get(id)).toMatchObject({
+      intent: "generate_teams_refused",
+      action: "generate-teams-refused",
+      reply: en.teams_generate_organisers_only,
+      teamsGenerated: false,
+    });
   });
 
   it("untagged, nothing is made: the teams need the tag, as alone", async () => {

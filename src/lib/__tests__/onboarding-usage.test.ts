@@ -60,6 +60,18 @@ describe("buildHowToUseMe — feature awareness", () => {
   it("teamBalancing off → no teams capability line", () => {
     const block = buildHowToUseMe({ ...ALL_ON, teamBalancing: false });
     expect(block).not.toContain("make / show the teams");
+    expect(block).not.toContain("show the teams");
+  });
+
+  // T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone, so
+  // the players' help offers "show" and says who makes them.
+  it("teamBalancing on → players are offered SHOW, and told the organisers make them", () => {
+    const en = buildHowToUseMe(ALL_ON, "en");
+    expect(en).toContain("show the teams (the organisers make them)");
+    expect(en).not.toMatch(/make \/ show the teams/);
+    const tr = buildHowToUseMe(ALL_ON, "tr");
+    expect(tr).toContain("takımları göster (takımları organizatörler kurar)");
+    expect(tr).not.toContain("takımları kur / takımları göster");
   });
 
   it("momVoting off → no Man of the Match line", () => {

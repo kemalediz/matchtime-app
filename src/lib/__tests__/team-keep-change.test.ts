@@ -136,6 +136,20 @@ describe("decideKeepChange", () => {
     expect(d.lead).toContain("Dan and Craig are on different teams.");
   });
 
+  // Review of 7b13f781 (T629): an organiser keeps the line that says to name
+  // the groups when asking for the teams; a player (default) cannot make them.
+  it("no teams yet, asked by an organiser: says to say it when asking for the teams", () => {
+    const d = decide({ apart: [["Dan", "Craig"]], roster: ROSTER.map((r) => ({ ...r, team: null })), organiser: true });
+    expect(d.kind === "not-made" && d.reply).toBe(
+      "The teams aren't made yet. When you ask for them, say who to keep together or apart in the same message (for example *@Match Time generate the teams, keep Dan and Craig apart*).",
+    );
+  });
+
+  it("no teams yet, asked by a player: waits for the teams to be out", () => {
+    const d = decide({ apart: [["Dan", "Craig"]], roster: ROSTER.map((r) => ({ ...r, team: null })), organiser: false });
+    expect(d.kind === "not-made" && d.reply).toMatch(/^The teams aren't made yet\. Once they're out/);
+  });
+
   it("no teams yet: nothing stored, and it says to ask with the teams", () => {
     const d = decide({ apart: [["Dan", "Craig"]], roster: ROSTER.map((r) => ({ ...r, team: null })) });
     expect(d).toEqual({ kind: "not-made", reply: expect.stringContaining("The teams aren't made yet."), logReason: expect.any(String) });

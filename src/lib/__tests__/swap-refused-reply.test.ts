@@ -10,6 +10,28 @@
  */
 import { describe, it, expect } from "vitest";
 import { buildSwapRefusedReply } from "../group-copy";
+import { buildSwapDeferredReply } from "../group-copy";
+import { en } from "../i18n/strings.en";
+import { tr } from "../i18n/strings.tr";
+
+// Review of 7b13f781 (T629): an organiser asking before the teams exist is
+// told how to make them; a player that the organiser will share them.
+describe("who asked: organiser or player", () => {
+  it("teams not made, a refused swap", () => {
+    const why: SwapRefusal = { reason: "teams-not-generated" };
+    expect(buildSwapRefusedReply({ a: "David", b: "Sam", why, lang: "en", organiser: true })).toContain(en.swap_refused_teams_not_generated_organiser);
+    expect(buildSwapRefusedReply({ a: "David", b: "Sam", why, lang: "en", organiser: false })).toContain(en.swap_refused_teams_not_generated);
+    expect(buildSwapRefusedReply({ a: "David", b: "Sam", why, lang: "tr", organiser: true })).toContain(tr.swap_refused_teams_not_generated_organiser);
+    expect(en.swap_refused_teams_not_generated_organiser).toContain("@Match Time generate the teams");
+  });
+
+  it("teams not made, a deferred swap", () => {
+    expect(buildSwapDeferredReply({ a: "Ali", b: "Sam", lang: "en", organiser: true })).toBe(en.swap_deferred_organiser({ a: "Ali", b: "Sam" }));
+    expect(buildSwapDeferredReply({ a: "Ali", b: "Sam", lang: "en", organiser: false })).toBe(en.swap_deferred({ a: "Ali", b: "Sam" }));
+    expect(buildSwapDeferredReply({ a: "Ali", b: "Sam", lang: "tr", organiser: true })).toBe(tr.swap_deferred_organiser({ a: "Ali", b: "Sam" }));
+    expect(en.swap_deferred_organiser({ a: "Ali", b: "Sam" })).toContain("@Match Time generate the teams");
+  });
+});
 import type { SwapRefusal } from "../team-slot-swap";
 
 const WHYS: SwapRefusal[] = [
@@ -37,8 +59,8 @@ describe("buildSwapRefusedReply", () => {
     expect(
       buildSwapRefusedReply({ a: "David", b: "Sait Demir", why: { reason: "teams-not-generated" }, lang: "tr" }),
     ).toBe(
-      "*David* ve *Sait Demir* için değişiklik yapmadım. Takımlar henüz kurulmadı. " +
-        "Önce beni etiketleyip kendi cümlelerinizle isteyin (örneğin *@Match Time takımları kur*). Hiçbir şey değişmedi, kimse çıkarılmadı.",
+      "*David* ve *Sait Demir* için değişiklik yapmadım. Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak. " +
+        "Hiçbir şey değişmedi, kimse çıkarılmadı.",
     );
   });
 

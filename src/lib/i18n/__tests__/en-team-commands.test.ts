@@ -27,10 +27,9 @@ describe("the English strings quote the chosen forms, tagged", () => {
   const cases: Array<[string, string, string]> = [
     ["match_day_locked_line", en.match_day_locked_line, C.generate],
     ["teams_not_generated", en.teams_not_generated, C.generate],
-    ["swap_deferred", en.swap_deferred({ a: "Kemal Ediz", b: "Sait Demir" }), C.generate],
-    ["swap_refused_teams_not_generated", en.swap_refused_teams_not_generated, C.generate],
+    ["swap_deferred_organiser", en.swap_deferred_organiser({ a: "Kemal Ediz", b: "Sait Demir" }), C.generate],
+    ["swap_refused_teams_not_generated_organiser", en.swap_refused_teams_not_generated_organiser, C.generate],
     ["bench_claim_team", en.bench_claim_team({ claimer: "Erdal", dropped: "Sait", teamLabel: "Red" }), C.regenerate],
-    ["intro_teams (generate)", en.intro_teams, C.generate],
     ["intro_teams (swap)", en.intro_teams, C.swapPlayersExample],
     ["teams_post_footer", en.teams_post_footer, C.swapPlayersExample],
     ["help: teams (generate)", en.onbHelpExplainer({ topic: "teams" }), C.generate],

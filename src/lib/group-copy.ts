@@ -873,9 +873,11 @@ export function buildTeamSheet(args: {
   return `*${args.redLabel}*\n${list(args.red)}\n\n*${args.yellowLabel}*\n${list(args.yellow)}`;
 }
 
-/** Row 128: a swap asked for before the teams exist. */
-export function buildSwapDeferredReply(args: { a: string; b: string; lang?: Lang | string | null }): string {
-  return t(args.lang).swap_deferred({ a: args.a, b: args.b });
+/** Row 128: a swap asked for before the teams exist. An organiser is told
+ *  how to make them; a player that the organiser will (T629). */
+export function buildSwapDeferredReply(args: { a: string; b: string; lang?: Lang | string | null; organiser?: boolean }): string {
+  const s = t(args.lang);
+  return (args.organiser ? s.swap_deferred_organiser : s.swap_deferred)({ a: args.a, b: args.b });
 }
 
 /** Row 129: two confirmed players swapped sides. */
@@ -905,6 +907,8 @@ export function buildSwapRefusedReply(args: {
   b: string;
   why: SwapRefusal;
   lang?: Lang | string | null;
+  /** Did an organiser ask? Only the no-teams-yet line differs (T629). */
+  organiser?: boolean;
 }): string {
   const s = t(args.lang);
   const w = args.why;
@@ -915,7 +919,7 @@ export function buildSwapRefusedReply(args: {
       case "ambiguous-name":
         return s.swap_refused_ambiguous({ name: w.name, candidates: w.candidates });
       case "teams-not-generated":
-        return s.swap_refused_teams_not_generated;
+        return args.organiser ? s.swap_refused_teams_not_generated_organiser : s.swap_refused_teams_not_generated;
       case "same-player":
         return s.swap_refused_same_player;
       case "nobody-is-playing":

@@ -821,7 +821,10 @@ function cases(lang: Lang): Case[] {
   );
 
   add("R31 teams_post", say(teams, { kind: "teams_post", messageId: MSG }));
-  add("R32 teams_not_generated", say(full, { kind: "teams_not_generated", messageId: MSG }));
+  add("R32 teams_not_generated", say(full, { kind: "teams_not_generated", messageId: MSG, byOrganiser: true }));
+  // T629 (15 Dec 2026): making the teams is an organiser's alone.
+  add("R32 teams_not_generated / asked by a player", say(full, { kind: "teams_not_generated", messageId: MSG, byOrganiser: false }));
+  add("R32b teams_organisers_only", say(full, { kind: "teams_organisers_only", messageId: MSG }));
 
   add("R33 guest_name_ask / singular", say(short, { kind: "guest_name_ask", messageId: MSG, askerName: "Sait Demir", plural: false }));
   add("R33 guest_name_ask / plural", say(short, { kind: "guest_name_ask", messageId: MSG, askerName: "Sait Demir", plural: true }));

@@ -139,6 +139,9 @@ export async function applyPlayersGroupSwap(args: {
   sender: { userId: string; name: string } | null;
   /** Who the names are (who-is-who, read with the message). */
   people?: PersonPicks;
+  /** Is the sender an organiser (OWNER or ADMIN)? Only the lines said when
+   *  the teams are not made yet differ (T629). */
+  organiser?: boolean;
 }): Promise<PlayersSwapResult> {
   const shape = playersSwapShape(args.facts);
   if (shape.kind === "unsupported") {
@@ -152,11 +155,15 @@ export async function applyPlayersGroupSwap(args: {
   const lang = match?.activity.org.language ?? null;
   if (shape.kind === "keep" && (!match || match.teamAssignments.length === 0)) {
     // Nothing is stored for later: the asker is told to say it with the build.
-    return { kind: "refused", reply: t(lang).teams_keep_not_made, logReason: "keep together/apart: no teams yet; nothing stored" };
+    return { kind: "refused", reply: args.organiser ? t(lang).teams_keep_not_made_organiser : t(lang).teams_keep_not_made, logReason: "keep together/apart: no teams yet; nothing stored" };
   }
   if (!match || match.teamAssignments.length === 0) {
     if (shape.kind === "swap-sides") {
-      return { kind: "refused", reply: t(lang).swap_refused_teams_not_generated, logReason: "swap the teams over: no teams yet; nothing written" };
+      return {
+        kind: "refused",
+        reply: args.organiser ? t(lang).swap_refused_teams_not_generated_organiser : t(lang).swap_refused_teams_not_generated,
+        logReason: "swap the teams over: no teams yet; nothing written",
+      };
     }
     if (!match) return { kind: "unsupported", logReason: "swap: no upcoming match", why: swapNotDoneWhy({ kind: "no-match" }) };
   }
@@ -201,6 +208,7 @@ export async function applyPlayersGroupSwap(args: {
       people: args.people,
       rating: (id) => ratings.get(id) ?? DEFAULT_SEED_RATING,
       lang,
+      organiser: args.organiser,
     });
     if (d.kind === "not-made" || d.kind === "refused") return { kind: "refused", reply: d.reply, logReason: d.logReason };
     // Already as asked: ✅ and the line. A group no swap could meet: said, no ✅.
@@ -225,7 +233,7 @@ export async function applyPlayersGroupSwap(args: {
   if (plan.kind === "refused") {
     return {
       kind: "refused",
-      reply: buildSwapRefusedReply({ a: plan.a, b: plan.b, why: plan.why, lang }),
+      reply: buildSwapRefusedReply({ a: plan.a, b: plan.b, why: plan.why, lang, organiser: args.organiser }),
       logReason: `team-swap refused (${plan.why.reason}): ${plan.a} <-> ${plan.b}; nothing written`,
     };
   }
@@ -233,7 +241,7 @@ export async function applyPlayersGroupSwap(args: {
   if (decision.kind === "defer-no-teams") {
     return {
       kind: "applied",
-      reply: buildSwapDeferredReply({ a: decision.a.name, b: decision.b.name, lang }),
+      reply: buildSwapDeferredReply({ a: decision.a.name, b: decision.b.name, lang, organiser: args.organiser }),
       logReason: `team-swap deferred (no teams yet): ${decision.a.name} <-> ${decision.b.name}`,
     };
   }

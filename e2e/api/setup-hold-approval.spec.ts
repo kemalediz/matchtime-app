@@ -252,7 +252,7 @@ const FLAG_OFF_HELLO = [
   "⏰ *Remind me:* tag me and say when, in your own words (for example *\"@Match Time remind me Thursday\"*), and I'll DM you then.\n",
   "\n",
   "⭐ *Ratings:* the morning after each game I DM everyone who played a private link to rate the others out of 10. Your scores stay private and you can't rate yourself. I combine them into a form rating for each player, updated as the ratings come in.\n",
-  "⚖️ *Fair teams:* on match day tag me and ask, in your own words (for example *@Match Time make the teams*), and I'll pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.\n",
+  "⚖️ *Fair teams:* on match day the organiser asks me and I pick two balanced sides from those ratings, so the games stay close. The more people rate, the fairer the teams.\n",
   "🏆 *Man of the Match:* on the same private link, pick the standout player and I'll announce the winner in the group. Wins add up over the season.\n",
   "📊 *Your profile:* everyone gets their own page with their games, ratings and MoM awards. Ask me any stats question too, for example *@Match Time my stats*.\n",
   "🤝 *More games (optional, Ali can switch this on):* if you fancy playing on other nights, you can join the local MatchTime player pool and get offered spare places in nearby games. It's up to you whether to join. Here's the link to register: matchtime.ai/play\n",

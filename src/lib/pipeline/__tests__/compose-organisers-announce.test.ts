@@ -44,7 +44,7 @@ describe("compose(): the organisers announce", () => {
     expect(say(organisers("en", true), { kind: "teams_post", messageId: "t1" })).toEqual([
       { messageId: "t1", text: "The organisers will post the teams." },
     ]);
-    expect(say(organisers(), { kind: "teams_not_generated", messageId: "t2" })[0].text).toBe("The organisers will post the teams.");
+    expect(say(organisers(), { kind: "teams_not_generated", messageId: "t2", byOrganiser: true })[0].text).toBe("The organisers will post the teams.");
     expect(say(organisers("tr", true), { kind: "teams_post", messageId: "t1" })[0].text).toBe("Takımları organizatörler paylaşacak.");
   });
 
@@ -158,5 +158,44 @@ describe("compose(): the organisers announce, a slot opens", () => {
     expect(out.utterances).toHaveLength(1);
     expect(out.utterances[0].text).toContain("One slot open");
     expect(out.adminNotices).toEqual([]);
+  });
+});
+
+// T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone.
+describe("compose(): no teams yet, and a player asking to make them", () => {
+  const club = (lang: "en" | "tr" = "en") => world({ confirmed: FOURTEEN, features: { language: lang } });
+
+  it("an organiser asking to see them is told how to make them", () => {
+    expect(say(club(), { kind: "teams_not_generated", messageId: "t1", byOrganiser: true })[0].text).toBe(
+      "No teams generated yet. Tag me and ask for them in your own words (for example @Match Time generate the teams) and I'll sort them.",
+    );
+  });
+
+  it("a player asking to see them is told the organiser will share them", () => {
+    expect(say(club(), { kind: "teams_not_generated", messageId: "t1", byOrganiser: false })[0].text).toBe(
+      "Teams aren't out yet; the organiser will share them before the game.",
+    );
+    expect(say(club("tr"), { kind: "teams_not_generated", messageId: "t1", byOrganiser: false })[0].text).toBe(
+      "Takımlar henüz çıkmadı, organizatör maçtan önce paylaşacak.",
+    );
+  });
+
+  it("a player asking to make them: one organisers-only line", () => {
+    expect(say(club(), { kind: "teams_organisers_only", messageId: "t1" })).toEqual([
+      { messageId: "t1", text: "Only an organiser can make the teams; they'll share them before the game." },
+    ]);
+    expect(say(club("tr"), { kind: "teams_organisers_only", messageId: "t1" })[0].text).toBe(
+      "Takımları yalnızca organizatör kurabilir, maçtan önce paylaşacak.",
+    );
+  });
+
+  it("teams already made: a player asking to remake them is told only an organiser can", () => {
+    const made = world({ confirmed: FOURTEEN, teams: { kemal: "RED", elvin: "YELLOW" } });
+    expect(say(made, { kind: "teams_organisers_only", messageId: "t1" })[0].text).toBe("Only an organiser can remake the teams.");
+  });
+
+  it("where the organisers announce, both stay the organisers' line", () => {
+    expect(say(organisers(), { kind: "teams_not_generated", messageId: "t1", byOrganiser: false })[0].text).toBe("The organisers will post the teams.");
+    expect(say(organisers(), { kind: "teams_organisers_only", messageId: "t1" })[0].text).toBe("The organisers will post the teams.");
   });
 });

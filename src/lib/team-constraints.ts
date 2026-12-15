@@ -589,11 +589,14 @@ export function decideKeepChange(args: {
   people?: PersonPicks;
   rating: (userId: string) => number;
   lang?: Lang | string | null;
+  /** Did an organiser ask? With no teams yet, an organiser is told to name
+   *  the groups when asking for the teams; a player cannot make them (T629). */
+  organiser?: boolean;
 }): KeepChangeDecision {
   const s = t(args.lang);
   const slots = args.roster.filter((r) => r.team !== null);
   if (slots.length === 0) {
-    return { kind: "not-made", reply: s.teams_keep_not_made, logReason: "keep together/apart: no teams yet; nothing stored" };
+    return { kind: "not-made", reply: args.organiser ? s.teams_keep_not_made_organiser : s.teams_keep_not_made, logReason: "keep together/apart: no teams yet; nothing stored" };
   }
 
   // Who each name is. The extractor writes "me" for the sender.

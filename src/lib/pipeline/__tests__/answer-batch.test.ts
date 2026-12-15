@@ -519,10 +519,26 @@ describe("a shape the composer cannot answer well is answered by nobody", () => 
     });
     expect([...res.ownedIds]).toHaveLength(1);
     const out = [...res.outcomes.values()][0];
+    // Asked by an organiser (u-kemal is an admin): told how to make them.
     expect(out.reply).toBe(
       "No teams generated yet. Tag me and ask for them in your own words (for example @Match Time generate the teams) and I'll sort them.",
     );
     expect(out.react).toBe("\u{1F914}");
+    expect(out.intent).toBe("show_teams_request");
+    expect(res.writes).toEqual([]);
+  });
+
+  it("tells a PLAYER asking to see teams that do not exist yet that the organiser will share them (T629)", async () => {
+    // Making the teams is an organiser's alone since 15 Dec 2026, so a
+    // player is no longer told to ask MatchTime for them.
+    const { model } = stubModel({ [SHOW_TEAMS]: SHOW_FACTS });
+    const res = await run({
+      messages: [msg({ body: SHOW_TEAMS, route: "balancer", senderUserId: "u-sait" })],
+      model,
+      worldOpts: { confirmed: ELEVEN },
+    });
+    const out = [...res.outcomes.values()][0];
+    expect(out.reply).toBe("Teams aren't out yet; the organiser will share them before the game.");
     expect(out.intent).toBe("show_teams_request");
     expect(res.writes).toEqual([]);
   });

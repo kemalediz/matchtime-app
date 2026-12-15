@@ -34,7 +34,7 @@ export const welcomeDmTr: WelcomeDmStrings = {
         ? `📋 *Liste:* kadro listesini sana organizatörler paylaşır.`
         : `⚖️ *Takımlar:* takımları sana organizatörler paylaşır.`,
 
-  teams: `⚖️ *Takımlar:* maç günü beni etiketleyip iste (örneğin *@Match Time takımları kur*), iki dengeli takım kurayım.`,
+  teams: `⚖️ *Takımlar:* maç günü organizatör benden ister, iki dengeli takım kurarım ve grupta paylaşılır.`,
   ratings_and_mom: `⭐ *Puanlar ve maçın oyuncusu:* her maçın ertesi sabahı sana özelden bir bağlantı gönderirim; diğerlerini puanlar, en iyi oynayanı seçersin.`,
   ratings: `⭐ *Puanlar:* her maçın ertesi sabahı sana diğerlerini puanlaman için özelden bir bağlantı gönderirim.`,
   mom_organisers: `🏆 *Maçın oyuncusu:* her maçtan sonra en iyi oynayanı organizatörler seçer.`,

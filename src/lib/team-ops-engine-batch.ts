@@ -224,7 +224,7 @@ import { swapNotDoneWhy } from "./team-slot-swap";
 import { type QuotedGroupMessage } from "./reply-context";
 import type { SilenceFacts } from "./tagged-silence";
 import type { OrgFeatures } from "./org-features";
-import { compose } from "./pipeline/compose";
+import { compose, teamsOrganisersOnlyLine } from "./pipeline/compose";
 import { decide as decideDefault } from "./pipeline/engine";
 import { identifyFacts, personPickerFor } from "./pipeline/identify-batch";
 import type { PersonPicker, WhoRosterMember } from "./pipeline/who-is-who";
@@ -662,6 +662,27 @@ export async function runTeamOpsBatch(args: {
   const declined = new Map<string, "unsupported">();
   const swapFacts = new Map<string, Extract<Facts, { kind: "teams" }>>();
   const clearIds = new Set<string>();
+  // A generate asked by somebody who is not an organiser (T629, Kemal,
+  // 15 Dec 2026: making the teams is admin-only, in every club). Owned and
+  // refused in one line BEFORE the engine: no name lookup, no balancer,
+  // nothing written. An organiser is an OWNER or ADMIN of the club, the
+  // roster's `isAdmin` (`load-state.ts`): the notion the clear
+  // (`team-clear.ts`) and the form note below use. `engine.ts` refuses the
+  // same way, for any other caller of `decide()`.
+  const refusedGenerateIds = new Set<string>();
+  const isOrganiser = (m: TeamOpsBatchMessage) =>
+    !!m.senderUserId && state.roster.find((x) => x.userId === m.senderUserId)?.isAdmin === true;
+  /** A player's refused remake that ALSO keeps people together or apart
+   *  ("regenerate the teams, keep Dan and Leo apart"), with teams already
+   *  made: the keep part is applied the way a player's keep request is
+   *  (`team-swap-apply.ts` "keep"), the remake refused, in one reply. The
+   *  build's own instructions (side pins, includes) are not carried over. */
+  const refuseGenerate = (m: TeamOpsBatchMessage, facts: Extract<Facts, { kind: "teams" }>) => {
+    refusedGenerateIds.add(m.waMessageId);
+    if (state.teams.length === 0) return;
+    const keep: Extract<Facts, { kind: "teams" }> = { ...facts, action: "swap", swaps: [], moves: [], includeRefs: [], swapSides: false };
+    if (playersSwapShape(keep).kind === "keep") swapFacts.set(m.waMessageId, keep);
+  };
   // Form notes (2026-11-10): owned and answered in one line; the amount is
   // stored for each player the sender may set it for (`form-note.ts`).
   const formFacts = new Map<string, Extract<Facts, { kind: "teams" }>>();
@@ -708,8 +729,10 @@ export async function runTeamOpsBatch(args: {
       // message's instructions (`alsoTeamsGenerate`).
       if (kind === "swap") swapFacts.set(m.waMessageId, facts);
       else if (kind === "clear") clearIds.add(m.waMessageId);
-      else if (kind === "generate" && alsoTeamsGenerate.has(m.waMessageId)) alsoGenerateIds.add(m.waMessageId);
-      else continue;
+      else if (kind === "generate" && alsoTeamsGenerate.has(m.waMessageId)) {
+        if (isOrganiser(m)) alsoGenerateIds.add(m.waMessageId);
+        else refuseGenerate(m, facts);
+      } else continue;
       alsoIds.add(m.waMessageId);
       continue;
     }
@@ -717,6 +740,7 @@ export async function runTeamOpsBatch(args: {
     else if (kind === "clear") clearIds.add(m.waMessageId);
     else if (kind === "form") formFacts.set(m.waMessageId, facts);
     else if (kind !== "generate") declined.set(m.waMessageId, "unsupported");
+    else if (!isOrganiser(m)) refuseGenerate(m, facts);
     ownedIds.add(m.waMessageId);
   }
   if (ownedIds.size === 0 && alsoIds.size === 0) return { ...empty(degradations), alsoShowIds };
@@ -736,7 +760,8 @@ export async function runTeamOpsBatch(args: {
       !declined.has(m.waMessageId) &&
       !swapFacts.has(m.waMessageId) &&
       !clearIds.has(m.waMessageId) &&
-      !formFacts.has(m.waMessageId),
+      !formFacts.has(m.waMessageId) &&
+      !refusedGenerateIds.has(m.waMessageId),
   );
   const firingId = orderedOwned[orderedOwned.length - 1]?.waMessageId ?? null;
   const supersededIds = new Set(
@@ -1003,6 +1028,7 @@ export async function runTeamOpsBatch(args: {
           facts,
           sender: m.senderUserId ? { userId: m.senderUserId, name: m.senderName ?? m.authorName ?? "" } : null,
           people: swapPeople?.people.get(id),
+          organiser: isOrganiser(m),
         }),
       );
     } catch (err) {
@@ -1095,6 +1121,34 @@ export async function runTeamOpsBatch(args: {
         intent: "form_note",
         action: noted.stored.length > 0 ? "form-note-stored" : "reply",
         reasoning: `${TEAM_OPS_HANDLED_BY} (${m.route}): a form note read by the teams extractor; ${noted.logReason}`,
+        matchId: null,
+        teamsGenerated: false,
+        writeFailed: false,
+      });
+      continue;
+    }
+
+    if (refusedGenerateIds.has(m.waMessageId)) {
+      // A player asked to make the teams: one line, nothing built. NOT
+      // `generate_teams_request`, the cross-module label for a team POST.
+      // A keep-apart/together carried with a remake of teams already made
+      // was applied above (`refuseGenerate`); its line follows the refusal.
+      const keep = swapResults.get(m.waMessageId);
+      const keepSaid = keep && keep.kind !== "unsupported" ? keep.reply : null;
+      const refusal = teamsOrganisersOnlyLine(state);
+      into.set(m.waMessageId, {
+        waMessageId: m.waMessageId,
+        route: routeOf(m),
+        reply: keepSaid ? `${refusal}\n\n${keepSaid}` : refusal,
+        react: keep?.kind === "applied" ? "✅" : null,
+        ...(keep?.kind === "applied" ? { teamSheetPost: true } : {}),
+        intent: "generate_teams_refused",
+        action: "generate-teams-refused",
+        reasoning:
+          `${TEAM_OPS_HANDLED_BY} (${m.route}): asked to make the teams by ` +
+          `${m.senderUserId ?? "a sender MatchTime could not place"}, who is not an organiser; ` +
+          "nothing built, said so in one line (T629)" +
+          (keep ? `; the keep part: ${keep.logReason}` : ""),
         matchId: null,
         teamsGenerated: false,
         writeFailed: false,

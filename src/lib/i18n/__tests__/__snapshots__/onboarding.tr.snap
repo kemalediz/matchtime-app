@@ -10,7 +10,7 @@ Tamam, kurulumu durdurdum, sessiz kalacağım. Baştan başlamak için beni grub
 👥 Arkadaşınızı mı getiriyorsunuz? Söylemeniz yeter (örneğin *arkadaşım Ali de geliyor*), ona göndermeniz için size özelden bir bağlantı yollarım.
 💬 Bir şey yapmamı veya söylememi istediğinizde *@Match Time* etiketleyin:
    • kim var / kaç kişiyiz
-   • takımları kur / takımları göster
+   • takımları göster (takımları organizatörler kurar)
    • geçen hafta kim kazandı? / eski istatistikler
 ❓ Başka bir şey mi soracaksınız? Beni etiketleyip kendi cümlelerinizle sorun: kulüp hakkında bildiklerimden yanıtlarım, bilmiyorsam söylerim.
 👉 Etiketlemek için *@* yazıp listeden *Match Time*'ı seçin. Adımı yazmak ya da mesajıma yanıt vermek yetmez.
@@ -40,7 +40,7 @@ Bunu tekrar görmek için istediğiniz zaman *"@Match Time yardım"* yazın.
 ### how to use me / squad-from-list shape
 📋 Kadro listesini yapıştırın, kimin oynadığını okurum, beni etiketlemenize gerek yok.
 💬 Bir şey yapmamı veya söylememi istediğinizde *@Match Time* etiketleyin:
-   • takımları kur / takımları göster
+   • takımları göster (takımları organizatörler kurar)
    • geçen hafta kim kazandı? / eski istatistikler
 ❓ Başka bir şey mi soracaksınız? Beni etiketleyip kendi cümlelerinizle sorun: kulüp hakkında bildiklerimden yanıtlarım, bilmiyorsam söylerim.
 👉 Etiketlemek için *@* yazıp listeden *Match Time*'ı seçin. Adımı yazmak ya da mesajıma yanıt vermek yetmez.
@@ -88,14 +88,14 @@ Biri çıkarsa yedekteki ilk kişi kadroya geçer ve ona mesaj atarım, böylece
 
 ### help / teams
 🟥🟦 *Dengeli takımlar nasıl çalışır*
-Maç günü gruptaki herkes beni etiketleyip takımları isteyebilir (örneğin *@Match Time takımları kur*), ben de form puanlarına göre herkesi iki dengeli takıma bölerim.
+Maç günü bir organizatör beni etiketleyip takımları ister (örneğin *@Match Time takımları kur*), ben de form puanlarına göre herkesi iki dengeli takıma bölerim. Takımları yalnızca organizatör kurabilir ya da yeniden kurabilir.
 Kadroları doğrudan gruba yazarım. Bir eşleşmeyi beğenmediniz mi? Beni etiketleyip neyin değişeceğini kendi cümlelerinizle yazın (örn. _"@Match Time Ali ile Can'ı değiştir"_). Takımları yeniden göstermemi (örn. *"@Match Time takımları göster"*) ya da takımlar aynı kalıp renkleri değiştirmemi (örn. *@Match Time renkleri değiştir*) istediğiniz zaman isteyebilirsiniz.
-İki oyuncu ayrı takımlarda ya da aynı takımda mı olsun? Takımları isterken söyleyin (örn. _"@Match Time takımları kur, Sam ile Alex ayrı takımlarda olsun"_) ya da takımlar çıktıktan sonra (örn. _"@Match Time Sam ile Alex'i ayır"_), en az değişiklikle ayarlarım. Yapamazsam nedenini söylerim.
+İki oyuncu ayrı takımlarda ya da aynı takımda mı olsun? Takımlar çıktıktan sonra beni etiketleyip söyleyin (örn. _"@Match Time Sam ile Alex'i ayır"_), en az değişiklikle ayarlarım; bir organizatör bunu takımları isterken de söyleyebilir (örn. _"@Match Time takımları kur, Sam ile Alex ayrı takımlarda olsun"_). Yapamazsam nedenini söylerim.
 Yorgun, hasta, sakat ya da formda mısınız? Beni etiketleyip söyleyin (örn. _"@Match Time yorgunum, bu maç için puanımı düşür"_). Sadece o maç için yapacağım puan ayarını size söylerim, isterseniz değiştirebilirsiniz (örn. _"@Match Time -1 yap"_).
 İki tam takıma bir kişi mi eksik? Kulüp oynadığı en az kişi sayısını ayarladıysa takımları o sayıdan itibaren kurarım, örneğin 7'ye karşı 6, bir kişi eksik takıma daha güçlü oyuncular düşecek şekilde dengelerim.
 Takımlar çıktıktan sonra katılan biri, çıkan bir oyuncunun yerini aynı takımda alır; alacak yer yoksa onu henüz bir takımda değil diye yazarım, bir organizatör de beni etiketleyip takımları yeniden kurmamı isteyebilir.
 Maçtan sonra skoru, takımlara ne derseniz deyin, kendi cümlelerinizle yazıp beni etiketleyin (örn. _"@Match Time yelekliler 9, yeleksizler 4"_ ya da _"@Match Time Can'ın takımı 5-3 kazandı"_). Hangi takımı kastettiğinizi anlayamazsam o maç için bir kez sorarım ve geçen sefer hangisi olduğunu söylerim. Bu soruyu atlamak için bir yönetici ayarlardan takımlara ad verebilir (örneğin Yelekliler ve Yeleksizler).
-Hazır olunca beni etiketleyip istemeniz yeter.
+Biraz eğlence mi? Bir organizatör takımları kurarken onlara isim vermemi de isteyebilir.
 
 ✅ Bu kulüpte açık.
 

@@ -44,7 +44,7 @@ export const welcomeDmEn = {
         : `⚖️ *Teams:* the organisers share the teams with you.`,
 
   // ── The features ──
-  teams: `⚖️ *Teams:* on match day, tag me and ask (for example *@Match Time make the teams*) for two balanced sides.`,
+  teams: `⚖️ *Teams:* on match day the organiser asks me for two balanced sides and they're shared in the group.`,
   ratings_and_mom: `⭐ *Ratings and Man of the Match:* the morning after each game I DM you a private link to rate the others and pick the standout player.`,
   ratings: `⭐ *Ratings:* the morning after each game I DM you a private link to rate the others.`,
   mom_organisers: `🏆 *Man of the Match:* after each game the organisers pick the standout player.`,

@@ -1910,6 +1910,12 @@ export function decide(input: EngineInput): EngineResult {
         out.reasons.push("team ops require an @Match Time tag (interaction contract)");
         return;
       }
+      // An organiser: an OWNER or ADMIN of the club (the roster's `isAdmin`,
+      // `load-state.ts`), the same notion the clear (`team-clear.ts`), the
+      // form note and the recruit chase use. A sender MatchTime could not
+      // place is not one.
+      const senderIsOrganiser =
+        !!msg.senderUserId && !!w.roster.find((m2) => m2.userId === msg.senderUserId)?.isAdmin;
       if (facts.action === "show") {
         // 2026-06-18 (c408649): "show the teams again" re-ran the
         // balancer and destroyed an admin's manual swap. Showing is a
@@ -1926,7 +1932,7 @@ export function decide(input: EngineInput): EngineResult {
           // answer, and the shipped path already has the right one
           // (`route.ts:3711-3714`) — including its refusal to
           // auto-generate, which is why this stays a read.
-          speech.push({ kind: "teams_not_generated", messageId: msg.id });
+          speech.push({ kind: "teams_not_generated", messageId: msg.id, byOrganiser: senderIsOrganiser });
           out.disposition = "acted";
           out.reasons.push("asked to show teams that have not been generated yet");
           return;
@@ -1953,9 +1959,10 @@ export function decide(input: EngineInput): EngineResult {
       //     `generateTeamsForMatch`'s.
       //   • It requires the @Match Time tag (checked above for the whole
       //     handler): `generate_teams_request` is in `ACTIONY_INTENTS`.
-      //   • It does NOT require an admin, because the shipped path does
-      //     not (`route.ts:3552`) — any tagged member may ask. An admin
-      //     gate here would be a regression dressed as caution.
+      //   • It REQUIRES an organiser (T629, Kemal, 15 Dec 2026: making the
+      //     teams is admin-only, in every club). A player is told so in
+      //     one line and nothing is written. Until then any tagged member
+      //     could ask.
       //   • It does NOT touch `w`. The force-include is applied by
       //     `team-ops-engine.ts` in its own transaction, so modelling it
       //     in the projection would flip `squadChanged` and make the
@@ -1965,6 +1972,12 @@ export function decide(input: EngineInput): EngineResult {
       //     composes the team post from the balancer's own output and
       //     never from `nextState`, so nothing reads the stale half.
       if (facts.action === "generate") {
+        if (!senderIsOrganiser) {
+          speech.push({ kind: "teams_organisers_only", messageId: msg.id });
+          out.disposition = "acted";
+          out.reasons.push("asked to make the teams by somebody who is not an organiser; nothing written (T629)");
+          return;
+        }
         /** "me" / "myself" / "I" → the sender, from a CLOSED list, by the
          *  sender's member id (never by looking their name up). Anyone
          *  else is the model's pick for the name (`msg.people`), checked

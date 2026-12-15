@@ -688,6 +688,27 @@ describe("the other routes reach the code the rest of MatchTime uses", () => {
     expect(requests[1].system).toContain("moves");
   });
 
+  // T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone,
+  // in HQ as in the players' group. HQ already worked this way; pinned here.
+  it("balancer, an organiser asks to make the teams: the build goes to the team command", async () => {
+    paste.readHqSquad.mockResolvedValue(read({ kind: "teams" }));
+    const r = await ask("@Match Time make the teams", "balancer", { deps: { routerModel: routeTo("balancer"), extractorModel: teamsFacts({ action: "generate" }) } });
+    expect(teams.handleTeamCommand).toHaveBeenCalledWith(expect.objectContaining({ senderUserId: "u-admin", command: expect.objectContaining({ kind: "reshuffle" }) }));
+    expect(r?.route).toBe("balancer");
+  });
+
+  it("balancer, a member who is not an organiser asks to make the teams: the organisers-only line, no build", async () => {
+    paste.readHqSquad.mockResolvedValue(read({ kind: "teams" }));
+    const r = await ask("@Match Time make the teams", "balancer", {
+      organiser: false,
+      member: true,
+      senderUserId: "u-p",
+      deps: { routerModel: routeTo("balancer"), extractorModel: teamsFacts({ action: "generate" }) },
+    });
+    expect(r?.outcome).toBe("hq-only-organisers");
+    expect(teams.handleTeamCommand).not.toHaveBeenCalled();
+  });
+
   it("balancer with no players the extractor could name: says which it needs", async () => {
     // The HQ squad reader reads a balancer message too (2026-11-10): teams here.
     paste.readHqSquad.mockResolvedValue(read({ kind: "teams" }));

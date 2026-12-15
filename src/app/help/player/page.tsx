@@ -204,15 +204,13 @@ export default function PlayerGuidePage() {
       {/* ───────────────────────────────────────────────── */}
       <h2 id="teams">6. Teams</h2>
 
-      <p>Anyone can ask MatchTime to split the confirmed squad:</p>
-      <ul>
-        <li><code>@Match Time generate the teams</code></li>
-      </ul>
       <p>
-        It uses everyone&apos;s rating and preferred position to make two
-        even sides, and posts both line-ups. You can also count someone in who
-        already replied for this match:{" "}
-        <code>@Match Time generate the teams including Dan</code>.
+        Only an organiser can make or remake the teams. On match day the
+        organiser asks MatchTime to split the confirmed squad, and it uses
+        everyone&apos;s rating and preferred position to make two even sides
+        and posts both line-ups. Until then, if you ask to see the teams,
+        MatchTime tells you they aren&apos;t out yet. Once they are, ask any
+        time: <code>@Match Time show the teams</code>.
       </p>
       <p>
         Want a change? <code>@Match Time swap Dan with Leo</code> swaps two
@@ -220,10 +218,8 @@ export default function PlayerGuidePage() {
         bibs. The organiser can also edit the teams from the dashboard.
       </p>
       <p>
-        Want two players kept apart, or on the same side? Say so when you ask
-        for the teams, for example{" "}
-        <code>@Match Time generate the teams, keep Dan and Leo apart</code>, or
-        once they are out: <code>@Match Time keep Dan and Leo apart</code>{" "}
+        Want two players kept apart, or on the same side? Once the teams are
+        out, <code>@Match Time keep Dan and Leo apart</code>{" "}
         makes the fewest swaps to split them. MatchTime confirms it in its
         reply, and if it can&apos;t (for example it clashes with another
         request), it says so.

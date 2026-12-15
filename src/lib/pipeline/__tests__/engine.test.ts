@@ -3295,6 +3295,36 @@ describe("S19 · showing teams that were never generated", () => {
     expect(r.outcomes[0].disposition).toBe("acted");
     expect(r.writes).toHaveLength(0);
   });
+
+  // T629 (Kemal, 15 Dec 2026): making the teams is an organiser's alone,
+  // so the line differs by who asked. An organiser (OWNER or ADMIN, the
+  // roster's `isAdmin`) is told how to make them; a player is told the
+  // organiser will share them.
+  const showFrom = (from: string) =>
+    decide({
+      now: NOW,
+      state: world({ confirmed: ["kemal", "elvin", "sait", "mustafa"], maxPlayers: 4 }),
+      messages: [
+        msg({
+          from,
+          body: "@Match Time show the teams",
+          route: "balancer",
+          tagged: true,
+          facts: { kind: "teams", action: "show", includeRefs: [], teamNames: null, swaps: [], pairings: [] },
+        }),
+      ],
+    });
+
+  it("tells an organiser how to make them", () => {
+    const r = showFrom("elvin");
+    expect(r.speech).toEqual([{ kind: "teams_not_generated", messageId: expect.any(String), byOrganiser: true }]);
+  });
+
+  it("tells a player the organiser will share them", () => {
+    const r = showFrom("sait");
+    expect(r.speech).toEqual([{ kind: "teams_not_generated", messageId: expect.any(String), byOrganiser: false }]);
+    expect(r.writes).toHaveLength(0);
+  });
 });
 
 // ══════════════════════════════════════════════════════════════════════
