@@ -14,9 +14,11 @@
  * kickoff to the new Activity's time unless it was set by hand
  * (`format-switch-time.ts`), and posts the new lineup. Then the guests
  * whose place did not move hear of the change by DM
- * (`guest-match-change.ts`, T620); a moved kickoff takes the match's open
- * partner asks with it first, so the partner sweep does not tell the same
- * guests the new time again (`asksFollowMovedKickoff`).
+ * (`guest-match-change.ts`, T620). A moved kickoff takes the match's open
+ * partner asks with it in the date write's transaction, so the partner
+ * sweep does not tell the same guests the new time again; the guests of
+ * those asks the change DM did not cover get the sweep's moved-game DM
+ * here instead (`tellGuestsMoved`), as before T620.
  */
 import { db } from "./db";
 import { recordAttendanceEvent } from "./attendance-events";
@@ -78,18 +80,30 @@ export async function switchMatchToActivity(p: {
     newDeadlineHours: newActivity.deadlineHours,
   });
 
-  await db.match.update({
-    where: { id: matchId },
-    data: {
-      activityId: newActivity.id,
-      maxPlayers: newMaxPlayers,
-      ...(schedule.move
-        ? {
-            date: schedule.kickoff,
-            attendanceDeadline: schedule.attendanceDeadline,
-          }
-        : {}),
-    },
+  // The change's own moment: one guest DM per change (T620).
+  const now = new Date();
+  // The date write and the open partner asks following a moved kickoff in
+  // ONE transaction (as activity-kickoff-move.ts does), so the partner
+  // sweep can never see the moved game in between and send its own
+  // "the game has moved" DM. The asks' ids are kept: their guests the
+  // change DM does not cover still get that DM, below.
+  const followedAskIds = await db.$transaction(async (tx) => {
+    await tx.match.update({
+      where: { id: matchId },
+      data: {
+        activityId: newActivity.id,
+        maxPlayers: newMaxPlayers,
+        ...(schedule.move
+          ? {
+              date: schedule.kickoff,
+              attendanceDeadline: schedule.attendanceDeadline,
+            }
+          : {}),
+      },
+    });
+    if (!schedule.move) return [] as string[];
+    const { followMovedKickoffAsks } = await import("./partner-ask");
+    return followMovedKickoffAsks(tx, { matchId, askerOrgId: match.activity.orgId, kickoff: schedule.kickoff });
   });
 
   // Recompute attendance statuses. Confirmed + bench players are sorted by
@@ -181,22 +195,23 @@ export async function switchMatchToActivity(p: {
     });
   }
 
-  // The open partner asks follow a moved kickoff (as a moved game's do,
-  // activity-kickoff-move.ts), so the sweep's "the game has moved" DM does
-  // not repeat the guests' change DM below. Never fails the switch.
-  if (schedule.move) {
-    const kickoff = schedule.kickoff;
-    try {
-      const { asksFollowMovedKickoff } = await import("./partner-ask");
-      await db.$transaction((tx) => asksFollowMovedKickoff(tx, { matchId, askerOrgId: match.activity.orgId, kickoff }));
-    } catch (err) {
-      console.error(`[format-switch] ${matchId}: partner asks not moved:`, err instanceof Error ? err.message : "failed");
-    }
-  }
   // The guests are not in the group: each one whose place did not move is
   // told by DM (T620). Never throws.
   const { tellGuestsMatchChanged } = await import("./guest-match-change");
-  await tellGuestsMatchChanged({ matchId, before: { kickoff: match.date, maxPlayers: match.maxPlayers, statuses: statusesBefore } });
+  const told = await tellGuestsMatchChanged({
+    matchId,
+    before: { kickoff: match.date, maxPlayers: match.maxPlayers, statuses: statusesBefore },
+    changedAt: now,
+    now,
+  });
+  // The asks followed the moved kickoff above, so the sweep tells nobody.
+  // Its moved-game DM still goes, exactly as before, to every guest of
+  // those asks the change DM did not cover (moved by the recut, opted out,
+  // a member of both clubs): review of 2dd9f081, 1. Never throws.
+  if (followedAskIds.length > 0) {
+    const { tellGuestsMoved } = await import("./partner-guest");
+    for (const askId of followedAskIds) await tellGuestsMoved(askId, now, { skipUserIds: told.covered });
+  }
 
   return { maxPlayers: newMaxPlayers, kickoff: schedule.move ? schedule.kickoff : match.date };
 }

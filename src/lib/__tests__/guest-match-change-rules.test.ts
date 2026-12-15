@@ -8,7 +8,9 @@
 import { describe, expect, it } from "vitest";
 import {
   guestChangeDue,
+  guestChangeJobVerdict,
   guestChangeKey,
+  parseGuestChangeKey,
   guestChangeSendAfter,
   guestChangeVariant,
   guestMatchChangeText,
@@ -56,13 +58,52 @@ describe("guestChangeVariant: only a guest whose place did not move", () => {
   });
 });
 
-describe("guestChangeKey", () => {
-  it("one per match, guest and change: a retry of the same change is the same key", () => {
-    const a = guestChangeKey("m1", "u1", { kickoff: K_2130, maxPlayers: SEVEN }, { kickoff: K_2115, maxPlayers: FIVE });
-    expect(a).toBe(guestChangeKey("m1", "u1", { kickoff: new Date(K_2130), maxPlayers: SEVEN }, { kickoff: new Date(K_2115), maxPlayers: FIVE }));
-    expect(a.startsWith("m1:guest-change:u1:")).toBe(true);
-    expect(a).not.toBe(guestChangeKey("m1", "u2", { kickoff: K_2130, maxPlayers: SEVEN }, { kickoff: K_2115, maxPlayers: FIVE }));
-    expect(a).not.toBe(guestChangeKey("m1", "u1", { kickoff: K_2115, maxPlayers: FIVE }, { kickoff: K_2130, maxPlayers: SEVEN }));
+describe("guestChangeKey (review of 2dd9f081, 2): one per change EVENT", () => {
+  const b = { kickoff: K_2130, maxPlayers: SEVEN };
+  const a = { kickoff: K_2115, maxPlayers: FIVE };
+  it("a retried call of the same change (same change id) is the same key", () => {
+    expect(guestChangeKey("m1", "u1", 1000, "in", b, a)).toBe(guestChangeKey("m1", "u1", 1000, "in", { ...b, kickoff: new Date(K_2130) }, { ...a, kickoff: new Date(K_2115) }));
+  });
+  it("7 to 6, 6 to 7, 7 to 6: the third is a new change, not a repeat of the first", () => {
+    const six = { kickoff: K_2130, maxPlayers: 12 };
+    const first = guestChangeKey("m1", "u1", 1000, "in", b, six);
+    const third = guestChangeKey("m1", "u1", 3000, "in", b, six);
+    expect(third).not.toBe(first);
+  });
+  it("another guest, another change: another key", () => {
+    expect(guestChangeKey("m1", "u1", 1000, "in", b, a)).not.toBe(guestChangeKey("m1", "u2", 1000, "in", b, a));
+  });
+  it("parses back: match, guest, change id, variant and both shapes", () => {
+    const key = guestChangeKey("cm1abc", "u1", 1765832400000, "bench", b, a);
+    expect(key.startsWith("cm1abc:guest-change:u1:")).toBe(true);
+    expect(parseGuestChangeKey(key)).toEqual({ matchId: "cm1abc", userId: "u1", changeId: 1765832400000, variant: "bench", before: b, after: a });
+    expect(parseGuestChangeKey("cm1abc:guest-matchday:u1")).toBeNull();
+    expect(parseGuestChangeKey(null)).toBeNull();
+  });
+});
+
+describe("guestChangeJobVerdict (review of 2dd9f081, 3): a held DM goes only if still true", () => {
+  const now = new Date("2026-12-15T09:00:00Z");
+  const live = { status: "UPCOMING", isHistorical: false, date: K_2115 };
+  const ok = { match: live, now, liveGuest: true, attendanceStatus: "CONFIRMED", variant: "in" as const, latest: true };
+  it("still a live guest, his place as told, the latest change, a game to come: send", () => {
+    expect(guestChangeJobVerdict(ok)).toBe("send");
+    expect(guestChangeJobVerdict({ ...ok, variant: "bench", attendanceStatus: "BENCH" })).toBe("send");
+  });
+  it("the game was cancelled, is over, historical or gone: drop", () => {
+    expect(guestChangeJobVerdict({ ...ok, match: { ...live, status: "CANCELLED" } })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, match: { ...live, isHistorical: true } })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, now: new Date("2026-12-15T21:20:00Z") })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, match: null })).toBe("drop");
+  });
+  it("he said OUT (dropped), left, or his place is no longer the one the DM names: drop", () => {
+    expect(guestChangeJobVerdict({ ...ok, attendanceStatus: "DROPPED" })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, liveGuest: false })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, attendanceStatus: "BENCH" })).toBe("drop");
+    expect(guestChangeJobVerdict({ ...ok, attendanceStatus: null })).toBe("drop");
+  });
+  it("a newer change DM for him exists: this one is superseded, drop", () => {
+    expect(guestChangeJobVerdict({ ...ok, latest: false })).toBe("drop");
   });
 });
 

@@ -823,6 +823,13 @@ export async function computeDuePosts(
       jobs.filter((j) => j.kind === "dm"),
       { preview: opts.preview === true },
     );
+    // A guest's change DM held through quiet hours goes only while still
+    // true (T620, review of 2dd9f081, 3: guest-match-change.ts). No change
+    // DM in the batch: no reads.
+    const guestChangeVerdicts = await (await import("./guest-match-change")).guestChangeBotJobVerdicts(
+      jobs.filter((j) => j.kind === "dm"),
+      { now, preview: opts.preview === true },
+    );
     for (const job of jobs) {
       const key = `botjob-${job.id}`;
       if (sentKeys.has(key)) continue;
@@ -832,6 +839,7 @@ export async function computeDuePosts(
       }
       if ((payLinkVerdicts.get(job.id) ?? "send") !== "send") continue;
       if ((welcomeVerdicts.get(job.id) ?? "send") !== "send") continue;
+      if ((guestChangeVerdicts.get(job.id) ?? "send") !== "send") continue;
       if (job.kind === "dm" && job.phone) {
         out.push({
           kind: "dm",

@@ -89,6 +89,18 @@ describe("H3: a moved game", () => {
   });
 });
 
+describe("a moved game whose guests a change DM already covered (T620, review of 2dd9f081, 1)", () => {
+  it("those guests are skipped; the others still get the moved DM, once", async () => {
+    dbMock.attendance.findMany.mockResolvedValue([
+      { userId: "guest", status: "CONFIRMED" },
+      { userId: "other", status: "BENCH" },
+    ]);
+    await tellGuestsMoved("ask1", NOW, { skipUserIds: new Set(["guest"]) });
+    expect(dbMock.botJob.create).toHaveBeenCalledTimes(1);
+    expect(dbMock.botJob.create.mock.calls[0][0].data.phone).toBe("3");
+  });
+});
+
 describe("L1: a picked guest's IN for his own overlapping game", () => {
   it("is refused with one reply and writes nothing", () => {
     const s = { ...world({ confirmed: ["kemal"] }), guestElsewhere: { "u-sait": { askerName: "FNF" } } };

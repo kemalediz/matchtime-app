@@ -60,16 +60,19 @@ vi.mock("@/lib/db", () => ({
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         attendance: { update: (...a: unknown[]) => attendanceUpdate(...a) },
+        match: { update: (...a: unknown[]) => matchUpdate(...a) },
       }),
   },
 }));
 
 // The guests' change DM (T620) is its own module, tested there; here only
 // that the switch calls it after the change, with the game as it was.
-const tellGuestsMatchChanged = vi.fn(async (..._a: unknown[]) => ({ told: 0 }));
+const tellGuestsMatchChanged = vi.fn(async (..._a: unknown[]) => ({ told: 1, covered: new Set(["guest-in"]) }));
 vi.mock("@/lib/guest-match-change", () => ({ tellGuestsMatchChanged: (...a: unknown[]) => tellGuestsMatchChanged(...a) }));
-const asksFollowMovedKickoff = vi.fn(async (..._a: unknown[]) => 0);
-vi.mock("@/lib/partner-ask", () => ({ asksFollowMovedKickoff: (...a: unknown[]) => asksFollowMovedKickoff(...a) }));
+const followMovedKickoffAsks = vi.fn(async (..._a: unknown[]) => ["ask1"]);
+vi.mock("@/lib/partner-ask", () => ({ followMovedKickoffAsks: (...a: unknown[]) => followMovedKickoffAsks(...a) }));
+const tellGuestsMoved = vi.fn(async (..._a: unknown[]) => 0);
+vi.mock("@/lib/partner-guest", () => ({ tellGuestsMoved: (...a: unknown[]) => tellGuestsMoved(...a) }));
 
 import { switchMatchFormat } from "@/app/actions/matches";
 
@@ -301,16 +304,26 @@ describe("switchMatchFormat: the guests hear the change by DM (T620)", () => {
     expect(botJobCreate.mock.invocationCallOrder[0]).toBeLessThan(tellGuestsMatchChanged.mock.invocationCallOrder[0]);
   });
 
-  it("a moved kickoff takes the open partner asks with it, so the sweep does not DM the same guests again", async () => {
+  it("a moved kickoff takes the open partner asks with it, in the date write's transaction; their guests the change DM did not cover get the old moved DM", async () => {
     arrange({ from: sevenASide, to: fiveASide, matchDate: TUE_2130_BST });
     await switchMatchFormat("match-1", "tuesday-5aside");
-    expect(asksFollowMovedKickoff).toHaveBeenCalledWith(expect.anything(), { matchId: "match-1", askerOrgId: "sutton-fc", kickoff: new Date("2026-09-08T20:15:00.000Z") });
+    expect(followMovedKickoffAsks).toHaveBeenCalledWith(expect.objectContaining({ match: expect.anything() }), {
+      matchId: "match-1",
+      askerOrgId: "sutton-fc",
+      kickoff: new Date("2026-09-08T20:15:00.000Z"),
+    });
+    expect(tellGuestsMoved).toHaveBeenCalledTimes(1);
+    expect(tellGuestsMoved).toHaveBeenCalledWith("ask1", expect.any(Date), { skipUserIds: new Set(["guest-in"]) });
+    // The same change moment for the change DM.
+    const arg = tellGuestsMatchChanged.mock.calls[0][0] as { changedAt: Date; now: Date };
+    expect(arg.changedAt).toEqual(arg.now);
   });
 
-  it("a kickoff that stays: the asks are left alone", async () => {
+  it("a kickoff that stays: the asks are left alone and nobody gets the moved DM", async () => {
     arrange({ from: sevenASide, to: { ...fiveASide, time: "21:30" }, matchDate: TUE_2130_BST });
     await switchMatchFormat("match-1", "tuesday-5aside");
-    expect(asksFollowMovedKickoff).not.toHaveBeenCalled();
+    expect(followMovedKickoffAsks).not.toHaveBeenCalled();
+    expect(tellGuestsMoved).not.toHaveBeenCalled();
     expect(tellGuestsMatchChanged).toHaveBeenCalledTimes(1);
   });
 });

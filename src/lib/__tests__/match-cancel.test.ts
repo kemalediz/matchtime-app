@@ -462,6 +462,21 @@ describe("a past game marked as not played", () => {
     expect(dbMock.guestPlace.updateMany).not.toHaveBeenCalled();
   });
 
+  it("a guest's change DMs not sent yet are cancelled (T620, review of 2dd9f081, 3)", async () => {
+    dbMock.match.findUnique.mockResolvedValue(past());
+    dbMock.sentNotification.findMany.mockImplementation(async (a: { where: { kind?: string } }) =>
+      a.where.kind === "guest-match-change" ? [{ key: "tue:guest-change:pat:1:in:14@x>10@y" }] : [],
+    );
+    await cancelMatchById("tue", { now: WED });
+    expect(dbMock.sentNotification.findMany).toHaveBeenCalledWith({ where: { matchId: "tue", kind: "guest-match-change" }, select: { key: true } });
+    expect(platformJobs.cancelQueuedPlatformDms).toHaveBeenCalledWith({
+      purposes: ["guest-match-change"],
+      refIds: ["tue:guest-change:pat:1:in:14@x>10@y"],
+      reason: "the game did not happen",
+      now: WED,
+    });
+  });
+
   it("review of #437, 4: a score landed in between: the cancel writes nothing and says it was played", async () => {
     dbMock.match.findUnique.mockResolvedValueOnce(past()).mockResolvedValueOnce(past("COMPLETED", { redScore: 4, yellowScore: 2 }));
     dbMock.match.updateMany.mockResolvedValue({ count: 0 });

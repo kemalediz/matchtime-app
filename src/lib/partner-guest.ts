@@ -818,9 +818,11 @@ export async function tellGuestTakenOffByAdmin(args: { userId: string; matchId: 
  * A MOVED game (review H3): the ask follows the new kickoff (S2), and its
  * volunteers who have a place (CONFIRMED or on the bench) keep it and are
  * told the new time, once, in their own club's language. Nothing is
- * dropped and nobody becomes a past guest. Never throws.
+ * dropped and nobody becomes a past guest. `skipUserIds`: guests a format
+ * switch's change DM already told (T620, guest-match-change.ts), so nobody
+ * hears the move twice. Never throws.
  */
-export async function tellGuestsMoved(askId: string, now: Date = new Date()): Promise<number> {
+export async function tellGuestsMoved(askId: string, now: Date = new Date(), opts: { skipUserIds?: ReadonlySet<string> } = {}): Promise<number> {
   void now;
   try {
     const ask = await db.partnerAsk.findUnique({
@@ -840,6 +842,7 @@ export async function tellGuestsMoved(askId: string, now: Date = new Date()): Pr
     let told = 0;
     for (const r of rows) {
       if (r.status !== "CONFIRMED" && r.status !== "BENCH") continue;
+      if (opts.skipUserIds?.has(r.userId)) continue;
       const phone = phoneOf.get(r.userId);
       if (!phone) continue;
       await db.botJob.create({ data: { orgId: partner.id, kind: "dm", phone: phone.replace(/^\+/, ""), text } });

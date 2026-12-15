@@ -70,10 +70,69 @@ export function guestChangeVariant(before: string | null | undefined, after: str
 
 const shapeKey = (s: MatchShape): string => `${s.maxPlayers ?? "x"}@${s.kickoff.toISOString()}`;
 
-/** `<matchId>:guest-change:<userId>:<before>><after>`: a retried request
- *  makes the same change, so the same key, and is not sent twice. */
-export function guestChangeKey(matchId: string, userId: string, before: MatchShape, after: MatchShape): string {
-  return `${matchId}:guest-change:${userId}:${shapeKey(before)}>${shapeKey(after)}`;
+/**
+ * `<matchId>:guest-change:<userId>:<changeId>:<variant>:<before>><after>`.
+ * ONE PER CHANGE EVENT (review of 2dd9f081, 2): `changeId` is the change's
+ * own moment (ms), fixed once by the path that made it, so 7 to 6, 6 to 7,
+ * 7 to 6 are three keys, and a retried call of the same change is the same
+ * key. The variant and both shapes ride along so the send-time check
+ * (`guestChangeJobVerdict`) and a later change (`was` from what he was last
+ * told) can read them back (`parseGuestChangeKey`).
+ */
+export function guestChangeKey(matchId: string, userId: string, changeId: number, variant: GuestChangeVariant, before: MatchShape, after: MatchShape): string {
+  return `${matchId}:guest-change:${userId}:${changeId}:${variant}:${shapeKey(before)}>${shapeKey(after)}`;
+}
+
+export interface ParsedGuestChangeKey {
+  matchId: string;
+  userId: string;
+  changeId: number;
+  variant: GuestChangeVariant;
+  before: MatchShape;
+  after: MatchShape;
+}
+
+const KEY_RE = /^([^:]+):guest-change:([^:]+):(\d+):(in|bench):(.+)>(.+)$/;
+const SHAPE_RE = /^(\d+|x)@(.+)$/;
+
+function parseShape(s: string): MatchShape | null {
+  const m = SHAPE_RE.exec(s);
+  if (!m) return null;
+  const kickoff = new Date(m[2]);
+  if (Number.isNaN(kickoff.getTime())) return null;
+  return { kickoff, maxPlayers: m[1] === "x" ? null : Number(m[1]) };
+}
+
+/** The key's parts, or null for anything that is not a change key. */
+export function parseGuestChangeKey(key: string | null | undefined): ParsedGuestChangeKey | null {
+  const m = typeof key === "string" ? KEY_RE.exec(key) : null;
+  if (!m) return null;
+  const before = parseShape(m[5]);
+  const after = parseShape(m[6]);
+  if (!before || !after) return null;
+  return { matchId: m[1], userId: m[2], changeId: Number(m[3]), variant: m[4] as GuestChangeVariant, before, after };
+}
+
+/**
+ * THE SEND-TIME CHECK (review of 2dd9f081, 3). A DM held through quiet
+ * hours goes only if it is still true when it goes: the game is still to
+ * come (not cancelled, over or historical), he is still a live guest of it
+ * with the place the DM names (still CONFIRMED for "still in", still BENCH
+ * for "still on the bench"; an OUT meanwhile drops it), and no newer change
+ * DM for him and this game exists (only the latest goes). Anything else is
+ * dropped, never sent.
+ */
+export function guestChangeJobVerdict(p: {
+  match: { status: string; isHistorical: boolean; date: Date } | null;
+  now: Date;
+  liveGuest: boolean;
+  attendanceStatus: string | null | undefined;
+  variant: GuestChangeVariant;
+  latest: boolean;
+}): "send" | "drop" {
+  if (!p.match || !guestChangeDue({ status: p.match.status, isHistorical: p.match.isHistorical, kickoff: p.match.date, now: p.now })) return "drop";
+  if (!p.liveGuest || !p.latest) return "drop";
+  return guestChangeVariant(p.attendanceStatus, p.attendanceStatus) === p.variant ? "send" : "drop";
 }
 
 /** A live game still to come, not a historical record. */
