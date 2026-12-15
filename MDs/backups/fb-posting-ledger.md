@@ -1235,3 +1235,22 @@ Next: Thu 10 Dec Raynes Park, Wimbledon & Morden mums; Fri 11 Dec Sutton & Walli
 - T547 link codes (GroveRoad, 14 Dec): groups 1-8 -> /s/g1../s/g8, 9 Cheam life /s/cheamlife, 10-15 -> /s/g10../s/g15, 16 Tadworth: none yet, 17 Wallington Carshalton Beddington /s/wcb, 18 Epsom and Ewell Notice Board /s/epsomewell, 19 Woodmansterne /s/woodmansterne, 20 Banstead /s/banstead, 21 Surrey & Hampshire /s/surreycc, 22 Raynes Park mums /s/rpm, 23 Sutton Wallington parents /s/swp, Nextdoor /s/nextdoor. Rotation agreed (comment bumps). New wording from Tue 15 only after GroveRoad's morning confirmation. Nothing to Jenny/Local Mums without Kemal's send.
 - T547 link codes CORRECTED (GroveRoad, replaces the line above): every group uses /s/g<n> by the list numbering (g1..g20, g16 = Tadworth); already-used names stay: 9 bumps keep /s/cheamlife, 21 /s/surreycc, 22 /s/rpm, 23 /s/swp, Nextdoor /s/nextdoor.
 - Mon 14 Dec nightly count (posting paused per T547): Sutton FC Tue 15 Dec 10/14 real (DB shows 11, Erhan duplicate T620), bench 0, short 4; FNF Fri 18 Dec 18/18 full. No posts.
+
+## Tue 15 Dec MatchTime posts restart (T627, CS1)
+Kemal 15 Dec 09:46 via CressoftPA (T627): MatchTime and raffle campaigns together, daytime, every day; T547 pause lifted for MatchTime. Browser 0e7d5144 (Kemal Ediz avatar checked in every composer).
+Prod read only 09:48: Sutton FC Tue 15 Dec 21:15 5-a-side 9/10 (not advertised, per brief). Tue 22 Dec 21:30 7-a-side Goals North Cheam (cmtbrql2p0007009kru5st1j7) 0/14, no fee set (no price in posts). Game code g=f269e883 (scripts/play-game-link.ts).
+Text id M8 = the 30 Nov to 8 Dec approved text, only the date and places changed: "⚽ Players needed in Sutton (fb1) | near Sutton, South London (fb2) / Tuesday 22 Dec, 9:30pm: friendly 7-a-side at Goals North Cheam (SM3 9BY). 14 places open. / All levels, 18 and over. Your first game is free. / To play, join our free local player list and we'll WhatsApp you about your place: matchtime.ai/play?src=fb1|fb2&g=f269e883". No phone, no price, no dashes. Lines with shift+Enter, text zoomed and read back in each composer before Post; card is the generic MatchTime preview (15 Dec is still the club's next game, by design). my_pending_content empty before each post.
+Raffle coordination (CressoftPA): no MatchTime post today in the raffle's groups (Hackbridge Forum, WHATS ON IN SUTTON CARSHALTON WALLINGTON, Epsom Ewell Community Hub, Sutton Surrey, Sutton Connected, 69K Tuesday thread, Nextdoor West Sutton) nor in yesterday's raffle groups (Cheam life, Surrey & Hampshire community Chat). Nextdoor skipped today. Groups chosen = longest without a MatchTime post (last 25 to 27 Nov, Carshalton Circle 4 Dec, Tuesday ad day).
+
+| Time | Group | Text | Link code | Status |
+|---|---|---|---|---|
+| ~09:50 | Tooting Bec locals (558030996778620) | M8 | fb2&g=f269e883 | LIVE (Published 2) |
+| ~09:55 | Sutton Banstead Carshalton news group (1043736833097938) | M8 | fb1&g=f269e883 | LIVE |
+| ~09:59 | Kingston, Surbiton, New Malden Community & News (2172096763625936) | M8 | fb2&g=f269e883 | LIVE (welcome note closed with Continue, nothing agreed) |
+| ~10:03 | We ♥️ Surbiton (1573200400786227; rule 4 businesses occasionally) | M8 | fb2&g=f269e883 | LIVE |
+| ~10:07 | Everything Kingston Upon Thames (412165675910677) | M8 | fb2&g=f269e883 | LIVE |
+| ~10:11 | Small business around Epsom (671904606641732) | M8 | fb1&g=f269e883 | LIVE |
+| ~10:15 | What's on in Sutton (Surrey) (1085480909017473) | M8 | fb1&g=f269e883 | REMOVED at once (my_removed_content; the 9 Dec raffle post there is also removed; no published posts of ours left). DO NOT POST again. |
+| ~10:20 | The Carshalton Circle (188916879092039; ad days Tue and Fri) | M8 | fb1&g=f269e883 | LIVE |
+
+Totals: 8 posted, 7 LIVE, 1 REMOVED. No Facebook warning, rate limit or checkpoint seen. Notifications seen, not acted on: Laurence Lowne tagged everyone (69K Tuesday thread, for the raffle batch); Banstead Talk and Small Businesses in Sutton memberships approved; South Of The Borough "can now post"; two Facebook login-security notices (~22h old, left alone for Kemal). $0.
