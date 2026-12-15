@@ -1289,3 +1289,4 @@ Rules checked first: Banstead Talk (2004661519794092, private 6.7K): no rules or
 | 15:26 | Small Businesses in Sutton, Surrey & surrounding areas (262708800603736) | M8 | fb1&g=f269e883 | LIVE (Published 1) |
 
 Totals: 7 posted, 6 LIVE, 1 not confirmed (Banstead Talk). No Facebook warning, rate limit or checkpoint. Round 1 posts (7 live): 0 comments, 0 reactions on my_posted_content pages; no comment notifications. Notifications unchanged (69K tag-all, rosehill and Small Businesses approvals, South Of The Borough, login-security notice left alone). $0.
+- Tue 15 Dec nightly count (posting running again, T627): Sutton FC Tue 15 Dec 10/10 full; FNF Fri 18 Dec 16/18, bench 0, short 2 (never posted for FNF); Sutton FC Tue 22 Dec 0/14, short 14 (13 groups live today). Plan Wed 16 Dec: Merton & Sutton (17:00 to 19:00), the 8 Dec business/events groups, Nextdoor if the raffle is not on it.
