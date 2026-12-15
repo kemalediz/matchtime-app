@@ -1273,3 +1273,19 @@ Pending approvals re-checked ~10:45: Wallington, Carshalton, Beddington and dist
 Views and comments: Nextdoor 9 Dec post 1.2K views, 0 neighbour comments (only our own). Facebook (members cannot see view counts): 0 reactions and 0 comments on the 9 Dec raffle posts in Hackbridge, WOSCW, Epsom Hub, Sutton 6.9K, Sutton Connected, Chessington, Sutton and Surrey News, Support Cheam, Wallington Surrey UK, The Wallington News, Ewell Village, Longmead, Woodmansterne; Cheam life (14 Dec and 9 Dec posts) and Surrey & Hampshire community Chat (14 Dec) 0 and 0. Not opened: Wallington UK News, Tadworth (no notifications for either). Notifications: no comment or reaction notifications; rosehill community membership approved; the two login-security notices left alone.
 No Facebook warning, restriction or checkpoint. $0.
 - T547 tag confirmed by GroveRoad 15 Dec: g24 = Sutton, Surrey, United Kingdom 69K. Each group keeps its tag from now on.
+
+## Tue 15 Dec MatchTime posts round 2 (T627, CS1)
+Kemal 15 Dec 09:46 via CressoftPA (T627), round 2 started 15:00. Browser 0e7d5144, Kemal Ediz avatar checked in every composer. Prod read only 14:32 (BEGIN READ ONLY): Sutton FC Tue 15 Dec 21:15 5-a-side 10/10 (not advertised); Tue 22 Dec 21:30 7-a-side (cmtbrql2p0007009kru5st1j7) 0/14, no fee, so "14 places open" unchanged. Text M8 exactly as round 1 (first game free, no phone, no price, no dashes), lines with shift+Enter, text zoomed and read back in each composer, generic MatchTime card; my_pending_content empty before each post; at least 4 minutes between posts.
+Rules checked first: Banstead Talk (2004661519794092, private 6.7K): no rules or description, feed carries local business adverts. Small Businesses in Sutton, Surrey & surrounding areas (262708800603736, private 2.1K): About invites local businesses to promote products and offers; no day limit.
+
+| Time | Group | Text | Link code | Status |
+|---|---|---|---|---|
+| 15:00 | Croydon's Best Events (411432218887097) | M8 | fb1&g=f269e883 | LIVE (Published 3) |
+| 15:05 | Richmond and Kingston Upon Thames Community and Business Group (RichmondAndKingston) | M8 | fb2&g=f269e883 | LIVE (Published 3) |
+| 15:09 | New Malden - It takes a village (2655003214767480) | M8 | fb2&g=f269e883 | LIVE (Published 3) |
+| 15:13 | Kingston Upon Thames (2268960680) | M8 | fb2&g=f269e883 | LIVE (Published 3) |
+| 15:18 | Players & Friendlies South London-North Kent (959561385957722) | M8 | fb2&g=f269e883 | LIVE (Published 6) |
+| 15:22 | Banstead Talk (2004661519794092) | M8 | fb1&g=f269e883 | NOT CONFIRMED: showed in the feed right after Post with a toast, then not in Published, Pending, Declined or Removed (checked 3 times to 15:27) and not in the new-posts feed. Likely held by an admin filter. Do not repost; recheck tomorrow. |
+| 15:26 | Small Businesses in Sutton, Surrey & surrounding areas (262708800603736) | M8 | fb1&g=f269e883 | LIVE (Published 1) |
+
+Totals: 7 posted, 6 LIVE, 1 not confirmed (Banstead Talk). No Facebook warning, rate limit or checkpoint. Round 1 posts (7 live): 0 comments, 0 reactions on my_posted_content pages; no comment notifications. Notifications unchanged (69K tag-all, rosehill and Small Businesses approvals, South Of The Borough, login-security notice left alone). $0.
