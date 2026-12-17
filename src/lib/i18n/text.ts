@@ -40,3 +40,13 @@ export function oneDecimal(lang: Lang | string | null | undefined, x: number): s
 export function firstWord(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
 }
+
+/**
+ * The start of a badges-post line: "🏆 *Man of the Match*", or with the
+ * match the badge came from, "🏆 *Man of the Match* (Tue 8 Dec)" (the
+ * date already written in the club's language, `dayLabel`). Badge names
+ * stay English in every language, as on the stats page.
+ */
+export function badgeLineHead(p: { emoji: string; label: string; date?: string }): string {
+  return p.date ? `${p.emoji} *${p.label}* (${p.date})` : `${p.emoji} *${p.label}*`;
+}

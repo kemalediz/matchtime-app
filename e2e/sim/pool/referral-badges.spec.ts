@@ -51,7 +51,7 @@ scenarios("referral badges and Brought by", () => {
     pool.note("FNF's badges post names Pete as a Recruiter; Vets and Sutton say nothing about him");
     const post = await badgesPost(pool, fnf);
     expect(post?.text).toContain("🤝 *Recruiter*: *Pete Power* brought a new player to the game 🙌");
-    expect(post?.text).toContain("🏅 *New badges this week*");
+    expect(post?.text).toContain("🏅 *New badges*");
     expect((await badgesPost(pool, vets))?.text ?? "").not.toContain("Recruiter");
     expect((await badgesPost(pool, sutton))?.text ?? "").not.toContain("Recruiter");
     expect(await referralLedger(pool, peteRef.userId)).toEqual([{ orgId: fnf.group.orgId, badgeKey: "recruiter" }]);
@@ -161,7 +161,7 @@ scenarios("referral badges and Brought by", () => {
     await runCompleteMatches(pool, { now: new Date() });
 
     const post = await badgesPost(pool, fnf);
-    expect(post?.text).toContain("🏅 *Bu haftanın yeni rozetleri*");
+    expect(post?.text).toContain("🏅 *Yeni rozetler*");
     expect(post?.text).toContain("🤝 *Recruiter*: *Pete Power* oyuna bir yeni oyuncu kazandırdı 🙌");
   });
 

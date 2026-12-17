@@ -140,6 +140,8 @@ export async function computeBadgeAnnouncements(args: {
   const eligible = new Set(nameById.keys());
   const announced = new Set(ledger.map((r) => announcedKey(r.userId, r.badgeKey)));
   const isFinal = (m: { id: string; date: Date }) => badgeMatchFinalised(m, sentKeys, now);
+  // Each badge line can name the match it came from (2026-12-17).
+  const matchDateById = new Map(raw.map((r) => [r.id, r.date]));
 
   // Referral badges (player pool, slice G4): only in a club with the pool
   // switched on (decision #2), and only in the referrer's home club. They
@@ -160,7 +162,7 @@ export async function computeBadgeAnnouncements(args: {
       eligibleUserIds: eligible,
     });
     const referralEntries: ReferralPostEntry[] = referral.awards.map((a) => ({ name: nameById.get(a.userId)!, key: a.badgeKey }));
-    const text = buildBadgeAnnouncementPost(entriesFor(awards, nameById), lang, referralEntries);
+    const text = buildBadgeAnnouncementPost(entriesFor(awards, nameById, { postMatchId: m.id, matchDateById }), lang, referralEntries);
     if (!text) continue;
     const badgeLedger: BadgeLedgerRow[] = [
       ...awards,

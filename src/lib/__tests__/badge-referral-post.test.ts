@@ -13,7 +13,7 @@ describe("buildBadgeAnnouncementPost with referral badges", () => {
 
   it("English: a Recruiter alone makes a post", () => {
     expect(buildBadgeAnnouncementPost([], "en", [{ name: "Pete Parker", key: "recruiter" }])).toBe(
-      "🏅 *New badges this week*\n\n" +
+      "🏅 *New badges*\n\n" +
         "🤝 *Recruiter*: *Pete Parker* brought a new player to the game 🙌\n\n" +
         "Well played all! 👏\n📊 See your own stats and badges any time: tap the stats link in my rating DM after each match.",
     );
@@ -43,7 +43,7 @@ describe("buildBadgeAnnouncementPost with referral badges", () => {
       { name: "Pete", key: "recruiter" },
       { name: "Ayşe", key: "scout" },
     ])!;
-    expect(text.split("\n")[0]).toBe("🏅 *Bu haftanın yeni rozetleri*");
+    expect(text.split("\n")[0]).toBe("🏅 *Yeni rozetler*");
     expect(text).toContain("🤝 *Recruiter*: *Pete* oyuna bir yeni oyuncu kazandırdı 🙌");
     expect(text).toContain("🔭 *Scout*: *Ayşe* oyuna artık 3 oyuncu kazandırdı 👏");
   });

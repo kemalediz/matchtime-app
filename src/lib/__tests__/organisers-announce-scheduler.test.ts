@@ -658,7 +658,7 @@ const EARLIER_PROMO = "m-fri-2-oct:rate-promo";
 const GEAR_TEXT = (lang: string) => buildGearReminder({ timeLabel: "20:30", venue: "Powerleague", lang });
 const PROMO_TEXT = buildRatePromoPost({ activityName: "FNF", matchDateLabel: "Fri 9 Oct", lang: "en" });
 const LEDGER = [{ userId: "u0", badgeKey: "first-game", matchId: "m-fri-9-oct" }];
-const BADGES_TEXT = "🏅 *New badges this week*\n\n🎉 First game: Hamzah";
+const BADGES_TEXT = "🏅 *New badges*\n\n🎉 First game: Hamzah";
 const badgePost = (m: { id: string }) => ({ kind: "group-message", key: BADGES_KEY(m), matchId: m.id, text: BADGES_TEXT, badgeLedger: LEDGER });
 
 const completed = (club: Record<string, unknown> = {}) =>

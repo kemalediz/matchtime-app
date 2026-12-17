@@ -2016,6 +2016,21 @@ function cases(lang: Lang): Case[] {
       ),
     ),
   );
+  // 2026-12-17: a badge line names the match it came from (Sutton, Eren's
+  // Tue 8 Dec MoM in the post after Tue 15 Dec).
+  add(
+    "BDG2 buildBadgeAnnouncementPost / MoM from an earlier match names its match",
+    String(
+      buildBadgeAnnouncementPost(
+        [
+          { name: "Eren", keys: ["first-mom"], firstMomMatchId: "dec8", earnedOn: { "first-mom": new Date("2026-12-08T21:30:00Z") } },
+          { name: "Wasim", keys: ["mom-machine"], earnedOn: { "mom-machine": new Date("2026-12-15T21:30:00Z") } },
+          { name: "Hamzah", keys: ["first-game"] },
+        ],
+        lang,
+      ),
+    ),
+  );
 
   // F3, learned setup (2026-10-05): the organiser's one DM, three shapes.
   const learnedDm = (applied: Parameters<typeof composeSetupDm>[0]["applied"], rest: Partial<Parameters<typeof composeSetupDm>[0]> = {}) =>

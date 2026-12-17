@@ -73,7 +73,7 @@
  * See MDs/multi-language-design-2026-09-16.md sections 4.2 and 4.4.
  */
 import type { Strings } from "./t";
-import { firstWord, joinList } from "./text";
+import { badgeLineHead, firstWord, joinList } from "./text";
 import { firstMonthsFree } from "./free-period";
 import { totalOnTenPounds } from "../payments";
 import type { StatsPeriod } from "../pipeline/types";
@@ -2050,30 +2050,30 @@ export const tr: Strings = {
   // mesaj (badge-announcements.ts) ve /admin/settings anahtarı. Her rozet
   // tek satır; aynı rozeti kazananlar aynı satırı paylaşır. Rozet adları
   // istatistik sayfasındaki gibi İngilizce kalıyor. ──
-  badges_post_header: "🏅 *Bu haftanın yeni rozetleri*",
+  badges_post_header: "🏅 *Yeni rozetler*",
   badges_post_footer:
     "Hepinizin eline sağlık! 👏\n📊 Kendi istatistiklerini ve rozetlerini istediğin zaman görebilirsin: her maçtan sonra gönderdiğim puanlama mesajındaki istatistik linkine dokun.",
   badges_line_first_game: (p) =>
     p.names.length === 1
-      ? `${p.emoji} *${p.label}*: aramıza hoş geldin ${boldNamesTr(p.names)}, kulüpteki ilk maçın! 🎉`
-      : `${p.emoji} *${p.label}*: aramıza hoş geldiniz ${boldNamesTr(p.names)}, kulüpteki ilk maçınız! 🎉`,
+      ? `${badgeLineHead(p)}: aramıza hoş geldin ${boldNamesTr(p.names)}, kulüpteki ilk maçın! 🎉`
+      : `${badgeLineHead(p)}: aramıza hoş geldiniz ${boldNamesTr(p.names)}, kulüpteki ilk maçınız! 🎉`,
   badges_line_first_mom: (p) => {
     const clauses = p.shared.map(
       (g) => `${boldNamesTr(g)} ödülü paylaştı, ${g.length === 2 ? "ikisi için de" : "hepsi için"} bir ilk`,
     );
     if (p.solo.length > 0) clauses.push(`${boldNamesTr(p.solo)} ilk kez maçın adamı seçildi`);
-    return `${p.emoji} *${p.label}*: ${clauses.join("; ")} ⭐`;
+    return `${badgeLineHead(p)}: ${clauses.join("; ")} ⭐`;
   },
   badges_line_mom_machine: (p) =>
-    `${p.emoji} *${p.label}*: ${boldNamesTr(p.names)} artık 3 kez maçın adamı seçildi 🔥`,
+    `${badgeLineHead(p)}: ${boldNamesTr(p.names)} artık 3 kez maçın adamı seçildi 🔥`,
   badges_line_masterclass: (p) =>
-    `${p.emoji} *${p.label}*: ${boldNamesTr(p.names)} bir maçta 9+ ortalama yakaladı, birinci sınıf 🎯`,
+    `${badgeLineHead(p)}: ${boldNamesTr(p.names)} bir maçta 9+ ortalama yakaladı, birinci sınıf 🎯`,
   badges_line_ten_games: (p) =>
-    `${p.emoji} *${p.label}*: ${boldNamesTr(p.names)} artık 10 maç oynadı 💪`,
+    `${badgeLineHead(p)}: ${boldNamesTr(p.names)} artık 10 maç oynadı 💪`,
   badges_line_reliable: (p) =>
     p.names.length === 1
-      ? `${p.emoji} *${p.label}*: ${boldNamesTr(p.names)}, her hafta yüksek puan, ona güvenebilirsiniz 🔒`
-      : `${p.emoji} *${p.label}*: ${boldNamesTr(p.names)}, her hafta yüksek puan, onlara güvenebilirsiniz 🔒`,
+      ? `${badgeLineHead(p)}: ${boldNamesTr(p.names)}, her hafta yüksek puan, ona güvenebilirsiniz 🔒`
+      : `${badgeLineHead(p)}: ${boldNamesTr(p.names)}, her hafta yüksek puan, onlara güvenebilirsiniz 🔒`,
   badges_feature_label: "Rozet duyuruları",
   badges_feature_blurb:
     "Her maçtan iki gün sonra yeni rozetleri grupta paylaşır: ilk maç, Regular, Man of the Match, MoM Machine, Masterclass, Mr Reliable.",

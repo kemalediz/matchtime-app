@@ -44,7 +44,7 @@
  *
  * See MDs/multi-language-design-2026-09-16.md section 4.2.
  */
-import { firstWord, joinList } from "./text";
+import { badgeLineHead, firstWord, joinList } from "./text";
 import { firstMonthsFree } from "./free-period";
 import type { StatsPeriod } from "../pipeline/types";
 import type { BadgeKey, BadgeNumbers } from "../badge-rules";
@@ -2749,32 +2749,32 @@ export const en = {
   //    NEW copy, house style, no em dashes. One line per badge; players
   //    who earned the same badge share its line. Badge names stay English
   //    in both languages, as on the stats page. "them", never "him". ──
-  badges_post_header: "🏅 *New badges this week*",
+  badges_post_header: "🏅 *New badges*",
   // No URL: links in the group would be personal. The stats link rides
   // on each player's own rating DM (`dm_rating`).
   badges_post_footer:
     "Well played all! 👏\n📊 See your own stats and badges any time: tap the stats link in my rating DM after each match.",
-  badges_line_first_game: (p: { emoji: string; label: string; names: string[] }): string =>
+  badges_line_first_game: (p: { emoji: string; label: string; names: string[]; date?: string }): string =>
     p.names.length === 1
-      ? `${p.emoji} *${p.label}*: welcome ${boldNamesEn(p.names)}, first game for the club! 🎉`
-      : `${p.emoji} *${p.label}*: welcome ${boldNamesEn(p.names)}, first games for the club! 🎉`,
+      ? `${badgeLineHead(p)}: welcome ${boldNamesEn(p.names)}, first game for the club! 🎉`
+      : `${badgeLineHead(p)}: welcome ${boldNamesEn(p.names)}, first games for the club! 🎉`,
   /** `shared`: groups of first-timers who co-won the same match; `solo`:
    *  first-timers who did not share theirs with another first-timer. */
-  badges_line_first_mom: (p: { emoji: string; label: string; shared: string[][]; solo: string[] }): string => {
+  badges_line_first_mom: (p: { emoji: string; label: string; shared: string[][]; solo: string[]; date?: string }): string => {
     const clauses = p.shared.map(
       (g) => `${boldNamesEn(g)} shared it, ${g.length === 2 ? "a first for both" : "a first for all of them"}`,
     );
     if (p.solo.length > 0) clauses.push(`${boldNamesEn(p.solo)} won it for the first time`);
-    return `${p.emoji} *${p.label}*: ${clauses.join("; ")} ⭐`;
+    return `${badgeLineHead(p)}: ${clauses.join("; ")} ⭐`;
   },
-  badges_line_mom_machine: (p: { emoji: string; label: string; names: string[] }): string =>
-    `${p.emoji} *${p.label}*: ${boldNamesEn(p.names)} ${p.names.length === 1 ? "has" : "have"} now been Man of the Match 3 times 🔥`,
-  badges_line_masterclass: (p: { emoji: string; label: string; names: string[] }): string =>
-    `${p.emoji} *${p.label}*: ${boldNamesEn(p.names)} averaged 9+ in a game, top class 🎯`,
-  badges_line_ten_games: (p: { emoji: string; label: string; names: string[] }): string =>
-    `${p.emoji} *${p.label}*: ${boldNamesEn(p.names)} ${p.names.length === 1 ? "has" : "have"} now played 10 games 💪`,
-  badges_line_reliable: (p: { emoji: string; label: string; names: string[] }): string =>
-    `${p.emoji} *${p.label}*: ${boldNamesEn(p.names)}, strong ratings week after week, you can count on them 🔒`,
+  badges_line_mom_machine: (p: { emoji: string; label: string; names: string[]; date?: string }): string =>
+    `${badgeLineHead(p)}: ${boldNamesEn(p.names)} ${p.names.length === 1 ? "has" : "have"} now been Man of the Match 3 times 🔥`,
+  badges_line_masterclass: (p: { emoji: string; label: string; names: string[]; date?: string }): string =>
+    `${badgeLineHead(p)}: ${boldNamesEn(p.names)} averaged 9+ in a game, top class 🎯`,
+  badges_line_ten_games: (p: { emoji: string; label: string; names: string[]; date?: string }): string =>
+    `${badgeLineHead(p)}: ${boldNamesEn(p.names)} ${p.names.length === 1 ? "has" : "have"} now played 10 games 💪`,
+  badges_line_reliable: (p: { emoji: string; label: string; names: string[]; date?: string }): string =>
+    `${badgeLineHead(p)}: ${boldNamesEn(p.names)}, strong ratings week after week, you can count on them 🔒`,
   badges_feature_label: "Badge announcements",
   badges_feature_blurb:
     "Two days after each match, posts the new badges in the group: first game, Regular, Man of the Match, MoM Machine, Masterclass, Mr Reliable.",

@@ -17,6 +17,7 @@ import {
   badgesPostDue,
   badgesPostKey,
   buildBadgeAnnouncementPost,
+  entriesFor,
   BADGE_FINAL_AFTER_DAYS,
   badgeMatchFinalised,
   pickBadgeAwards,
@@ -414,7 +415,7 @@ describe("buildBadgeAnnouncementPost", () => {
       "en",
     );
     expect(text).toBe(
-      "🏅 *New badges this week*\n\n" +
+      "🏅 *New badges*\n\n" +
         "👟 *On the board*: welcome *Hamzah*, first game for the club! 🎉\n" +
         "🔟 *Regular*: *Ibrahim Sahin*, *Mojib* and *Wasim* have now played 10 games 💪\n" +
         "🧱 *Mr Reliable*: *Najib*, strong ratings week after week, you can count on them 🔒\n\n" +
@@ -441,7 +442,7 @@ describe("buildBadgeAnnouncementPost", () => {
 
   it("English: plural welcome", () => {
     expect(buildBadgeAnnouncementPost([{ name: "Sam", keys: ["first-game"] }, { name: "Jo", keys: ["first-game"] }], "en")).toBe(
-      "🏅 *New badges this week*\n\n" +
+      "🏅 *New badges*\n\n" +
         "👟 *On the board*: welcome *Jo* and *Sam*, first games for the club! 🎉\n\n" +
         "Well played all! 👏\n📊 See your own stats and badges any time: tap the stats link in my rating DM after each match.",
     );
@@ -458,7 +459,7 @@ describe("buildBadgeAnnouncementPost", () => {
       "tr",
     );
     expect(text).toBe(
-      "🏅 *Bu haftanın yeni rozetleri*\n\n" +
+      "🏅 *Yeni rozetler*\n\n" +
         "👟 *On the board*: aramıza hoş geldin *Hamzah*, kulüpteki ilk maçın! 🎉\n" +
         "🔟 *Regular*: *Mojib* ve *Wasim* artık 10 maç oynadı 💪\n" +
         "🧱 *Mr Reliable*: *Najib*, her hafta yüksek puan, ona güvenebilirsiniz 🔒\n\n" +
@@ -529,5 +530,122 @@ describe("buildBadgeAnnouncementPost", () => {
         expect(text).not.toMatch(/[–—]/);
       }
     }
+  });
+});
+
+// ── the match each badge came from (2026-12-17) ────────────────────────
+//
+// Sutton, Thu 17 Dec: the post after Tue 15 Dec's match said "New badges
+// this week ... *Eren* won it for the first time", but Eren's MoM was
+// Tue 8 Dec's (a MoM badge only counts once that match's result is final,
+// so it can roll into a later post). Kemal: "make it clear going forward".
+
+const TUE_8_DEC = new Date("2026-12-08T21:30:00Z");
+const TUE_15_DEC = new Date("2026-12-15T21:30:00Z");
+const TUE_1_DEC = new Date("2026-12-01T21:30:00Z");
+const FOOTER_EN = "Well played all! 👏\n📊 See your own stats and badges any time: tap the stats link in my rating DM after each match.";
+
+describe("badge lines name the match they came from", () => {
+  it("the 17 Dec Sutton post: Eren's first MoM names Tue 8 Dec, and the header no longer says this week", () => {
+    expect(
+      buildBadgeAnnouncementPost([{ name: "Eren", keys: ["first-mom"], firstMomMatchId: "dec8", earnedOn: { "first-mom": TUE_8_DEC } }], "en"),
+    ).toBe("🏅 *New badges*\n\n🏆 *Man of the Match* (Tue 8 Dec): *Eren* won it for the first time ⭐\n\n" + FOOTER_EN);
+    expect(
+      buildBadgeAnnouncementPost([{ name: "Eren", keys: ["first-mom"], firstMomMatchId: "dec8", earnedOn: { "first-mom": TUE_8_DEC } }], "tr")!.split("\n").slice(0, 3),
+    ).toEqual(["🏅 *Yeni rozetler*", "", "🏆 *Man of the Match* (8 Aralık Salı): *Eren* ilk kez maçın adamı seçildi ⭐"]);
+  });
+
+  it("first MoMs from different matches get a line each, oldest first, each naming its own match", () => {
+    const text = buildBadgeAnnouncementPost(
+      [
+        { name: "Jo", keys: ["first-mom"], firstMomMatchId: "dec15", earnedOn: { "first-mom": TUE_15_DEC } },
+        { name: "Ali", keys: ["first-mom"], firstMomMatchId: "dec8", earnedOn: { "first-mom": TUE_8_DEC } },
+        { name: "Sam", keys: ["first-mom"], firstMomMatchId: "dec8", earnedOn: { "first-mom": TUE_8_DEC } },
+      ],
+      "en",
+    )!;
+    expect(text.split("\n").slice(2, 4)).toEqual([
+      "🏆 *Man of the Match* (Tue 8 Dec): *Ali* and *Sam* shared it, a first for both ⭐",
+      "🏆 *Man of the Match* (Tue 15 Dec): *Jo* won it for the first time ⭐",
+    ]);
+  });
+
+  it("every badge line can carry its match, in both languages, with no dashes", () => {
+    const keys = [...ANNOUNCEABLE_BADGE_KEYS];
+    const earnedOn = Object.fromEntries(keys.map((k) => [k, TUE_8_DEC]));
+    const en = buildBadgeAnnouncementPost([{ name: "Ali", keys, firstMomMatchId: "dec8", earnedOn }], "en")!;
+    expect(en.split("\n").slice(2, 8)).toEqual([
+      "👟 *On the board* (Tue 8 Dec): welcome *Ali*, first game for the club! 🎉",
+      "🏆 *Man of the Match* (Tue 8 Dec): *Ali* won it for the first time ⭐",
+      "👑 *MoM Machine* (Tue 8 Dec): *Ali* has now been Man of the Match 3 times 🔥",
+      "🌟 *Masterclass* (Tue 8 Dec): *Ali* averaged 9+ in a game, top class 🎯",
+      "🔟 *Regular* (Tue 8 Dec): *Ali* has now played 10 games 💪",
+      "🧱 *Mr Reliable* (Tue 8 Dec): *Ali*, strong ratings week after week, you can count on them 🔒",
+    ]);
+    const tr = buildBadgeAnnouncementPost([{ name: "Ali", keys, firstMomMatchId: "dec8", earnedOn }], "tr")!;
+    for (const line of tr.split("\n").slice(2, 8)) expect(line).toContain("* (8 Aralık Salı): ");
+    expect(en + tr).not.toMatch(/[–—]/);
+  });
+
+  it("an undated holder and a dated one of the same badge get separate lines, the dated (older) one first", () => {
+    const text = buildBadgeAnnouncementPost(
+      [
+        { name: "Sam", keys: ["ten-games"] },
+        { name: "Ali", keys: ["ten-games"], earnedOn: { "ten-games": TUE_1_DEC } },
+      ],
+      "en",
+    )!;
+    expect(text.split("\n").slice(2, 4)).toEqual([
+      "🔟 *Regular* (Tue 1 Dec): *Ali* has now played 10 games 💪",
+      "🔟 *Regular*: *Sam* has now played 10 games 💪",
+    ]);
+  });
+});
+
+describe("entriesFor: which badges carry a match date", () => {
+  const nameById = new Map([
+    ["eren", "Eren"],
+    ["hamzah", "Hamzah"],
+    ["wasim", "Wasim"],
+    ["najib", "Najib"],
+  ]);
+  const matchDateById = new Map([
+    ["dec1", TUE_1_DEC],
+    ["dec8", TUE_8_DEC],
+    ["dec15", TUE_15_DEC],
+  ]);
+
+  it("a Man of the Match badge always names its match, even the one being announced; other badges only when from an earlier match", () => {
+    const entries = entriesFor(
+      [
+        { userId: "eren", badgeKey: "first-mom", matchId: "dec8" },
+        { userId: "wasim", badgeKey: "mom-machine", matchId: "dec15" },
+        { userId: "hamzah", badgeKey: "first-game", matchId: "dec15" },
+        { userId: "najib", badgeKey: "ten-games", matchId: "dec1" },
+        { userId: "najib", badgeKey: "reliable", matchId: "dec15" },
+      ],
+      nameById,
+      { postMatchId: "dec15", matchDateById },
+    );
+    const by = new Map(entries.map((e) => [e.name, e]));
+    expect(by.get("Eren")!.earnedOn).toEqual({ "first-mom": TUE_8_DEC });
+    expect(by.get("Wasim")!.earnedOn).toEqual({ "mom-machine": TUE_15_DEC });
+    expect(by.get("Hamzah")!.earnedOn ?? {}).toEqual({});
+    expect(by.get("Najib")!.earnedOn).toEqual({ "ten-games": TUE_1_DEC });
+
+    expect(buildBadgeAnnouncementPost(entries, "en")!.split("\n").slice(0, 7)).toEqual([
+      "🏅 *New badges*",
+      "",
+      "👟 *On the board*: welcome *Hamzah*, first game for the club! 🎉",
+      "🏆 *Man of the Match* (Tue 8 Dec): *Eren* won it for the first time ⭐",
+      "👑 *MoM Machine* (Tue 15 Dec): *Wasim* has now been Man of the Match 3 times 🔥",
+      "🔟 *Regular* (Tue 1 Dec): *Najib* has now played 10 games 💪",
+      "🧱 *Mr Reliable*: *Najib*, strong ratings week after week, you can count on them 🔒",
+    ]);
+  });
+
+  it("a match it cannot date leaves the line undated rather than failing", () => {
+    const [e] = entriesFor([{ userId: "eren", badgeKey: "first-mom", matchId: "gone" }], nameById, { postMatchId: "dec15", matchDateById });
+    expect(e.earnedOn ?? {}).toEqual({});
   });
 });

@@ -56,7 +56,7 @@ test("18:00 two days after the match: one badges post, claimed with its ledger, 
   expect(post?.kind).toBe("group-message");
   expect(post?.matchId).toBe(MATCH.rate);
   // The five who played are welcomed on one line.
-  expect(post?.text).toContain("🏅 *New badges this week*");
+  expect(post?.text).toContain("🏅 *New badges*");
   for (const k of ["rater", "player", "third", "stale", "opt"] as const) {
     expect(post?.text).toContain(`*${NAME[k]}*`);
   }
@@ -114,7 +114,9 @@ test("a provisional MoM leader is not announced; once the MoM result is posted, 
     JSON.stringify({ v: 1, kind: "vote", tally: [{ userId: U.player, name: NAME.player, votes: 2 }] }),
   ]);
   const after = badgesPost(await poll(request, londonAt(1, 18, 30), true));
-  expect(after?.text).toContain(`🏆 *Man of the Match*: *${NAME.player}* won it for the first time ⭐`);
+  // The line names the match the MoM came from, "(Tue 8 Dec)" (2026-12-17).
+  expect(after?.text).toMatch(/🏆 \*Man of the Match\* \([A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\): /);
+  expect(after?.text).toContain(`): *${NAME.player}* won it for the first time ⭐`);
 });
 
 test("first run for a club: badges players already held are recorded silently, never announced", async ({ request, db }) => {

@@ -49,6 +49,7 @@
 import { REFERRAL_BADGES, badgeMeta, milestoneBadgesEarned, momWinners, type MilestoneBadgeKey, type ReferralBadgeKey } from "./badge-rules";
 import { poolReferralCopy } from "./i18n/pool-referral";
 import { formatLondon, londonDateTimeToUtc } from "./london-time";
+import { dayLabel } from "./i18n/dates";
 import { t } from "./i18n/t";
 import type { Lang } from "./i18n/lang";
 
@@ -337,15 +338,42 @@ export interface BadgePostEntry {
   /** For a first MoM: the match it was won at, so first-timers who
    *  shared the same match's award are told they shared it. */
   firstMomMatchId?: string;
+  /** The kickoff of the match each badge came from, for the badges whose
+   *  line names it (`entriesFor` decides which). Absent: undated. */
+  earnedOn?: Partial<Record<AnnounceableBadgeKey, Date>>;
 }
 
-/** Turn awards into the post's entries; `nameById` must name every awarded user. */
-export function entriesFor(awards: BadgeAward[], nameById: ReadonlyMap<string, string>): BadgePostEntry[] {
-  const byUser = new Map<string, { keys: AnnounceableBadgeKey[]; firstMomMatchId?: string }>();
+/**
+ * The badges whose line always names its match (2026-12-17). A Man of the
+ * Match badge counts only once that match's result is final, so it often
+ * comes from an earlier match than the one the post follows (Sutton,
+ * 17 Dec: Eren's Tue 8 Dec MoM in the post after Tue 15 Dec). Every other
+ * badge names its match only when it came from an earlier one: a first
+ * game or a tenth whose post was missed, or a ratings badge from a match
+ * that finalised late.
+ */
+const ALWAYS_DATED: ReadonlySet<AnnounceableBadgeKey> = new Set(["first-mom", "mom-machine"]);
+
+/**
+ * Turn awards into the post's entries; `nameById` must name every awarded
+ * user. With `dating`, each badge that should name its match (see
+ * `ALWAYS_DATED`) carries that match's kickoff; a match it cannot date is
+ * left undated.
+ */
+export function entriesFor(
+  awards: BadgeAward[],
+  nameById: ReadonlyMap<string, string>,
+  dating?: { postMatchId: string; matchDateById: ReadonlyMap<string, Date> },
+): BadgePostEntry[] {
+  const byUser = new Map<string, { keys: AnnounceableBadgeKey[]; firstMomMatchId?: string; earnedOn?: Partial<Record<AnnounceableBadgeKey, Date>> }>();
   for (const a of awards) {
     const e = byUser.get(a.userId) ?? { keys: [] };
     e.keys.push(a.badgeKey);
     if (a.badgeKey === "first-mom") e.firstMomMatchId = a.matchId;
+    if (dating && (ALWAYS_DATED.has(a.badgeKey) || a.matchId !== dating.postMatchId)) {
+      const at = dating.matchDateById.get(a.matchId);
+      if (at) e.earnedOn = { ...e.earnedOn, [a.badgeKey]: at };
+    }
     byUser.set(a.userId, e);
   }
   return [...byUser].map(([userId, e]) => ({ name: nameById.get(userId) ?? userId, ...e }));
@@ -357,9 +385,52 @@ export interface ReferralPostEntry {
   key: ReferralBadgeKey;
 }
 
+/** One badge's line for the holders who earned it at the same match. */
+function badgeLine(s: ReturnType<typeof t>, key: AnnounceableBadgeKey, holders: BadgePostEntry[], date: string | undefined): string {
+  const names = holders.map((e) => e.name);
+  const { emoji, label } = badgeMeta(key);
+  const p = { emoji, label, names, date };
+  switch (key) {
+    case "first-game":
+      return s.badges_line_first_game(p);
+    case "first-mom": {
+      // First-timers who co-won the SAME match shared it; the rest won
+      // theirs alone (or alongside someone for whom it was not a first,
+      // who is not named here at all).
+      const byMatch = new Map<string, string[]>();
+      const solo: string[] = [];
+      for (const h of holders) {
+        if (!h.firstMomMatchId) {
+          solo.push(h.name);
+          continue;
+        }
+        const g = byMatch.get(h.firstMomMatchId) ?? [];
+        g.push(h.name);
+        byMatch.set(h.firstMomMatchId, g);
+      }
+      const shared: string[][] = [];
+      for (const g of byMatch.values()) {
+        if (g.length > 1) shared.push(g);
+        else solo.push(g[0]);
+      }
+      solo.sort((a, b) => a.localeCompare(b));
+      return s.badges_line_first_mom({ emoji, label, shared, solo, date });
+    }
+    case "mom-machine":
+      return s.badges_line_mom_machine(p);
+    case "masterclass":
+      return s.badges_line_masterclass(p);
+    case "ten-games":
+      return s.badges_line_ten_games(p);
+    case "reliable":
+      return s.badges_line_reliable(p);
+  }
+}
+
 /**
  * The group post: a header, one line per badge (players who earned the
- * same badge share its line, names alphabetical), and a sign-off. Badge
+ * same badge at the same match share its line, names alphabetical; a line
+ * names its match when the entry carries one, `earnedOn`), and a sign-off. Badge
  * names stay English in every language, as on the stats page. Null when
  * there is nothing to say. Referral badges (`referrals`, slice G4) come
  * after the club's own, lowest first.
@@ -372,53 +443,19 @@ export function buildBadgeAnnouncementPost(
   const s = t(lang);
   const lines: string[] = [];
   for (const key of ANNOUNCEABLE_BADGE_KEYS) {
-    const holders = entries
-      .filter((e) => e.keys.includes(key))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    if (holders.length === 0) continue;
-    const names = holders.map((e) => e.name);
-    const { emoji, label } = badgeMeta(key);
-    const p = { emoji, label, names };
-    switch (key) {
-      case "first-game":
-        lines.push(s.badges_line_first_game(p));
-        break;
-      case "first-mom": {
-        // First-timers who co-won the SAME match shared it; the rest won
-        // theirs alone (or alongside someone for whom it was not a first,
-        // who is not named here at all).
-        const byMatch = new Map<string, string[]>();
-        const solo: string[] = [];
-        for (const h of holders) {
-          if (!h.firstMomMatchId) {
-            solo.push(h.name);
-            continue;
-          }
-          const g = byMatch.get(h.firstMomMatchId) ?? [];
-          g.push(h.name);
-          byMatch.set(h.firstMomMatchId, g);
-        }
-        const shared: string[][] = [];
-        for (const g of byMatch.values()) {
-          if (g.length > 1) shared.push(g);
-          else solo.push(g[0]);
-        }
-        solo.sort((a, b) => a.localeCompare(b));
-        lines.push(s.badges_line_first_mom({ emoji, label, shared, solo }));
-        break;
-      }
-      case "mom-machine":
-        lines.push(s.badges_line_mom_machine(p));
-        break;
-      case "masterclass":
-        lines.push(s.badges_line_masterclass(p));
-        break;
-      case "ten-games":
-        lines.push(s.badges_line_ten_games(p));
-        break;
-      case "reliable":
-        lines.push(s.badges_line_reliable(p));
-        break;
+    const all = entries.filter((e) => e.keys.includes(key));
+    if (all.length === 0) continue;
+    // One line per match the badge came from, oldest first; the undated
+    // holders (earned at the match this post follows) last.
+    const groups = new Map<number, BadgePostEntry[]>();
+    for (const e of all) {
+      const at = e.earnedOn?.[key]?.getTime() ?? Number.POSITIVE_INFINITY;
+      groups.set(at, [...(groups.get(at) ?? []), e]);
+    }
+    for (const at of [...groups.keys()].sort((a, b) => a - b)) {
+      const holders = groups.get(at)!.sort((a, b) => a.name.localeCompare(b.name));
+      const date = Number.isFinite(at) ? dayLabel(lang, new Date(at)) : undefined;
+      lines.push(badgeLine(s, key, holders, date));
     }
   }
   const rc = poolReferralCopy(lang);

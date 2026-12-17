@@ -750,9 +750,9 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
       title: "Badge announcements",
       what: [
         "At 18:00 on the second day after each match, MatchTime posts the new badges players earned in the group: On the board (first game), Regular, Man of the Match, MoM Machine, Masterclass and Mr Reliable. Each badge is announced once per player.",
-        "Badges for a first game go out at once. Badges that depend on ratings or Man of the Match wait until that result is final.",
+        "Badges for a first game go out at once. Badges that depend on ratings or Man of the Match wait until that result is final, so they can come in a later post. A Man of the Match badge always names its match, and any badge from an earlier match does too.",
       ],
-      example: "🏅 *New badges this week*\n👟 On the board: Ali\n\nWell played all! 👏",
+      example: "🏅 *New badges*\n👟 On the board: Ali\n\nWell played all! 👏",
       choices: [
         { name: ON.en, text: "The badge post goes in the group after each match with new badges." },
         { name: OFF.en, text: "Nothing about badges is posted in the group. Players still see their badges on their stats page." },
@@ -769,9 +769,9 @@ export const SETTINGS_INFO: Record<SettingInfoKey, Record<Lang, SettingInfoCopy>
       title: "Rozet duyuruları",
       what: [
         "Her maçtan sonraki ikinci gün saat 18:00'de MatchTime oyuncuların kazandığı yeni rozetleri grupta paylaşır: ilk maç, Regular, Man of the Match, MoM Machine, Masterclass ve Mr Reliable. Her rozet her oyuncu için bir kez duyurulur.",
-        "İlk maç rozetleri hemen paylaşılır. Puanlara ya da Man of the Match'e bağlı rozetler o sonuç kesinleşene kadar bekler.",
+        "İlk maç rozetleri hemen paylaşılır. Puanlara ya da Man of the Match'e bağlı rozetler o sonuç kesinleşene kadar bekler, bu yüzden sonraki bir paylaşımda gelebilir. Man of the Match rozetinin yanında her zaman hangi maçtan geldiği yazar; daha önceki bir maçtan gelen diğer rozetlerde de yazar.",
       ],
-      example: "🏅 *Bu haftanın yeni rozetleri*\n👟 İlk maç: Ali\n\nHepinizin eline sağlık! 👏",
+      example: "🏅 *Yeni rozetler*\n👟 İlk maç: Ali\n\nHepinizin eline sağlık! 👏",
       choices: [
         { name: ON.tr, text: "Yeni rozet olan her maçtan sonra grupta rozet mesajı paylaşılır." },
         { name: OFF.tr, text: "Grupta rozetlerle ilgili hiçbir şey paylaşılmaz. Oyuncular rozetlerini istatistik sayfalarında yine görür." },
