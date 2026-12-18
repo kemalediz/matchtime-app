@@ -21,19 +21,22 @@ export function poolFirstName(displayName: string | null | undefined): string | 
   return first ? first : null;
 }
 
-/** The ONE reply to the message that confirmed his sign-up. `details`: the
- *  question about his times and formats (`poolDetailsQuestion`), when his
- *  profile still holds only the short form's days (2026-11-04). */
-export function poolWelcomeText(lang: Lang, p: { displayName: string; earlyList: boolean; manageLink: string; details?: string | null }): string {
+/** The ONE reply to the message that confirmed his sign-up: three short
+ *  lines (Kemal, 18 Dec 2026). `askDays`: his days, when his profile still
+ *  holds only the short form's days (2026-11-04); then the first line names
+ *  them and the second asks his times, formats and travel
+ *  (`poolDetailsQuestion`). Without them: two lines. */
+export function poolWelcomeText(lang: Lang, p: { displayName: string; earlyList: boolean; manageLink: string; askDays?: readonly number[] | null }): string {
   const s = t(lang);
-  const args = {
+  const ask = p.askDays && p.askDays.length ? p.askDays : null;
+  const base = {
     name: poolFirstName(p.displayName),
     perWeek: POOL_CAPS.perPlayerPerWeek,
     manageLink: p.manageLink,
     privacyLink: appUrl(PRIVACY_PATH),
-    details: p.details ?? null,
+    details: ask ? poolDetailsQuestion(lang) : null,
   };
-  return p.earlyList ? s.pool_dm_welcome_early(args) : s.pool_dm_welcome(args);
+  return p.earlyList ? s.pool_dm_welcome_early(base) : s.pool_dm_welcome({ ...base, days: ask ? daysChoiceInWords(lang, ask) : null });
 }
 
 // ── His times and formats, asked on WhatsApp (2026-11-04) ─────────────
@@ -44,14 +47,20 @@ export function daysInWords(lang: Lang, days: readonly number[]): string {
   return joinList(lang, WEEK_ORDER.filter((d) => days.includes(d)).map((d) => names[d]));
 }
 
+/** His days as a choice, Monday first: "Tuesday or Saturday". */
+export function daysChoiceInWords(lang: Lang, days: readonly number[]): string {
+  const names = poolPageCopy(lang).fields.dayNames;
+  return joinChoice(lang, WEEK_ORDER.filter((d) => days.includes(d)).map((d) => names[d]));
+}
+
 /** Football's formats as the question offers them: "5, 7, 8, 9 or 11-a-side". */
 export function formatsChoice(lang: Lang): string {
   return poolDetailsCopy(lang).formatsChoice(joinChoice(lang, formatsOf(DEFAULT_POOL_SPORT).map(String)));
 }
 
-/** The welcome's question about his times and formats on his `days`. */
-export function poolDetailsQuestion(lang: Lang, days: readonly number[]): string {
-  return poolDetailsCopy(lang).question({ days: daysInWords(lang, days), formats: formatsChoice(lang) });
+/** The welcome's one-line question about his times, formats and travel. */
+export function poolDetailsQuestion(lang: Lang): string {
+  return poolDetailsCopy(lang).question({ formats: formatsChoice(lang) });
 }
 
 /** The ONE later question, if he never answered the welcome's. */

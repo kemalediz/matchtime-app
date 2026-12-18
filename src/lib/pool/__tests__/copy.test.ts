@@ -9,44 +9,92 @@ import { poolAlreadyText, poolCodeReplyText, poolFirstName, poolWelcomeText } fr
 
 const LINK = "https://matchtime.test/r/abc123";
 
-describe("the welcome", () => {
-  it("names him, says the limits from rules.ts, carries the manage and privacy links (EN)", () => {
-    const s = poolWelcomeText("en", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK });
-    expect(s).toMatch(/^✅ Thanks Ali, you're in the MatchTime player pool/);
-    expect(s).toContain(`At most ${POOL_CAPS.perPlayerPerWeek} a week`);
-    expect(s).toContain(`At most ${POOL_CAPS.perPlayerPerWeek} a week.`);
-    // No night hold since 2026-10-29: the welcome promises none.
-    expect(s).not.toMatch(/never between|21:30|08:30/);
-    expect(s).toContain(LINK);
-    expect(s).toMatch(/\/privacy$/);
+const PRIVACY = /https?:\/\/\S+\/privacy/;
+
+describe("the welcome: three short lines (Kemal, 18 Dec 2026)", () => {
+  const privacyOf = (s: string) => s.match(PRIVACY)![0];
+
+  it("with his name and the question: exactly three lines, his days in the first (EN)", () => {
+    const s = poolWelcomeText("en", { displayName: "Sazci Kaya", earlyList: false, manageLink: LINK, askDays: [3] });
+    expect(s.split("\n")).toEqual([
+      `✅ Thanks Sazci, you're in the MatchTime player pool: when a club near you needs a player on Wednesday, I'll message you here (at most ${POOL_CAPS.perPlayerPerWeek} a week).`,
+      'Quick one: what time can you play, which formats (5, 7, 8, 9 or 11-a-side) and how far will you travel? e.g. "after 7pm, 5 or 7-a-side, 5 miles". No reply is fine too.',
+      `Change, pause or delete your details: ${LINK} · Privacy: ${privacyOf(s)}`,
+    ]);
   });
 
-  it("in Turkish", () => {
-    const s = poolWelcomeText("tr", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK });
-    expect(s).toMatch(/^✅ Teşekkürler Ali, MatchTime oyuncu havuzuna katıldın/);
-    expect(s).toContain(`Haftada en fazla ${POOL_CAPS.perPlayerPerWeek} kez.`);
-    expect(s).not.toMatch(/arasında asla|21:30|08:30/);
-    expect(s).toContain(LINK);
+  it("with his name and the question, in Turkish", () => {
+    const s = poolWelcomeText("tr", { displayName: "Sazci Kaya", earlyList: false, manageLink: LINK, askDays: [3] });
+    expect(s.split("\n")).toEqual([
+      `✅ Teşekkürler Sazci, MatchTime oyuncu havuzuna katıldın: yakınındaki bir kulübün Çarşamba günü oyuncuya ihtiyacı olduğunda sana buradan yazacağım (haftada en fazla ${POOL_CAPS.perPlayerPerWeek} kez).`,
+      'Kısa bir soru: hangi saatlerde oynayabilirsin, hangi formatlarda oynuyorsun (5, 7, 8, 9 ya da 11 kişilik) ve maç için ne kadar uzağa gidersin? Örneğin "akşam 7\'den sonra, 5 ya da 7 kişilik, 5 mil". Cevap vermesen de olur.',
+      `Bilgilerini değiştir, duraklat ya da sil: ${LINK} · Gizlilik: ${privacyOf(s)}`,
+    ]);
   });
 
-  it("the early sign-up list says it is not open yet, never 'waiting list'", () => {
-    const en = poolWelcomeText("en", { displayName: "Ali", earlyList: true, manageLink: LINK });
-    expect(en).toContain("early sign-up list");
-    expect(en).toContain("not open near you yet");
-    expect(en).not.toMatch(/waiting list/i);
-    const tr = poolWelcomeText("tr", { displayName: "Ali", earlyList: true, manageLink: LINK });
-    expect(tr).toContain("erken kayıt listesine");
-    expect(tr).not.toMatch(/bekleme listesi/i);
+  it("several days read as a choice, Monday first", () => {
+    expect(poolWelcomeText("en", { displayName: "Ali", earlyList: false, manageLink: LINK, askDays: [6, 2, 4] })).toContain(
+      "needs a player on Tuesday, Thursday or Saturday, I'll message you here",
+    );
+    expect(poolWelcomeText("tr", { displayName: "Ali", earlyList: false, manageLink: LINK, askDays: [6, 2] })).toContain(
+      "kulübün Salı ya da Cumartesi günü oyuncuya ihtiyacı olduğunda",
+    );
   });
-});
 
-describe("the safety line (plan section 9)", () => {
-  it("is in the first welcome, both kinds, both languages, and claims no identity check", () => {
-    for (const earlyList of [true, false]) {
-      const en = poolWelcomeText("en", { displayName: "Ali", earlyList, manageLink: LINK });
-      expect(en).toContain("Stay safe: play at public venues, and tell us here about any problem.");
-      expect(en).not.toMatch(/verif|check(ed)? (every|each|all)/i);
-      expect(poolWelcomeText("tr", { displayName: "Ali", earlyList, manageLink: LINK })).toContain("Güvende kal: halka açık sahalarda oyna, bir sorun olursa bize buradan yaz.");
+  it("no name: it starts with what he joined", () => {
+    expect(poolWelcomeText("en", { displayName: "", earlyList: false, manageLink: LINK, askDays: [3] })).toMatch(
+      /^✅ You're in the MatchTime player pool: when a club near you needs a player on Wednesday, /,
+    );
+    expect(poolWelcomeText("tr", { displayName: " ", earlyList: false, manageLink: LINK, askDays: [3] })).toMatch(
+      /^✅ MatchTime oyuncu havuzuna katıldın: yakınındaki bir kulübün Çarşamba günü /,
+    );
+  });
+
+  it("nothing to ask: two lines, no days, no question", () => {
+    const en = poolWelcomeText("en", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK });
+    expect(en.split("\n")).toEqual([
+      `✅ Thanks Ali, you're in the MatchTime player pool: when a club near you needs a player, I'll message you here (at most ${POOL_CAPS.perPlayerPerWeek} a week).`,
+      `Change, pause or delete your details: ${LINK} · Privacy: ${privacyOf(en)}`,
+    ]);
+    const tr = poolWelcomeText("tr", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK, askDays: null });
+    expect(tr.split("\n")).toEqual([
+      `✅ Teşekkürler Ali, MatchTime oyuncu havuzuna katıldın: yakınındaki bir kulübün oyuncuya ihtiyacı olduğunda sana buradan yazacağım (haftada en fazla ${POOL_CAPS.perPlayerPerWeek} kez).`,
+      `Bilgilerini değiştir, duraklat ya da sil: ${LINK} · Gizlilik: ${privacyOf(tr)}`,
+    ]);
+  });
+
+  it("the early sign-up list: not open yet, the same question, no pause in the links line, never 'waiting list'", () => {
+    const en = poolWelcomeText("en", { displayName: "Sazci", earlyList: true, manageLink: LINK, askDays: [3] });
+    expect(en.split("\n")).toEqual([
+      `✅ Thanks Sazci, you're on the early sign-up list for the MatchTime player pool: it's not open near you yet, so I won't message you about games until it is (then at most ${POOL_CAPS.perPlayerPerWeek} a week).`,
+      'Quick one: what time can you play, which formats (5, 7, 8, 9 or 11-a-side) and how far will you travel? e.g. "after 7pm, 5 or 7-a-side, 5 miles". No reply is fine too.',
+      `Change or delete your details: ${LINK} · Privacy: ${privacyOf(en)}`,
+    ]);
+    const tr = poolWelcomeText("tr", { displayName: "Sazci", earlyList: true, manageLink: LINK, askDays: [3] });
+    expect(tr.split("\n")).toEqual([
+      `✅ Teşekkürler Sazci, MatchTime oyuncu havuzunun erken kayıt listesine katıldın: havuz henüz senin bölgende açık değil, açılana kadar sana maç için yazmayacağım (sonra haftada en fazla ${POOL_CAPS.perPlayerPerWeek} kez).`,
+      'Kısa bir soru: hangi saatlerde oynayabilirsin, hangi formatlarda oynuyorsun (5, 7, 8, 9 ya da 11 kişilik) ve maç için ne kadar uzağa gidersin? Örneğin "akşam 7\'den sonra, 5 ya da 7 kişilik, 5 mil". Cevap vermesen de olur.',
+      `Bilgilerini değiştir ya da sil: ${LINK} · Gizlilik: ${privacyOf(tr)}`,
+    ]);
+    expect(poolWelcomeText("en", { displayName: "", earlyList: true, manageLink: LINK })).toMatch(/^✅ You're on the early sign-up list/);
+    expect(poolWelcomeText("tr", { displayName: "", earlyList: true, manageLink: LINK })).toMatch(/^✅ MatchTime oyuncu havuzunun erken kayıt listesine/);
+    for (const s of [en, tr]) expect(s).not.toMatch(/waiting list|bekleme listesi/i);
+  });
+
+  it("no Stay safe line any more, no night hold, no identity claim, no dashes", () => {
+    for (const lang of ["en", "tr"] as const) {
+      for (const earlyList of [true, false]) {
+        for (const askDays of [null, [2, 6]]) {
+          const s = poolWelcomeText(lang, { displayName: "Ali", earlyList, manageLink: LINK, askDays });
+          expect(s).not.toMatch(/Stay safe|Güvende kal|public venues|halka açık/);
+          expect(s).not.toMatch(/never between|arasında asla|21:30|08:30/);
+          expect(s).not.toMatch(/verif|check(ed)? (every|each|all)/i);
+          expect(s).not.toMatch(/[—–]/);
+          expect(s).not.toContain("\n\n");
+          expect(s).toContain(LINK);
+          expect(s).toMatch(/\/privacy$/);
+        }
+      }
     }
   });
 });

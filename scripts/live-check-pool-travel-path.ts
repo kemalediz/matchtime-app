@@ -67,10 +67,10 @@ function delegate(model: string): Record<string, (args?: unknown) => Promise<unk
     findMany: async () => {
       if (model === "platformJob") {
         // The welcome, with its question, delivered to his number an hour ago.
-        const { poolWelcomeText, poolDetailsQuestion } = await import("../src/lib/pool/copy.ts");
+        const { poolWelcomeText } = await import("../src/lib/pool/copy.ts");
         return [
           {
-            text: poolWelcomeText("en", { displayName: "Sam K", earlyList: false, manageLink: "https://matchtime.ai/r/abc", details: poolDetailsQuestion("en", [2, 6]) }),
+            text: poolWelcomeText("en", { displayName: "Sam K", earlyList: false, manageLink: "https://matchtime.ai/r/abc", askDays: [2, 6] }),
             sentAt: new Date(NOW.getTime() - 3600_000),
             createdAt: new Date(NOW.getTime() - 3600_000),
             waMessageId: "wa-welcome",

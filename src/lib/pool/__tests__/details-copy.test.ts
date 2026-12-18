@@ -13,7 +13,7 @@ describe("the house rules, both languages", () => {
   const all = (lang: "en" | "tr") => {
     const c: PoolDetailsCopy = poolDetailsCopy(lang);
     return [
-      c.question({ days: "D", formats: "F" }),
+      c.question({ formats: "F" }),
       c.ask({ name: "Ali", days: "D", formats: "F", manageLink: LINK }),
       c.ask({ name: null, days: "D", formats: "F", manageLink: LINK }),
       c.saved({ days: "D", formats: "F", travel: "T", manageLink: LINK }),
@@ -49,30 +49,25 @@ describe("the house rules, both languages", () => {
   });
 });
 
-describe("the question in the welcome", () => {
-  it("names his days, Monday first, and the formats football has", () => {
-    const en = poolDetailsQuestion("en", [6, 2]);
-    expect(en).toContain("what times can you play on Tuesday and Saturday?");
-    expect(en).toContain("5, 7, 8, 9 or 11-a-side");
-    expect(en).toContain("any time on those days and any format counts as fine");
-    expect(en).toContain("how far will you travel to play, for example 5 or 10 miles?");
-    expect(en).toContain("any format counts as fine, and your travel distance stays as it is.");
-    const tr = poolDetailsQuestion("tr", [6, 2]);
-    expect(tr).toContain("Salı ve Cumartesi günleri hangi saatlerde oynayabilirsin?");
-    expect(tr).toContain("5, 7, 8, 9 ya da 11 kişilik");
-    expect(tr).toContain("Maç için ne kadar uzağa gidersin, örneğin 5 ya da 10 mil?");
-    expect(tr).toContain("her format uygun sayılır, mesafen de olduğu gibi kalır.");
+describe("the question in the welcome (one line, 18 Dec 2026)", () => {
+  it("asks time, formats and travel with one example, says no reply is fine, names no days", () => {
+    expect(poolDetailsQuestion("en")).toBe(
+      'Quick one: what time can you play, which formats (5, 7, 8, 9 or 11-a-side) and how far will you travel? e.g. "after 7pm, 5 or 7-a-side, 5 miles". No reply is fine too.',
+    );
+    expect(poolDetailsQuestion("tr")).toBe(
+      'Kısa bir soru: hangi saatlerde oynayabilirsin, hangi formatlarda oynuyorsun (5, 7, 8, 9 ya da 11 kişilik) ve maç için ne kadar uzağa gidersin? Örneğin "akşam 7\'den sonra, 5 ya da 7 kişilik, 5 mil". Cevap vermesen de olur.',
+    );
+    for (const lang of ["en", "tr"] as const) expect(poolDetailsQuestion(lang)).not.toContain("\n");
   });
-  it("goes in the welcome after its first paragraph, only when given", () => {
-    const q = poolDetailsQuestion("en", [2]);
-    const with_ = poolWelcomeText("en", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK, details: q });
-    const paras = with_.split("\n\n");
-    expect(paras[0]).toMatch(/^✅ Thanks Ali, you're in the MatchTime player pool/);
-    expect(paras[1]).toBe(q);
-    expect(paras[2]).toMatch(/^Stay safe/);
-    expect(poolWelcomeText("en", { displayName: "Ali", earlyList: false, manageLink: LINK })).not.toContain("what times");
-    const early = poolWelcomeText("tr", { displayName: "Ali", earlyList: true, manageLink: LINK, details: poolDetailsQuestion("tr", [2]) });
-    expect(early.split("\n\n")[1]).toMatch(/^Sana uygun maçları/);
+  it("is the welcome's second line, only when his days are given", () => {
+    const with_ = poolWelcomeText("en", { displayName: "Ali Kaya", earlyList: false, manageLink: LINK, askDays: [2] });
+    const lines = with_.split("\n");
+    expect(lines[0]).toMatch(/^✅ Thanks Ali, you're in the MatchTime player pool: when a club near you needs a player on Tuesday,/);
+    expect(lines[1]).toBe(poolDetailsQuestion("en"));
+    expect(lines[2]).toMatch(/^Change, pause or delete your details: /);
+    expect(poolWelcomeText("en", { displayName: "Ali", earlyList: false, manageLink: LINK })).not.toContain("what time");
+    const early = poolWelcomeText("tr", { displayName: "Ali", earlyList: true, manageLink: LINK, askDays: [2] });
+    expect(early.split("\n")[1]).toBe(poolDetailsQuestion("tr"));
   });
 });
 

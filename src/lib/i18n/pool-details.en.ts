@@ -3,7 +3,7 @@ import type { PoolDetailsCopy } from "./pool-details";
 
 export const POOL_DETAILS_EN: PoolDetailsCopy = {
   question: (p) =>
-    `So I only send games that suit you: what times can you play on ${p.days}? Which formats do you play: ${p.formats}? And how far will you travel to play, for example 5 or 10 miles? Just reply here in your own words, for example "after 7pm, 5 or 7-a-side, up to 5 miles". Your level too, if you like. Until then, any time on those days and any format counts as fine, and your travel distance stays as it is.`,
+    `Quick one: what time can you play, which formats (${p.formats}) and how far will you travel? e.g. "after 7pm, 5 or 7-a-side, 5 miles". No reply is fine too.`,
   ask: (p) =>
     `${p.name ? `${p.name}, one` : "One"} quick question so I only send you games that suit you: what times can you play on ${p.days}, which formats do you play (${p.formats}), and how far will you travel to play, for example 5 or 10 miles? Reply here in your own words. Rather not say? No need to reply: any time and any format stay fine, your travel distance stays as it is, and I won't ask again.\n\nChange your details any time: ${p.manageLink}`,
   saved: (p) =>

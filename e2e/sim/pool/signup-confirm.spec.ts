@@ -31,7 +31,9 @@ scenarios("signing up on /play and confirming on WhatsApp", () => {
 
     expect(ex.json).toMatchObject({ ok: true, handled: "pool-confirm", result: "confirmed", replied: true });
     pool.expectSent(ex.sent, [{ to: "ali", channel: "dm", purpose: "pool-welcome", text: /^✅ Thanks Ali, you're on the early sign-up list for the MatchTime player pool/ }]);
-    expect(ex.sent[0].text).toContain("Stay safe: play at public venues, and tell us here about any problem.");
+    // Three short lines since 18 Dec 2026: no Stay safe line.
+    expect(ex.sent[0].text).not.toContain("Stay safe");
+    expect(ex.sent[0].text).toMatch(/^Change or delete your details: \S+ · Privacy: \S+$/m);
     expect(ex.sent[0].text).toMatch(/\/r\/[A-Za-z0-9]+/);
     expect(ex.sent[0].text).toMatch(/\/privacy$/);
     const profile = await pool.profileOf(ali);

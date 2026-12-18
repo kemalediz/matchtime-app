@@ -17,9 +17,10 @@ import { POOL_DETAILS_EN } from "./pool-details.en";
 import { POOL_DETAILS_TR } from "./pool-details.tr";
 
 export interface PoolDetailsCopy {
-  /** The welcome's paragraph. `days`: "Tuesday and Saturday"; `formats`:
-   *  the catalogue's, "5, 7, 8, 9 or 11-a-side". */
-  question: (p: { days: string; formats: string }) => string;
+  /** The welcome's one-line question (18 Dec 2026); his days are in the
+   *  welcome's first line. `formats`: the catalogue's, "5, 7, 8, 9 or
+   *  11-a-side". */
+  question: (p: { formats: string }) => string;
   /** The ONE later question, if he never answered. */
   ask: (p: { name: string | null; days: string; formats: string; manageLink: string }) => string;
   /** After his answer was saved: what is saved now. `travel`: `travelSaved`. */

@@ -6504,13 +6504,14 @@ export const en = {
   // it is read by src/lib/pool/confirm-rules.ts. Then MatchTime's replies to
   // that message (src/lib/pool/copy.ts passes the limits from rules.ts).
   pool_confirm_prefill: (p: { code: string }): string => `Hi MatchTime, sign me up to play. Code ${p.code}`,
-  // `details` (2026-11-04): the question about his times and formats
-  // (src/lib/pool/copy.ts poolDetailsQuestion), when the short /play form
-  // left them to MatchTime to ask.
-  pool_dm_welcome: (p: { name: string | null; perWeek: number; manageLink: string; privacyLink: string; details?: string | null }): string =>
-    `✅ ${p.name ? `Thanks ${p.name}, you're` : "You're"} in the MatchTime player pool. When a club near you needs a player at a time you can play, I'll message you here with the game, and you decide. At most ${p.perWeek} a week.${p.details ? `\n\n${p.details}` : ""}\n\nStay safe: play at public venues, and tell us here about any problem.\n\nPause, change your details or delete them any time: ${p.manageLink}\nPrivacy: ${p.privacyLink}`,
+  // Three short lines (Kemal, 18 Dec 2026): what he joined, the question
+  // (`details`: src/lib/pool/copy.ts poolDetailsQuestion, only while the
+  // short /play form left his times to ask; then `days` names his days as a
+  // choice, "Tuesday or Saturday"), and his links. No line asked: two lines.
+  pool_dm_welcome: (p: { name: string | null; perWeek: number; manageLink: string; privacyLink: string; days?: string | null; details?: string | null }): string =>
+    `✅ ${p.name ? `Thanks ${p.name}, you're` : "You're"} in the MatchTime player pool: when a club near you needs a player${p.days ? ` on ${p.days}` : ""}, I'll message you here (at most ${p.perWeek} a week).${p.details ? `\n${p.details}` : ""}\nChange, pause or delete your details: ${p.manageLink} · Privacy: ${p.privacyLink}`,
   pool_dm_welcome_early: (p: { name: string | null; perWeek: number; manageLink: string; privacyLink: string; details?: string | null }): string =>
-    `✅ ${p.name ? `Thanks ${p.name}, you're` : "You're"} on the early sign-up list for the MatchTime player pool. The pool is not open near you yet, so I won't message you about games until it is. Then it's at most ${p.perWeek} a week.${p.details ? `\n\n${p.details}` : ""}\n\nStay safe: play at public venues, and tell us here about any problem.\n\nChange your details or delete them any time: ${p.manageLink}\nPrivacy: ${p.privacyLink}`,
+    `✅ ${p.name ? `Thanks ${p.name}, you're` : "You're"} on the early sign-up list for the MatchTime player pool: it's not open near you yet, so I won't message you about games until it is (then at most ${p.perWeek} a week).${p.details ? `\n${p.details}` : ""}\nChange or delete your details: ${p.manageLink} · Privacy: ${p.privacyLink}`,
   pool_dm_already: (p: { manageLink: string }): string =>
     `You're already in the MatchTime player pool. To change your details, pause or stop: ${p.manageLink}`,
   pool_dm_already_stopped: (p: { manageLink: string }): string =>

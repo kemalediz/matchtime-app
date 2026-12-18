@@ -38,7 +38,7 @@ import { poolOfferText, poolPlacedText, type PoolOfferFacts } from "../src/lib/p
 import { readPoolReply, type PoolReplyContext } from "../src/lib/pool/reply-reader.ts";
 import { POOL_REPLY_MIN_CONFIDENCE, type OfferReplyState, type PoolReplyIntent } from "../src/lib/pool/reply-rules.ts";
 import { applyDetails, detailsSummary, type DetailsFields } from "../src/lib/pool/details-rules.ts";
-import { poolDetailsQuestion, poolWelcomeText } from "../src/lib/pool/copy.ts";
+import { poolWelcomeText } from "../src/lib/pool/copy.ts";
 import { poolDmGamesText, type DmGameFacts } from "../src/lib/pool/dm-games-copy.ts";
 
 loadEnv();
@@ -188,7 +188,7 @@ const SHORT_PROFILE: DetailsFields = {
 };
 const profileOf = (f: DetailsFields) => ({ ...detailsSummary(f), level: null });
 const welcomeAsk = (lang: "en" | "tr") =>
-  poolWelcomeText(lang, { displayName: "Sam S", earlyList: false, manageLink: LINKS.manageLink, details: poolDetailsQuestion(lang, [2, 6]) });
+  poolWelcomeText(lang, { displayName: "Sam S", earlyList: false, manageLink: LINKS.manageLink, askDays: [2, 6] });
 
 interface DetailsCase {
   text: string;

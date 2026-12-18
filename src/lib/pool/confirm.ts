@@ -65,7 +65,7 @@ import {
   type SenderProfile,
 } from "./confirm-rules";
 import { recordPoolConsent } from "./consent-record";
-import { poolAlreadyText, poolClaimWaitText, poolCodeReplyText, poolDetailsQuestion, poolWelcomeText } from "./copy";
+import { poolAlreadyText, poolClaimWaitText, poolCodeReplyText, poolWelcomeText } from "./copy";
 import { detailsQuestionDays } from "./details";
 import { isPoolSignupPaused } from "./flags";
 import { settlePoolReferral } from "./growth";
@@ -232,7 +232,7 @@ export async function queuePoolWelcome(
     displayName: p.displayName,
     earlyList: p.earlyList,
     manageLink: await buildPoolManageLink(p.userId),
-    details: askDays ? poolDetailsQuestion(lang, askDays) : null,
+    askDays,
   });
   return queueOnce(phone, text, "pool-welcome", `pool-welcome:${p.id}`);
 }
