@@ -170,7 +170,7 @@ test.describe("English visitor", () => {
     expect(live).toMatchObject({ status: "active", consentChannel: "whatsapp" });
     expect(await db.count(`SELECT count(*) FROM "PlatformJob" WHERE purpose = 'pool-welcome' AND phone = $1`, [phone])).toBe(1);
     const welcome = (await db.one<{ text: string }>(`SELECT text FROM "PlatformJob" WHERE purpose = 'pool-welcome' AND phone = $1`, [phone]))!;
-    expect(welcome.text).toContain("what times can you play on Tuesday and Saturday?");
+    expect(welcome.text).toContain("Quick one: what time can you play, which formats (5, 7, 8, 9 or 11-a-side) and how far will you travel?");
   });
 
   test("a postcode area is the only way: no pitch choice on the page, and a crafted POST with chosen pitches is refused", async ({ page, request, db }) => {

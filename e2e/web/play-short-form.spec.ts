@@ -123,7 +123,7 @@ test("the whole path: sign up on a phone, confirm on WhatsApp, answer the times 
   const phone = "447700911777";
   expect(await (await dm(request, phone, prefill)).json()).toMatchObject({ handled: "pool-confirm", result: "confirmed" });
   const welcome = (await db.one<{ text: string }>(`SELECT text FROM "PlatformJob" WHERE purpose = 'pool-welcome' AND phone = $1`, [phone]))!;
-  expect(welcome.text).toContain("what times can you play on Tuesday and Saturday? Which formats do you play: 5, 7, 8, 9 or 11-a-side? And how far will you travel to play");
+  expect(welcome.text).toContain("Quick one: what time can you play, which formats (5, 7, 8, 9 or 11-a-side) and how far will you travel?");
 
   // A reply that ignores the question: nothing changes, nothing is said.
   const jobs = () => db.count(`SELECT count(*) FROM "PlatformJob" WHERE phone = $1`, [phone]);

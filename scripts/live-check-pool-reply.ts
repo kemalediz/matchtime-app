@@ -240,7 +240,7 @@ const DETAILS_CASES: DetailsCase[] = [
   { travel: true, text: "anywhere in Sutton", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "a borough as the limit" },
   { travel: true, text: "I can drive, 20 minutes", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "a drive time" },
   { travel: true, text: "max 15km", want: "details", saved: { availability: ANY, formats: [], miles: 5 }, why: "km: 9.3 miles rounds down to 5" },
-  { travel: true, text: "I'll go as far as needed, honestly", want: "details", saved: { availability: ANY, formats: [], miles: 10 }, why: "anywhere: the most the form allows" },
+  { travel: true, text: "I'll go as far as needed, honestly", want: "details", saved: { availability: ANY, formats: [], miles: 15 }, why: "anywhere: the most the form allows" },
   { travel: true, text: "not too far really", want: "neither", alt: ["details"], saved: { availability: ANY, formats: [], miles: 3 }, why: "unclear: nothing changes" },
   {
     travel: true,
