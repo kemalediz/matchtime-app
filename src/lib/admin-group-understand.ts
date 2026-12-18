@@ -383,9 +383,11 @@ function squadActorOf(input: Pick<UnderstandInput, "organiser" | "member" | "sen
  * outcome or "silent", onto its `AdminGroupMessage` row (2026-10-24, FNF
  * "Glazers OUT": HQ messages are not AnalyzedMessage rows, so a silent one
  * could not be explained from the database). Never throws: a failed save is
- * logged and HQ carries on.
+ * logged and HQ carries on. Also used by the HQ doors in front of the
+ * pipeline (`admin-group.ts`: the bench pick, the guest card), so every
+ * message HQ acted on has its outcome on its row.
  */
-async function recordHqDecision(orgId: string, waMessageId: string, outcome: string, reading: HqReadingTrace | null): Promise<void> {
+export async function recordHqDecision(orgId: string, waMessageId: string, outcome: string, reading: HqReadingTrace | null): Promise<void> {
   let trace: PipelineTrace | null = null;
   await persistPipelineTraces(async (id, t) => {
     if (id === waMessageId) trace = t;

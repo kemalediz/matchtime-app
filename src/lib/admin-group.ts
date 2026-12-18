@@ -59,7 +59,7 @@ import { PICK_RACE_WINDOW_MS } from "./organiser-pick-rules";
 import { isBillingPaused } from "./club-billing-rules";
 import { recordHqMessage } from "./admin-group-log";
 import { rememberMentions } from "./group-mentions";
-import { understandAdminMessage } from "./admin-group-understand";
+import { recordHqDecision, understandAdminMessage } from "./admin-group-understand";
 import { HQ_FEE_FREE_EXPIRED, HQ_FEE_FREE_NOTHING_DONE } from "./fee-waiver-rules";
 import { HQ_CANCEL_NOTHING_DONE } from "./match-cancel";
 import { piMentionsBot } from "./interaction-contract";
@@ -359,7 +359,13 @@ export async function handleAdminGroupMessage(input: AdminGroupMessage): Promise
       sentAt: parseTimestamp(msg.timestamp),
       now,
     });
-    if (outcome.handled) return acted(org.id, outcome.outcome ?? null, outcome.replyText);
+    if (outcome.handled) {
+      // Its outcome on the HQ row, as the pipeline records its own (FNF HQ,
+      // 17 Dec 2026: "@Match Time Habib in" filled the place, but the row
+      // was left empty and the ops scan read it as a tag with no action).
+      await recordHqDecision(org.id, messageId, `bench-pick-${outcome.outcome ?? "handled"}`, null);
+      return acted(org.id, outcome.outcome ?? null, outcome.replyText);
+    }
   }
   if (!live) return notRead();
 
@@ -385,8 +391,14 @@ export async function handleAdminGroupMessage(input: AdminGroupMessage): Promise
       now,
     });
     // The card itself: held quietly, no tick (it is not a command yet).
-    if (guest.kind === "held") return { handled: true, orgId: org.id, outcome: "guest-card-held", replyText: null, react: null };
-    if (guest.kind === "answered" && !guest.also) return acted(org.id, "guest-card", guest.reply);
+    if (guest.kind === "held") {
+      await recordHqDecision(org.id, messageId, "guest-card-held", null);
+      return { handled: true, orgId: org.id, outcome: "guest-card-held", replyText: null, react: null };
+    }
+    if (guest.kind === "answered" && !guest.also) {
+      await recordHqDecision(org.id, messageId, "guest-card", null);
+      return acted(org.id, "guest-card", guest.reply);
+    }
     if (guest.kind === "answered") guestReply = guest.reply;
   }
 
@@ -404,7 +416,11 @@ export async function handleAdminGroupMessage(input: AdminGroupMessage): Promise
   // that group should be able to ask questions") gets questions, help and
   // the graphics; what changes the club beyond who plays, they hear who can.
   const understood = await understand(!!admin);
-  if (guestReply) return acted(org.id, understood?.outcome ?? "guest-card", [guestReply, understood?.replyText?.trim()].filter(Boolean).join("\n\n"));
+  if (guestReply) {
+    // The pipeline recorded "silent" for the rest; the guest was still added.
+    if (!understood) await recordHqDecision(org.id, messageId, "guest-card", null);
+    return acted(org.id, understood?.outcome ?? "guest-card", [guestReply, understood?.replyText?.trim()].filter(Boolean).join("\n\n"));
+  }
   if (understood) return acted(org.id, understood.outcome, understood.replyText);
   return notRead();
 }

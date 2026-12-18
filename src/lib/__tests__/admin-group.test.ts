@@ -30,8 +30,10 @@ const hqLog = vi.hoisted(() => ({
   listAskRef: (id: string) => `list:${id}`,
 }));
 vi.mock("@/lib/admin-group-log", () => hqLog);
-const understand = vi.hoisted(() => ({ understandAdminMessage: vi.fn() }));
+const understand = vi.hoisted(() => ({ understandAdminMessage: vi.fn(), recordHqDecision: vi.fn() }));
 vi.mock("@/lib/admin-group-understand", () => understand);
+const guestDoor = vi.hoisted(() => ({ handleGuestCardHq: vi.fn() }));
+vi.mock("@/lib/guest-card/door", () => guestDoor);
 
 import { handleAdminGroupMessage } from "../admin-group";
 
@@ -57,6 +59,7 @@ beforeEach(() => {
   dbMock.user.findUnique.mockResolvedValue({ name: "Raihan" });
   link.resolveSenderUserIds.mockResolvedValue(["u-admin"]);
   understand.understandAdminMessage.mockResolvedValue(null);
+  guestDoor.handleGuestCardHq.mockResolvedValue({ kind: "not-mine" });
 });
 
 describe("everything that is not structured data goes through the shared pipeline", () => {
@@ -347,5 +350,63 @@ describe("anyone in HQ: questions for all, changes for the organisers", () => {
     dbMock.membership.findMany.mockResolvedValue(PLAYER);
     expect(await handleAdminGroupMessage(msg("who are the admins?"))).toMatchObject({ handled: false, ignored: "not-an-admin" });
     expect(understand.understandAdminMessage).not.toHaveBeenCalled();
+  });
+});
+
+// FNF HQ, 17 Dec 2026 22:29: "@Match Time Habib in" filled the bench place
+// (Habib in for Kieran) through the pick round, which returns before the
+// shared pipeline, so its row's hqOutcome stayed empty and the ops scan
+// raised a false "hq-tag-no-action". Every door in HQ that acts records
+// what it did on the row, through the pipeline's own recorder.
+describe("what HQ did is recorded on the message's row, whichever door acted", () => {
+  it("a tagged bench pick that fills the place: bench-pick-picked", async () => {
+    dbMock.organiserPickRound.findFirst.mockResolvedValue({ id: "round" });
+    pick.handlePickReply.mockResolvedValue({ handled: true, outcome: "picked", replyText: "✅ Done: *Habib* is in, replacing *Kieran* (picked by Imz)." });
+    const r = await handleAdminGroupMessage(msg("@Match Time Habib in", { botMentioned: true }));
+    expect(r).toMatchObject({ handled: true, outcome: "picked", react: "✅" });
+    expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "bench-pick-picked", null);
+  });
+
+  it("a tagged pick that came too late: bench-pick-already-filled", async () => {
+    dbMock.organiserPickRound.findFirst.mockResolvedValue({ id: "round" });
+    pick.handlePickReply.mockResolvedValue({ handled: true, outcome: "already-filled", replyText: "Already filled: *Habib* is in (picked by Imz)." });
+    await handleAdminGroupMessage(msg("@Match Time Ali", { botMentioned: true }));
+    expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "bench-pick-already-filled", null);
+  });
+
+  it("not a pick: nothing recorded here, the shared pipeline records its own", async () => {
+    dbMock.organiserPickRound.findFirst.mockResolvedValue({ id: "round" });
+    pick.handlePickReply.mockResolvedValue({ handled: false });
+    await handleAdminGroupMessage(msg("@Match Time hello", { botMentioned: true }));
+    expect(understand.recordHqDecision).not.toHaveBeenCalled();
+  });
+
+  it("a guest added from a tagged message: guest-card", async () => {
+    guestDoor.handleGuestCardHq.mockResolvedValue({ kind: "answered", reply: "Added Sam for tonight.", orgId: "org-fnf", added: 1, also: false });
+    const r = await handleAdminGroupMessage(msg("@Match Time add Sam 07700900123 for tonight", { botMentioned: true }));
+    expect(r).toMatchObject({ handled: true, outcome: "guest-card" });
+    expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "guest-card", null);
+    expect(understand.understandAdminMessage).not.toHaveBeenCalled();
+  });
+
+  it("a held contact card: guest-card-held", async () => {
+    guestDoor.handleGuestCardHq.mockResolvedValue({ kind: "held" });
+    await handleAdminGroupMessage(msg("[contact card]"));
+    expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "guest-card-held", null);
+  });
+
+  it("a guest added and the rest of the message silent: guest-card, after the pipeline's own record", async () => {
+    guestDoor.handleGuestCardHq.mockResolvedValue({ kind: "answered", reply: "Added Sam.", orgId: "org-fnf", added: 1, also: true });
+    understand.understandAdminMessage.mockResolvedValue(null);
+    const r = await handleAdminGroupMessage(msg("@Match Time add Sam and thanks", { botMentioned: true }));
+    expect(r).toMatchObject({ handled: true, outcome: "guest-card" });
+    expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "guest-card", null);
+  });
+
+  it("a guest added and the rest answered by the pipeline: the pipeline's record stands", async () => {
+    guestDoor.handleGuestCardHq.mockResolvedValue({ kind: "answered", reply: "Added Sam.", orgId: "org-fnf", added: 1, also: true });
+    understand.understandAdminMessage.mockResolvedValue({ route: "self", outcome: "squad-changed", replyText: "Done." });
+    await handleAdminGroupMessage(msg("@Match Time add Sam and I'm in", { botMentioned: true }));
+    expect(understand.recordHqDecision).not.toHaveBeenCalled();
   });
 });
