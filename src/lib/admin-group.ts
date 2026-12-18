@@ -363,7 +363,11 @@ export async function handleAdminGroupMessage(input: AdminGroupMessage): Promise
       // Its outcome on the HQ row, as the pipeline records its own (FNF HQ,
       // 17 Dec 2026: "@Match Time Habib in" filled the place, but the row
       // was left empty and the ops scan read it as a tag with no action).
-      await recordHqDecision(org.id, messageId, `bench-pick-${outcome.outcome ?? "handled"}`, null);
+      // A pick that changed nothing and said nothing stays unrecorded, so
+      // the scan still sees a tag with no action.
+      if (outcome.replyText || outcome.outcome !== "nothing-applied") {
+        await recordHqDecision(org.id, messageId, `bench-pick-${outcome.outcome ?? "handled"}`, null);
+      }
       return acted(org.id, outcome.outcome ?? null, outcome.replyText);
     }
   }
@@ -417,7 +421,7 @@ export async function handleAdminGroupMessage(input: AdminGroupMessage): Promise
   // the graphics; what changes the club beyond who plays, they hear who can.
   const understood = await understand(!!admin);
   if (guestReply) {
-    // The pipeline recorded "silent" for the rest; the guest was still added.
+    // The pipeline recorded "silent" for the rest; the guest card still answered.
     if (!understood) await recordHqDecision(org.id, messageId, "guest-card", null);
     return acted(org.id, understood?.outcome ?? "guest-card", [guestReply, understood?.replyText?.trim()].filter(Boolean).join("\n\n"));
   }

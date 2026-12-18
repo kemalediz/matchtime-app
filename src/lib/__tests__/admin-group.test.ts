@@ -374,6 +374,13 @@ describe("what HQ did is recorded on the message's row, whichever door acted", (
     expect(understand.recordHqDecision).toHaveBeenCalledWith("org-fnf", "wa-1", "bench-pick-already-filled", null);
   });
 
+  it("a pick that changed nothing and said nothing stays unrecorded, so the scan still flags it", async () => {
+    dbMock.organiserPickRound.findFirst.mockResolvedValue({ id: "round" });
+    pick.handlePickReply.mockResolvedValue({ handled: true, outcome: "nothing-applied", replyText: null });
+    await handleAdminGroupMessage(msg("@Match Time Ali", { botMentioned: true }));
+    expect(understand.recordHqDecision).not.toHaveBeenCalled();
+  });
+
   it("not a pick: nothing recorded here, the shared pipeline records its own", async () => {
     dbMock.organiserPickRound.findFirst.mockResolvedValue({ id: "round" });
     pick.handlePickReply.mockResolvedValue({ handled: false });
